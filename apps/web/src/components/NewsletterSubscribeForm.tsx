@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react"
-import { Box, Button, Field, Flex, Input, Stack, Text, VStack } from "@chakra-ui/react"
+import { Button, Field, Icon, Input, Stack, Text } from "@chakra-ui/react"
 import { HTTPError } from "ky"
 
 import { getNewsletterFormToken, subscribeNewsletter } from "../lib/serverApi"
-import { Tooltip } from "./ui/tooltip"
+import { LuMail } from "react-icons/lu"
 
 type Props = {
   source?: string
@@ -95,40 +95,27 @@ export default function NewsletterSubscribeForm({ source = "web" }: Props) {
       textStyle="footer"
       justifyContent="center"
     >
-      <Tooltip
-        content="About 2 emails per month: a reminder before the show, a summary after the show.
-          Unsubscribe anytime."
-      >
-        <Box>
-          <Text
-            color={{ base: "colorPalette.solid", _dark: "colorPalette.contrast" }}
-            id="newsletter-subscribe-heading"
-            cursor="help"
-          >
-            Newsletter
-          </Text>
-        </Box>
-      </Tooltip>
-
       {successMessage ? (
         <Text fontSize="xs" color={{ base: "colorPalette.solid", _dark: "colorPalette.contrast" }}>
           {successMessage}
         </Text>
       ) : (
         <form onSubmit={handleSubmit}>
-          <Stack gap={3} direction="row" align="center" justifyContent="center">
+          <Stack gap={3} direction="row" align="center" justifyContent="flex-start">
             <Field.Root invalid={!!error}>
               <Input
+                size="xs"
+                fontSize="xs"
                 type="email"
                 name="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 autoComplete="email"
-                placeholder="Email address"
+                placeholder="Email newsletter"
                 required
                 borderColor={{ base: "colorPalette.solid", _dark: "colorPalette.subtle" }}
                 color="colorPalette.contrast"
-                _placeholder={{ color: "colorPalette.emphasized" }}
+                _placeholder={{ color: "colorPalette.600" }}
               />
               {error && <Field.ErrorText>{error}</Field.ErrorText>}
             </Field.Root>
@@ -143,13 +130,14 @@ export default function NewsletterSubscribeForm({ source = "web" }: Props) {
               />
             </div>
             <Button
-              size="sm"
+              size="xs"
               type="submit"
               variant={{ base: "solid", _dark: "surface" }}
               loading={isSubmitting}
               disabled={!formToken}
               color={{ base: "actionBgDark", _dark: "colorPalette.contrast" }}
             >
+              <Icon as={LuMail} />
               Subscribe
             </Button>
           </Stack>
