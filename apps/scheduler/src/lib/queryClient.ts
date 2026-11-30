@@ -35,6 +35,10 @@ export const queryKeys = {
   pluginSchemas: {
     all: ["plugin-schemas"] as const,
   },
+  voicemails: {
+    all: ["voicemails"] as const,
+    list: (from: string, to: string) => ["voicemails", "list", from, to] as const,
+  },
   newsletter: {
     all: ["newsletter"] as const,
     issues: () => ["newsletter", "issues"] as const,

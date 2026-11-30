@@ -3,6 +3,8 @@ import type { AppContext } from "@repo/types"
 import {
   completeVoicemail,
   createVoicemailPresign,
+  hideVoicemail,
+  listVoicemails,
   VoicemailBadRequestError,
   VoicemailForbiddenError,
   VoicemailNotFoundError,
@@ -83,6 +85,37 @@ export async function completeVoicemailHandler(req: Request, res: Response) {
       uploadId: body.uploadId ?? "",
     })
     res.json(result)
+  } catch (error) {
+    handleVoicemailError(res, error)
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Platform-admin inbox (ADR 0213). Mounted on the scheduling router, which is
+// already behind `requireAdmin`, so these handlers do no auth of their own.
+// ---------------------------------------------------------------------------
+
+function firstQueryString(value: unknown): string {
+  if (Array.isArray(value)) return typeof value[0] === "string" ? value[0] : ""
+  return typeof value === "string" ? value : ""
+}
+
+export async function listVoicemailsAdminHandler(req: Request, res: Response) {
+  try {
+    const result = await listVoicemails({
+      from: firstQueryString(req.query.from),
+      to: firstQueryString(req.query.to),
+    })
+    res.json(result)
+  } catch (error) {
+    handleVoicemailError(res, error)
+  }
+}
+
+export async function hideVoicemailAdminHandler(req: Request, res: Response) {
+  try {
+    await hideVoicemail(req.params.id)
+    res.json({ ok: true })
   } catch (error) {
     handleVoicemailError(res, error)
   }

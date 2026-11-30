@@ -22,6 +22,7 @@
     "@repo/game-logic": "*",
     "@repo/plugin-config-ui": "*",
     "@repo/types": "*",
+    "@repo/voicemail-inbox": "*",
     "@repo/utils": "*",
     "@tanstack/react-router": "^1.169.1",
     "@tanstack/react-virtual": "^3.14.10",
