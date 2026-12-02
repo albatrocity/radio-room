@@ -1,7 +1,9 @@
 import React, { memo, useMemo } from "react"
-import { Alert, Flex, HStack, Icon, Text } from "@chakra-ui/react"
+import { Alert, Box, Button, Flex, HStack, Icon, Text } from "@chakra-ui/react"
 import { format } from "date-fns"
+import type { ChatMessageAction } from "@repo/types"
 import { ChatMessage } from "../types/ChatMessage"
+import { navigateToTarget } from "../lib/navigateToNotificationTarget"
 import ParsedEmojiMessage from "./ParsedEmojiMessage"
 import { useCurrentUser } from "../hooks/useActors"
 import { useHasInventoryPeek } from "../hooks/useHasInventoryPeek"
@@ -9,6 +11,42 @@ import { displayNameForUserId } from "../lib/listenerDisplayName"
 import { pierceAnonymousSystemContent } from "../lib/pierceAnonymousSystemContent"
 import { PIERCE_INDICATOR_ICON } from "../lib/pierceIndicator"
 import { getIcon } from "./PluginComponents/icons"
+import { getChatTheme } from "./PresentationThemes/registry"
+
+const mentionCss = {
+  "&[data-mention]": {
+    bg: "primaryBg",
+  },
+} as const
+
+/** Site glyph for a `site` message: a Lucide icon when `icon` names one, otherwise the emoji. */
+function SiteGlyph({ icon }: { icon?: string }) {
+  const LucideIcon = icon ? getIcon(icon) : undefined
+  if (LucideIcon) {
+    return <Icon as={LucideIcon} boxSize={5} flexShrink={0} aria-hidden />
+  }
+  if (!icon) return null
+  return (
+    <Text as="span" fontSize="xl" lineHeight={1} flexShrink={0} aria-hidden>
+      {icon}
+    </Text>
+  )
+}
+
+function MessageActionButton({ action }: { action: ChatMessageAction }) {
+  return (
+    <Button
+      size="xs"
+      variant="outline"
+      colorPalette="primary"
+      flexShrink={0}
+      alignSelf="center"
+      onClick={() => navigateToTarget(action.target)}
+    >
+      {action.label}
+    </Button>
+  )
+}
 
 const SystemMessage = ({ content, timestamp, meta = {}, mentions = [] }: ChatMessage) => {
   const date = new Date(timestamp)
@@ -33,6 +71,117 @@ const SystemMessage = ({ content, timestamp, meta = {}, mentions = [] }: ChatMes
   // Check if current user is mentioned (by username)
   const isMention = currentUser?.username ? mentions.includes(currentUser.username) : false
 
+  const showPierce = Boolean(pierce && meta.maskedUserIds?.length && PierceIcon)
+  const action = meta.action ? <MessageActionButton action={meta.action} /> : null
+
+  if (type === "prose") {
+    if (status) {
+      return (
+        <Alert.Root
+          status={status}
+          bg="secondaryBg"
+          color="secondaryText"
+          borderRadius={0}
+          alignItems="flex-start"
+          w="full"
+          data-mention={isMention || undefined}
+          css={mentionCss}
+        >
+          <Alert.Indicator />
+          <Alert.Description flex="1" minW={0}>
+            <HStack gap={1.5} align="center">
+              {showPierce ? <Icon as={PierceIcon} boxSize={3.5} flexShrink={0} /> : null}
+              <ParsedEmojiMessage content={displayContent} />
+            </HStack>
+          </Alert.Description>
+          {action}
+        </Alert.Root>
+      )
+    }
+    return (
+      <Flex
+        px={4}
+        py={2}
+        w="full"
+        borderBottomColor="whiteAlpha.100"
+        borderBottomWidth={1}
+        alignItems="center"
+        flexDirection="column"
+        role="group"
+        layerStyle="themeTransition"
+        data-mention={isMention || undefined}
+        css={mentionCss}
+      >
+        <Box maxW="40rem" w="full" textAlign="center" color="secondaryText" fontSize="sm">
+          <HStack gap={1.5} align="start" justify="center">
+            {showPierce ? (
+              <Icon as={PierceIcon} boxSize={3.5} flexShrink={0} color="secondaryText" />
+            ) : null}
+            <Box minW={0}>
+              <ParsedEmojiMessage content={displayContent} />
+            </Box>
+          </HStack>
+        </Box>
+        {action ? <Box mt={1.5}>{action}</Box> : null}
+        <HStack gap={1} opacity={0} _groupHover={{ opacity: 1 }}>
+          <Text fontSize="2xs" color="secondaryText" opacity={0.7}>
+            {dateString}
+          </Text>
+          <Text fontSize="2xs" color="secondaryText" opacity={0.7}>
+            {time}
+          </Text>
+        </HStack>
+      </Flex>
+    )
+  }
+
+  if (type === "site") {
+    return (
+      <Alert.Root
+        status={status ?? "info"}
+        bg="secondaryBg"
+        color="secondaryText"
+        borderRadius={0}
+        alignItems="flex-start"
+        w="full"
+        data-site-message=""
+        data-mention={isMention || undefined}
+        css={mentionCss}
+      >
+        <SiteGlyph icon={meta.icon} />
+        <Alert.Description flex="1" minW={0}>
+          <HStack gap={1.5} align="start">
+            {showPierce ? <Icon as={PierceIcon} boxSize={3.5} flexShrink={0} /> : null}
+            <ParsedEmojiMessage content={displayContent} />
+          </HStack>
+        </Alert.Description>
+        {action}
+      </Alert.Root>
+    )
+  }
+
+  const ThemedMessage = getChatTheme(meta.theme)
+  if (ThemedMessage) {
+    const themed = (
+      <ThemedMessage
+        content={displayContent}
+        title={title}
+        status={status}
+        icon={meta.icon}
+        time={time}
+      />
+    )
+    if (!action) return themed
+    return (
+      <Box>
+        {themed}
+        <Flex px={3} pb={1.5} justify="flex-end">
+          {action}
+        </Flex>
+      </Box>
+    )
+  }
+
   return type === "alert" ? (
     <Alert.Root
       status={status ?? "info"}
@@ -40,22 +189,17 @@ const SystemMessage = ({ content, timestamp, meta = {}, mentions = [] }: ChatMes
       color="secondaryText"
       borderRadius={0}
       data-mention={isMention || undefined}
-      css={{
-        "&[data-mention]": {
-          bg: "primaryBg",
-        },
-      }}
+      css={mentionCss}
     >
       <Alert.Indicator />
       {title && <Alert.Title>{title}</Alert.Title>}
       <Alert.Description>
         <HStack gap={1.5} align="center">
-          {pierce && meta.maskedUserIds?.length && PierceIcon ? (
-            <Icon as={PierceIcon} boxSize={3.5} flexShrink={0} />
-          ) : null}
+          {showPierce ? <Icon as={PierceIcon} boxSize={3.5} flexShrink={0} /> : null}
           <ParsedEmojiMessage content={displayContent} />
         </HStack>
       </Alert.Description>
+      {action}
     </Alert.Root>
   ) : (
     <Flex
@@ -70,21 +214,18 @@ const SystemMessage = ({ content, timestamp, meta = {}, mentions = [] }: ChatMes
       role="group"
       bg="none"
       data-mention={isMention || undefined}
-      css={{
-        "&[data-mention]": {
-          bg: "primaryBg",
-        },
-      }}
+      css={mentionCss}
       layerStyle="themeTransition"
     >
       <HStack gap={1.5} align="center">
-        {pierce && meta.maskedUserIds?.length && PierceIcon ? (
+        {showPierce ? (
           <Icon as={PierceIcon} boxSize={3.5} flexShrink={0} color="secondaryText" />
         ) : null}
         <Text as="span" color="secondaryText" fontSize="sm" textAlign="center">
           <ParsedEmojiMessage content={displayContent} />
         </Text>
       </HStack>
+      {action ? <Box mt={1.5}>{action}</Box> : null}
       <HStack gap={1} opacity={0} _groupHover={{ opacity: 1 }}>
         <Text fontSize="2xs" color="secondaryText" opacity={0.7}>
           {dateString}

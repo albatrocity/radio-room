@@ -1,9 +1,11 @@
 import type {
+  ChatMessageAction,
   InventoryItem,
   ItemDefinition,
   ItemRarity,
   PluginActionInitiator,
   PluginContext,
+  RoomShopSample,
   ShoppingSessionInstance,
   ShopOffer,
   User,
@@ -14,6 +16,7 @@ import {
   DEFAULT_RARITY_WEIGHTS,
   type ItemCatalogEntry,
   type ShopCatalogEntry,
+  appendExtraOffers,
   applyLiveCostScale,
   buildItemCatalogMap,
   buildShoppingInstance,
@@ -23,13 +26,17 @@ import {
   resolveItemRarity,
   resolveShopItemPrice,
   resolveUnlistedSellBasePrice,
+  retainComposableExtras,
   isShopListedItem,
   type WeightedCandidate,
 } from "./shoppingSessionCatalog"
-import type { ShopEconomyHooks } from "./shoppingSessionCatalog"
-import { resolveEconomy, scalePrice } from "@repo/game-logic"
+import type { ShopEconomyHooks, ShoppingExtraOffer } from "./shoppingSessionCatalog"
+import { resolveEconomy, scalePrice, shopPriceScale } from "@repo/game-logic"
 
 const KEYS = ITEM_SHOPS_SESSION_STORAGE_KEYS
+
+/** Shop id prefix for a composed room shop: custom offers and/or a record bin (ADR 0222). */
+export const ROOM_SHOP_ID_PREFIX = "room-shop:"
 
 /**
  * Per-user ephemeral shopping rounds + weighted offers.
@@ -41,6 +48,7 @@ export class ShoppingSessionHelper {
   private shopCatalog: readonly ShopCatalogEntry[]
   private readonly rarityWeights: Record<ItemRarity, number>
   private readonly hooks?: ShopEconomyHooks
+  private readonly openingAction?: ChatMessageAction
 
   constructor(
     private readonly pluginName: string,
@@ -50,6 +58,8 @@ export class ShoppingSessionHelper {
     options?: {
       rarityWeights?: Record<ItemRarity, number>
       hooks?: ShopEconomyHooks
+      /** Button on every private opening message (e.g. open the shop tab). */
+      openingAction?: ChatMessageAction
     },
   ) {
     this.itemCatalog = itemCatalog
@@ -57,6 +67,7 @@ export class ShoppingSessionHelper {
     this.catalogMap = buildItemCatalogMap(itemCatalog)
     this.rarityWeights = options?.rarityWeights ?? DEFAULT_RARITY_WEIGHTS
     this.hooks = options?.hooks
+    this.openingAction = options?.openingAction
   }
 
   /**
@@ -101,8 +112,15 @@ export class ShoppingSessionHelper {
     } catch {
       return null
     }
-    const session = await this.context.game.getActiveSession()
-    return applyLiveCostScale(parsed, session?.config?.economy)
+    const [session, state] = await Promise.all([
+      this.context.game.getActiveSession(),
+      this.context.game.getUserState(userId),
+    ])
+    return applyLiveCostScale(
+      parsed,
+      session?.config?.economy,
+      shopPriceScale(state?.modifiers, Date.now()),
+    )
   }
 
   async persistInstance(userId: string, instance: ShoppingSessionInstance): Promise<void> {
@@ -127,17 +145,20 @@ export class ShoppingSessionHelper {
   async startSession(
     users: readonly Pick<User, "userId">[],
     eligibleShops?: readonly ShopCatalogEntry[],
+    extraOffers: readonly ShoppingExtraOffer[] = [],
+    sample?: RoomShopSample,
   ): Promise<void> {
     await this.context.storage.del(KEYS.INSTANCES)
     await this.setActive(true)
     const now = Date.now()
     for (const u of users) {
-      await this.assignInstanceForUserId(u.userId, now, eligibleShops)
+      await this.assignInstanceForUserId(u.userId, now, eligibleShops, extraOffers, sample)
     }
   }
 
   /**
-   * Picks a rarity-weighted shop, 3 weighted offers (duplicates allowed), persists, DMs the user.
+   * Picks a rarity-weighted shop, 3 weighted offers (duplicates allowed), appends
+   * any `extraOffers`, persists, DMs the user.
    *
    * @param eligibleShops - Same semantics as {@link startSession}.
    */
@@ -145,6 +166,8 @@ export class ShoppingSessionHelper {
     userId: string,
     openedAt = Date.now(),
     eligibleShops?: readonly ShopCatalogEntry[],
+    extraOffers: readonly ShoppingExtraOffer[] = [],
+    sample?: RoomShopSample,
   ): Promise<void> {
     const pool = this.resolveAssignmentPool(eligibleShops)
     if (pool.length === 0) {
@@ -156,24 +179,47 @@ export class ShoppingSessionHelper {
     }
     const shortIds = this.sampleOfferShortIds(shop, 3)
     const session = await this.context.game.getActiveSession()
-    const instance = buildShoppingInstance(
-      shop,
-      shortIds,
-      this.catalogMap,
-      openedAt,
-      this.hooks,
+    const room = await this.context.getRoom()
+    const offerOpts = {
+      catalogByShortId: this.catalogMap,
+      hooks: this.hooks,
+      roomType: room?.type,
+      ownerPlugin: this.pluginName,
+      ...(sample ? { sample } : {}),
+    }
+    const instance = appendExtraOffers(
+      buildShoppingInstance(
+        shop,
+        shortIds,
+        this.catalogMap,
+        openedAt,
+        this.hooks,
+        session?.config?.economy,
+      ),
+      extraOffers,
       session?.config?.economy,
+      offerOpts,
     )
+    if (shop.shopId.startsWith(ROOM_SHOP_ID_PREFIX)) {
+      const listed = retainComposableExtras(extraOffers, offerOpts)
+      instance.listedShortIds = listed.map((extra) => extra.definition.shortId)
+      const overrides: Record<string, number> = {}
+      for (const extra of listed) overrides[extra.definition.shortId] = extra.basePrice
+      if (Object.keys(overrides).length > 0) instance.listedPriceOverrides = overrides
+    }
     const displayMessage = (
       shop.openingMessage ?? "{{shopName}} is now open for business!"
     ).replace(/\{\{shopName\}\}/g, shop.name)
     instance.openingMessage = displayMessage
     await this.persistInstance(userId, instance)
+    if (shop.postOpeningMessage === false) return
     await this.context.api.sendUserSystemMessage(
       this.context.roomId,
       userId,
       displayMessage,
-      shop.openingMessageMeta,
+      this.openingAction
+        ? { ...shop.openingMessageMeta, action: this.openingAction }
+        : shop.openingMessageMeta,
     )
   }
 
@@ -265,7 +311,7 @@ export class ShoppingSessionHelper {
     })
     const awarded = await this.context.inventory.giveItem(
       userId,
-      this.getDefinitionId(shortId),
+      offer.definitionId ?? this.getDefinitionId(shortId),
       1,
       offer.condition ? { condition: offer.condition } : undefined,
       "purchase",
@@ -274,13 +320,20 @@ export class ShoppingSessionHelper {
       await this.context.game.addScore(userId, "coin", price, `${this.pluginName}:refund`, {
         intent: "exact",
       })
-      const pool = resolveSlotPool(this.catalogMap.get(shortId)?.definition)
+      const definition = offer.definitionId
+        ? await this.context.inventory.getItemDefinition(offer.definitionId)
+        : this.catalogMap.get(shortId)?.definition
       return {
         success: false,
-        message: slotPoolFullMessage(pool, `could not add ${offer.name}.`),
+        message: slotPoolFullMessage(resolveSlotPool(definition ?? undefined), `could not add ${offer.name}.`),
       }
     }
-    offer.available = false
+    if (offer.remaining && offer.remaining > 1) {
+      offer.remaining -= 1
+    } else {
+      offer.available = false
+      if (offer.remaining !== undefined) offer.remaining = 0
+    }
     await this.persistInstance(userId, inst)
     return {
       success: true,
@@ -303,19 +356,31 @@ export class ShoppingSessionHelper {
     if (!inst) {
       return { success: false, message: "You can only sell while your shop visit is open." }
     }
-    const shop = this.getShopById(inst.shopId)
-    if (!shop) {
-      return { success: false, message: "Shop data is out of sync." }
-    }
     const session = await this.context.game.getActiveSession()
     if (!session) {
       return { success: false, message: "No active game session." }
     }
-    const listed = isShopListedItem(shop, definition.shortId)
-    const rate = listed ? shop.listedBuybackRate : shop.unlistedBuybackRate
-    let base = listed
-      ? resolveShopItemPrice(shop, definition.shortId, this.catalogMap)
-      : resolveUnlistedSellBasePrice(this.catalogMap, definition.shortId)
+    // A room shop built only from custom offers is not in the catalog. Its
+    // instance records which offers are listed and the buyback rates.
+    const shop = this.getShopById(inst.shopId)
+    if (!shop && !inst.shopId.startsWith(ROOM_SHOP_ID_PREFIX)) {
+      return { success: false, message: "Shop data is out of sync." }
+    }
+    const listed = shop
+      ? isShopListedItem(shop, definition.shortId)
+      : (inst.listedShortIds?.includes(definition.shortId) ?? false)
+    const rate =
+      (listed
+        ? (shop?.listedBuybackRate ?? inst.listedBuybackRate)
+        : (shop?.unlistedBuybackRate ?? inst.unlistedBuybackRate)) ?? 0
+    const catalogCoin = this.catalogMap.get(definition.shortId)?.definition.coinValue
+    let base = shop
+      ? listed
+        ? resolveShopItemPrice(shop, definition.shortId, this.catalogMap)
+        : resolveUnlistedSellBasePrice(this.catalogMap, definition.shortId)
+      : listed
+        ? (inst.listedPriceOverrides?.[definition.shortId] ?? catalogCoin ?? definition.coinValue ?? 0)
+        : (catalogCoin ?? definition.coinValue ?? 0)
     if (this.hooks?.adjustSellBase) {
       base = this.hooks.adjustSellBase(item, definition, base)
     }

@@ -126,6 +126,7 @@ getComponentSchema(): PluginComponentSchema {
 | `inventory-grid`   | Item grid (often in modal) | `showQuantity`, `allowUse`, `allowTrade`, `filterSourcePlugin?` |
 | `item-badge`       | Owns-item indicator        | `definitionId`, `showQuantity`                                  |
 | `quiz-question-card` | Quiz above-chat card     | `questionKey?`, `hint?` (input placeholder)                     |
+| `pool-card`        | Coin pool card (`aboveChat`) | `pledgeAction`, `poolKey?` (store key with a `PoolCardView`, default `"pool"`), `pledgeLabel?`, `defaultAmount?`. Pledges call `pledgeAction` with `{ amount }` ([ADR 0217](../adrs/0217-trip-funds-escrow-pool-and-levy.md)) |
 | `lyric-hero-card`  | Lyric Hero above-chat card | `hint?` (guess-input placeholder); per-phrase copy is `store.puzzle.hint` |
 | `queue-theme-brief-card` | Queue Theme brief     | (none — reads `pluginUserState`)                                |
 | `bingo-card`       | Playlist Bingo card        | (none — reads `pluginUserState`)                                |
@@ -367,6 +368,14 @@ getComponentSchema(): PluginComponentSchema {
 ```
 
 Tabs render in **registration order**; the built-in **Inventory** tab is always first.
+
+A tab's `showWhen` checks config fields first, then the plugin's store. So a tab can follow live state, e.g. road-trip's Trip tab uses `showWhen: { field: "tripActive", value: true }` with `tripActive` in `storeKeys` ([ADR 0213](../adrs/0213-road-trips-v1.md)).
+
+By default the whole tab body scrolls. Set `fillHeight: true` on the tab to make its body fill the Game surface's height instead, the way the built-in Storage tab does. Each child is stretched to share that height and must scroll its own overflow. Road-trip's Trip panel uses this to keep its header fixed above a scrolling trip log that stays pinned to the newest entries.
+
+### Plugin detail pages
+
+A tab component can push a detail page onto the Game State nav stack with a generic plugin frame: `{ kind: "plugin", pluginName, view, title, params? }`. `view` is any registered template component name; it renders inside the plugin's component provider with `params` as props, and the breadcrumb returns to the tab. Road-trip's site detail (`road-trip-site-detail`, `params: { siteId }`) uses this via `useOpenTabDetail`.
 
 ### `game-attribute` and `UserGameStateContext`
 

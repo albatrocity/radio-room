@@ -5,7 +5,7 @@ import type {
   LucideIconName,
   PhysicalMediaFormat,
 } from "@repo/types"
-import { ARTWORK_FRAME_BY_FORMAT } from "@repo/types"
+import { ARTWORK_FRAME_BY_FORMAT, normalizeRecordGenres } from "@repo/types"
 import type { PhysicalMediaOverride } from "./config"
 import { cannedPhysicalMediaDescription } from "./conditionMessaging"
 
@@ -27,6 +27,11 @@ const FORMAT_BY_TOKEN: Record<
     artworkFrame: ARTWORK_FRAME_BY_FORMAT.TAPE,
   },
   "45": { token: "45", format: "45", icon: "DiscAlbum", artworkFrame: ARTWORK_FRAME_BY_FORMAT["45"] },
+}
+
+/** Icon, frame, and label for a format token. */
+export function physicalMediaFormatInfo(format: PhysicalMediaFormat): PhysicalMediaFormatInfo {
+  return FORMAT_BY_TOKEN[format]
 }
 
 /** Shop/item label for a format token (`TAPE` → `"Cassette"`). */
@@ -60,7 +65,7 @@ export function physicalMediaAlbumShortId(albumId: string): string {
   return `pm-al-${safe}`
 }
 
-type PhysicalMediaFormatInfo = {
+export type PhysicalMediaFormatInfo = {
   token: PhysicalMediaFormat
   format: string
   icon: LucideIconName
@@ -122,7 +127,17 @@ export type PhysicalMediaAlbum = {
   songCount?: number
   /** Navidrome userRating (1–5); drives rarity only (ADR 0111). */
   userRating?: number
+  /** Navidrome album genres; filters record bins (ADR 0222). */
+  genres?: string[]
 }
+
+/** Detail view shared by every record SKU. */
+export const RECORD_DETAIL_VIEW = {
+  actionIcon: "Eye",
+  actionLabel: "View",
+  iconOnly: true,
+  layout: "trackList",
+} as const
 
 /**
  * Album ids whose ordered track lists exactly match a derived playlist.
@@ -183,6 +198,7 @@ export function derivePhysicalMediaItemsFromAlbums(
     const artwork = artworkByAlbumId[id]
     const imageUrl = artwork?.imageUrl?.trim()
     const imageUrlLarge = artwork?.imageUrlLarge?.trim()
+    const genres = normalizeRecordGenres(album.genres)
     items.push({
       definition: {
         shortId,
@@ -192,6 +208,8 @@ export function derivePhysicalMediaItemsFromAlbums(
         icon: inferred.icon,
         artworkFrame: inferred.artworkFrame,
         mediaFormat: inferred.token,
+        mediaAlbum: { sourceId: "local", albumId: id },
+        ...(genres.length > 0 ? { genres } : {}),
         ...(imageUrl ? { imageUrl } : {}),
         ...(imageUrlLarge ? { imageUrlLarge } : {}),
         stackable: false,
@@ -337,6 +355,8 @@ export function derivePhysicalMediaItems(
    * (ADR 0110 de-dup). Used when no override or title-tag rarity is set.
    */
   albumRatingByPlaylistId: Readonly<Record<string, number>> = {},
+  /** Genres of the album a playlist shadows, keyed by Navidrome playlist id. */
+  albumGenresByPlaylistId: Readonly<Record<string, readonly string[]>> = {},
 ): { items: ItemCatalogEntry[]; playlistMap: Record<string, string> } {
   const overrideById = new Map(overrides.map((o) => [o.playlistId.trim(), o]))
   const items: ItemCatalogEntry[] = []
@@ -359,6 +379,7 @@ export function derivePhysicalMediaItems(
     const imageUrlLarge = artwork?.imageUrlLarge?.trim()
     const rarity =
       override?.rarity ?? parsed.rarity ?? rarityFromUserRating(albumRatingByPlaylistId[id])
+    const genres = normalizeRecordGenres(albumGenresByPlaylistId[id])
     items.push({
       definition: {
         shortId,
@@ -368,6 +389,7 @@ export function derivePhysicalMediaItems(
         icon: (override?.icon as LucideIconName | undefined) ?? parsed.icon,
         artworkFrame: parsed.artworkFrame,
         mediaFormat: parsed.token,
+        ...(genres.length > 0 ? { genres } : {}),
         ...(imageUrl ? { imageUrl } : {}),
         ...(imageUrlLarge ? { imageUrlLarge } : {}),
         stackable: false,

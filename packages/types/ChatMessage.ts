@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { presentationThemeSchema } from "./PresentationTheme"
 import { reactionSchema } from "./Reaction"
 import { userSchema } from "./User"
 
@@ -8,7 +9,12 @@ import { userSchema } from "./User"
 
 export const chatMessageMetaSchema = z.object({
   status: z.enum(["error", "success", "warning", "info"]).optional(),
-  type: z.enum(["alert"]).nullable().optional(),
+  /**
+   * `alert` is a notice. `prose` is a wrapping paragraph, not a road sign.
+   * `site` is a site's arrival or departure narrative: the info-alert row,
+   * with `icon` as the site glyph instead of the status indicator (ADR 0238).
+   */
+  type: z.enum(["alert", "prose", "site"]).nullable().optional(),
   title: z.string().nullable().optional(),
   /**
    * User ids whose public label was masked in `content`, in left-to-right order
@@ -18,7 +24,21 @@ export const chatMessageMetaSchema = z.object({
   maskedUserIds: z.array(z.string()).optional(),
   /** Label token replaced when piercing `maskedUserIds` (default `"Somebody"`). */
   maskedLabel: z.string().optional(),
+  /** Themed rendering for alert messages (ADR 0216); `status` picks the variant. */
+  theme: presentationThemeSchema.optional(),
+  /** Short glyph shown by themed renderers: an emoji, or a Lucide icon name ("Van"). */
+  icon: z.string().max(16).optional(),
+  /** A button under a system message that opens part of the room UI. */
+  action: z
+    .object({
+      label: z.string().max(40),
+      /** Game modal tab, keyed `${pluginName}:${schemaTabId}`. */
+      target: z.object({ surface: z.literal("gameState"), tabId: z.string() }),
+    })
+    .optional(),
 })
+
+export type ChatMessageAction = NonNullable<z.infer<typeof chatMessageMetaSchema>["action"]>
 
 // =============================================================================
 // Text effects & segments (plugin-driven rich chat; client maps to styles)
@@ -66,6 +86,7 @@ export const textEffectSchema = z.discriminatedUnion("type", [
       "green",
       "yellow",
       "orange",
+      "brown",
     ]),
     /**
      * Semantic token within the palette; Chakra resolves light/dark.

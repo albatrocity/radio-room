@@ -18,11 +18,7 @@ import {
   useTabNotificationIds,
 } from "../../hooks/useActors"
 import { useActiveIntegratedPanelSlot } from "../../hooks/useIntegratedPanelPresentation"
-import {
-  ADMIN_LISTENERS_TAB,
-  STORAGE_TAB,
-  TRADES_GIFTS_TAB,
-} from "../../constants/gameStateTabs"
+import { ADMIN_LISTENERS_TAB, STORAGE_TAB, TRADES_GIFTS_TAB } from "../../constants/gameStateTabs"
 import { useGameStateNewPluginTabs } from "../GameStateNewPluginTabsProvider"
 import { getIcon } from "../PluginComponents/icons"
 import { SvgIcon } from "../ui/svg-icon"
@@ -143,6 +139,9 @@ function GameStateTabsBody({
     setGameStateTab(tabId)
   }
 
+  const activePluginTabFills =
+    pluginTabs.find((t) => t.id === gameStateTab)?.tab.fillHeight === true
+
   const tabContents = (
     <>
       <Tabs.Content value="inventory">
@@ -173,7 +172,10 @@ function GameStateTabsBody({
         </Tabs.Content>
       ) : null}
 
-      <GameStatePluginTabContents tabs={pluginTabs} />
+      <GameStatePluginTabContents
+        tabs={pluginTabs}
+        fillHeightTabId={fillHeight ? gameStateTab : undefined}
+      />
 
       {isAdmin ? (
         <Tabs.Content value={ADMIN_LISTENERS_TAB}>
@@ -189,12 +191,18 @@ function GameStateTabsBody({
     isItemDetailFrame(currentFrame) &&
     detailDefinition?.detailView?.layout === "trackList"
 
+  // Inactive tabs unmount so a hidden Trip or Van panel does not keep the 1 Hz
+  // ticker. The road-trip strip is a separate aboveChat PluginArea and is not
+  // under this root. Remount reads the room-scoped plugin store, which stays
+  // live for the room.
   return (
     <Tabs.Root
       value={gameStateTab}
       onValueChange={(d) => selectTab(d.value)}
       variant="line"
       colorPalette="action"
+      lazyMount
+      unmountOnExit
       {...(fillHeight
         ? {
             flex: "1",
@@ -331,7 +339,7 @@ function GameStateTabsBody({
           <Box
             flex="1"
             minH={0}
-            {...(gameStateTab === STORAGE_TAB
+            {...(gameStateTab === STORAGE_TAB || activePluginTabFills
               ? { display: "flex", flexDirection: "column", overflow: "hidden" }
               : { overflowY: "auto" })}
           >
@@ -411,9 +419,13 @@ export function UserGameStateSurface({ variant }: SurfaceProps) {
   }, [pluginTabs, showStoredTab, includeTradesGiftsTab, isAdmin])
 
   useEffect(() => {
-    // Plugin tab ids live in this tree; invalid-tab snap is on SET_AVAILABLE_TABS.
+    // Publish only while this view is open. A closed surface — including the
+    // modal mounted for a frame before the lg breakpoint resolves — would
+    // otherwise store an inventory-only list, and the next deep link would
+    // snap to Inventory on ACTIVATE (ADR 0130).
+    if (!isOpen) return
     sendNav({ type: "SET_AVAILABLE_TABS", tabIds: availableTabIds })
-  }, [availableTabIds, sendNav])
+  }, [availableTabIds, isOpen, sendNav])
 
   const gameStateValue = useMemo<UserGameStateSnapshot>(() => {
     const pluginUserState = payload?.pluginUserState ?? {}
@@ -554,7 +566,7 @@ export function UserGameStateSurface({ variant }: SurfaceProps) {
       placement="bottom"
       size="full"
       heading={INTEGRATED_PANEL_SLOTS.gameState.title}
-      footer={showGameFooter ? footer ?? undefined : undefined}
+      footer={showGameFooter ? (footer ?? undefined) : undefined}
       footerFlush
       fill
     >

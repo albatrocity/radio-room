@@ -9,6 +9,11 @@ import {
   ScreenEffectName,
   isChatMessageTransformDrop,
   type Emoji,
+  type PluginCapabilityName,
+  type CapabilityMethodName,
+  type CapabilityMethodArgs,
+  type CapabilityMethodReturn,
+  type CapabilityRequestResult,
 } from "@repo/types"
 import { Server } from "socket.io"
 import { getRoomPath } from "../getRoomPath"
@@ -329,6 +334,18 @@ export class PluginAPIImpl implements PluginAPI, PluginCapabilityHost {
   async setPluginConfig(roomId: string, pluginName: string, config: any): Promise<void> {
     const { setPluginConfig } = await import("../../operations/data/pluginConfigs")
     await setPluginConfig({ context: this.context, roomId, pluginName, config })
+  }
+
+  async requestCapability<C extends PluginCapabilityName, M extends CapabilityMethodName<C>>(
+    roomId: string,
+    capability: C,
+    method: M,
+    ...args: CapabilityMethodArgs<C, M>
+  ): Promise<CapabilityRequestResult<CapabilityMethodReturn<C, M>>> {
+    const registry = this.context.pluginRegistry
+    if (!registry) return { ok: false, reason: "unsupported" }
+    const result = await registry.requestCapability(roomId, capability, String(method), args)
+    return result as CapabilityRequestResult<CapabilityMethodReturn<C, M>>
   }
 
   /**

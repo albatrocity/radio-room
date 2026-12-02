@@ -1,6 +1,7 @@
 import type {
   AppContext,
   CatalogPluginAPI,
+  LibraryAlbumRow,
   LocalPlaylistArtwork,
   MetadataSourceAccessAction,
   MetadataSourceTrack,
@@ -15,6 +16,7 @@ import {
   getLocalAlbumCoverArt,
   getLocalPlaylistCoverArt,
   invalidateLocalLibraryCache,
+  findLibraryAlbums,
   listLibraryAlbums,
   listLocalAlbumTrackIds,
   listLocalPlaylistTrackIds,
@@ -487,23 +489,28 @@ export class PluginCatalogAPI extends PluginCapability implements CatalogPluginA
    * List Navidrome albums for Physical Media album-catalog derivation.
    * Returns [] when offline / old DJ Mac pack (unknown RPC).
    */
-  async listLibraryAlbums(roomId: string): Promise<
-    Array<{
-      id: string
-      name: string
-      artist?: string
-      year?: number
-      songCount?: number
-      coverArt?: string
-      userRating?: number
-    }>
-  > {
+  async listLibraryAlbums(roomId: string): Promise<LibraryAlbumRow[]> {
     try {
       const rpc = getBridgeRpcClient(roomId)
       if (!rpc) return []
       return await listLibraryAlbums({ rpc })
     } catch (e) {
       console.warn("[PluginAPI] listLibraryAlbums failed:", e)
+      return []
+    }
+  }
+
+  /** Id lookup or album search. Never pages the library (ADR 0224). */
+  async findLibraryAlbums(
+    roomId: string,
+    params: { id?: string; query?: string },
+  ): Promise<LibraryAlbumRow[]> {
+    try {
+      const rpc = getBridgeRpcClient(roomId)
+      if (!rpc) return []
+      return await findLibraryAlbums({ rpc, id: params.id, query: params.query })
+    } catch (e) {
+      console.warn("[PluginAPI] findLibraryAlbums failed:", e)
       return []
     }
   }
@@ -630,6 +637,24 @@ export class PluginCatalogAPI extends PluginCapability implements CatalogPluginA
       console.warn("[PluginAPI] listLocalAlbumTrackIds failed:", e)
       return []
     }
+  }
+
+  /** Track ids on an album in one of the room's metadata sources (ADR 0224). */
+  async getAlbumTrackIds(params: {
+    roomId: string
+    sourceId: string
+    albumId: string
+  }): Promise<string[]> {
+    const { roomId, sourceId, albumId } = params
+    if (sourceId === "local") return this.listLocalAlbumTrackIds(roomId, albumId)
+    const { fetchSourceAlbumTracks } = await import("../../operations/dj/mediaItemTracks")
+    const tracks = await fetchSourceAlbumTracks({
+      context: this.context,
+      roomId,
+      sourceId,
+      albumId,
+    })
+    return tracks?.map((track) => track.id) ?? []
   }
 
   async invalidateLocalLibraryCache(roomId: string): Promise<boolean> {

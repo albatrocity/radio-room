@@ -42,7 +42,7 @@ function mockRes() {
   return res as unknown as Response & { statusCode: number; body: unknown }
 }
 
-describe("listVoicemailsAdminHandler (ADR 0213)", () => {
+describe("listVoicemailsAdminHandler (ADR 0241)", () => {
   beforeEach(() => {
     vi.clearAllMocks()
   })
@@ -92,7 +92,7 @@ describe("listVoicemailsAdminHandler (ADR 0213)", () => {
   })
 })
 
-describe("hideVoicemailAdminHandler (ADR 0213)", () => {
+describe("hideVoicemailAdminHandler (ADR 0241)", () => {
   beforeEach(() => {
     vi.clearAllMocks()
   })

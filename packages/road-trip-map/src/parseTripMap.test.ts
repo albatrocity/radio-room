@@ -1,0 +1,656 @@
+import { describe, expect, it } from "vitest"
+import { parseTripMap } from "./parseTripMap"
+import { SAMPLE_TRIP_MAP } from "./sampleMap"
+import {
+  baseGallonsPerMile,
+  effectiveSkipDefault,
+  fuelPlan,
+  gasCost,
+  parkPlan,
+  resolveSiteSettings,
+  revealMileAtBaseSpeed,
+  routeMiles,
+  skipPollQuestion,
+} from "./derive"
+import { tripMapContentHash } from "./hash"
+import { TRIP_MAP_MAX_BYTES, type TripMapInput } from "./schema"
+import { GENERIC_SITE_PRESETS, siteFromPreset } from "./presets"
+import { eventFromPreset } from "./incidents"
+
+function clone(): TripMapInput {
+  return structuredClone(SAMPLE_TRIP_MAP)
+}
+
+function codes(result: ReturnType<typeof parseTripMap>): string[] {
+  return result.issues.map((i) => i.code)
+}
+
+describe("parseTripMap", () => {
+  it("accepts the sample map from a JSON string and applies defaults", () => {
+    const result = parseTripMap(JSON.stringify(SAMPLE_TRIP_MAP))
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(routeMiles(result.map.route)).toBe(12)
+    expect(result.hash).toMatch(/^[0-9a-f]{8}$/)
+    expect(result.issues).toEqual([])
+  })
+
+  it("applies tuning defaults when tuning is omitted", () => {
+    const input = clone()
+    delete input.tuning
+    const result = parseTripMap(input)
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.map.tuning).toEqual({
+      tankGallons: 15,
+      lowFuelPct: 0.15,
+      parkMinutes: 4,
+      revealMiles: 10,
+      skipPoll: { leadMinutes: 1.5, durationSec: 45, default: "skip" },
+      funds: { mode: "automatic", windowMinutes: 3 },
+      vanPlayback: { formats: ["CD", "LP", "TAPE", "45"], gentle: false },
+    })
+  })
+
+  it("rejects invalid JSON and oversized input", () => {
+    expect(codes(parseTripMap("{nope"))).toEqual(["invalid-json"])
+    expect(codes(parseTripMap(" ".repeat(TRIP_MAP_MAX_BYTES + 1)))).toEqual(["too-large"])
+  })
+
+  it("reports schema errors with paths", () => {
+    const input = clone() as Record<string, unknown>
+    input.schemaVersion = 2
+    const result = parseTripMap(input)
+    expect(result.ok).toBe(false)
+    expect(result.issues[0]?.path).toBe("schemaVersion")
+  })
+
+  it("accepts a departure narrative and rejects an empty one", () => {
+    const input = clone()
+    input.sites[0]!.departNarrative = "The owner leans in close."
+    input.sites[0]!.departNarrativeVariant = "info"
+    expect(parseTripMap(input).ok).toBe(true)
+    input.sites[0]!.narrativeVariant = "site"
+    expect(parseTripMap(input).ok).toBe(true)
+    input.sites[0]!.departNarrative = ""
+    expect(parseTripMap(input).ok).toBe(false)
+  })
+
+  it("rejects non-https image URLs", () => {
+    const input = clone()
+    input.sites[0]!.imageUrl = "http://example.com/a.png"
+    expect(parseTripMap(input).ok).toBe(false)
+  })
+
+  it("requires exactly one destination at the end of the route", () => {
+    const none = clone()
+    delete none.sites[3]!.role
+    expect(codes(parseTripMap(none))).toContain("no-destination")
+
+    const two = clone()
+    two.sites[1]!.role = "destination"
+    expect(codes(parseTripMap(two))).toContain("multiple-destinations")
+
+    const short = clone()
+    short.sites[3]!.mile = 11
+    expect(codes(parseTripMap(short))).toContain("destination-not-at-end")
+  })
+
+  it("rejects duplicate ids and sites beyond the route", () => {
+    const dup = clone()
+    dup.sites[1]!.id = "record-store"
+    expect(codes(parseTripMap(dup))).toContain("duplicate-site-id")
+
+    const beyond = clone()
+    beyond.sites[0]!.mile = 20
+    expect(codes(parseTripMap(beyond))).toContain("site-beyond-route")
+  })
+
+  it("warns when exits are closer than the skip-poll lead", () => {
+    const input = clone()
+    input.sites[1]!.mile = 5
+    const result = parseTripMap(input)
+    expect(result.ok).toBe(true)
+    expect(codes(result)).toContain("exits-too-close")
+  })
+
+  it("warns when a mystery poll question names the site", () => {
+    const input = clone()
+    input.sites[0]!.skipPoll = { mystery: true, question: "Dusty Boots Records ahead?" }
+    expect(codes(parseTripMap(input))).toContain("mystery-names-site")
+  })
+
+  it("warns when a poll would open before departure", () => {
+    const input = clone()
+    input.sites[0]!.mile = 1
+    expect(codes(parseTripMap(input))).toContain("poll-before-departure")
+  })
+
+  it("blocks unknown items through validateShop", () => {
+    const result = parseTripMap(clone(), {
+      validateShop: ({ offers }) =>
+        offers?.some((o) => o.definitionId === "item-shops:carrots")
+          ? { ok: false, errors: ['Unknown item "item-shops:carrots"'] }
+          : { ok: true },
+    })
+    expect(result.ok).toBe(false)
+    expect(codes(result)).toContain("unknown-item")
+  })
+
+  it("validates a records-only site's bin with no offers", () => {
+    const requests: unknown[] = []
+    parseTripMap(clone(), {
+      validateShop: (req) => {
+        requests.push(req)
+        return { ok: true }
+      },
+    })
+    expect(requests[0]).toEqual({ physicalMedia: { library: { formats: ["LP", "45"] } } })
+  })
+
+  const PICK = {
+    source: "spotify" as const,
+    id: "harvest",
+    title: "Harvest",
+    artist: "Neil Young",
+    year: 1972,
+    trackCount: 10,
+    format: "LP" as const,
+  }
+
+  it("passes picks beside the library filter to validateShop", () => {
+    const input = clone()
+    input.sites[0]!.services = {
+      physicalMedia: { library: { genres: ["Country"] }, picks: [PICK] },
+    }
+    const requests: unknown[] = []
+    parseTripMap(input, {
+      validateShop: (req) => {
+        requests.push(req)
+        return { ok: true }
+      },
+    })
+    expect(requests[0]).toEqual({
+      physicalMedia: { library: { genres: ["Country"] }, picks: [PICK] },
+    })
+  })
+
+  it("caps picks and rejects an unknown pick source", () => {
+    const input = clone()
+    input.sites[0]!.services = { physicalMedia: { picks: Array.from({ length: 25 }, () => PICK) } }
+    expect(parseTripMap(input).ok).toBe(false)
+    const bad = clone() as unknown as { sites: { services?: unknown }[] }
+    bad.sites[0]!.services = { physicalMedia: { picks: [{ ...PICK, source: "tidal" }] } }
+    expect(parseTripMap(bad).ok).toBe(false)
+  })
+
+  it("warns about a record bin with neither picks nor a library filter", () => {
+    const input = clone()
+    input.sites[0]!.services = { physicalMedia: { picks: [] } }
+    delete input.sites[0]!.shop
+    expect(codes(parseTripMap(input))).toContain("empty-shop")
+  })
+
+  it("rejects an unknown physical media format", () => {
+    const input = clone() as unknown as { sites: { services?: unknown }[] }
+    input.sites[0]!.services = { physicalMedia: { formats: ["8-TRACK"] } }
+    expect(parseTripMap(input).ok).toBe(false)
+  })
+
+  it("warns when a site sells formats the van can't play", () => {
+    const cdVan = (mutate: (map: TripMapInput) => void = () => {}) => {
+      const input = clone()
+      input.tuning = { ...input.tuning, vanPlayback: { formats: ["CD"] } }
+      mutate(input)
+      return parseTripMap(input)
+    }
+    const lpBin = cdVan()
+    expect(lpBin.issues.find((i) => i.code === "van-cannot-play")).toMatchObject({
+      severity: "warning",
+      siteId: "record-store",
+      message: "Dusty Boots Records sells LPs and 45s the van can't play; travelers need their own player.",
+    })
+    expect(
+      codes(cdVan((m) => (m.sites[0]!.services = { physicalMedia: { library: {} } }))),
+    ).toContain("van-cannot-play")
+    expect(
+      codes(cdVan((m) => (m.sites[0]!.services = { physicalMedia: { formats: ["CD"] } }))),
+    ).not.toContain("van-cannot-play")
+    const lpPick = cdVan(
+      (m) => (m.sites[0]!.services = { physicalMedia: { picks: [{ ...PICK, format: "LP" }] } }),
+    )
+    expect(lpPick.issues.find((i) => i.code === "van-cannot-play")?.message).toContain("sells LPs")
+    expect(
+      codes(cdVan((m) => (m.sites[0]!.services = { physicalMedia: { picks: [{ ...PICK, format: "CD" }] } }))),
+    ).not.toContain("van-cannot-play")
+    expect(codes(parseTripMap(clone()))).not.toContain("van-cannot-play")
+  })
+
+  it("warns about a shop block that sells nothing", () => {
+    const input = clone()
+    delete input.sites[0]!.services
+    expect(codes(parseTripMap(input))).toContain("empty-shop")
+  })
+
+  it("passes shop availability warnings through without blocking", () => {
+    const result = parseTripMap(clone(), {
+      validateShop: () => ({ ok: true, warnings: ["Record Store only opens on the bridge"] }),
+    })
+    expect(result.ok).toBe(true)
+    expect(result.issues).toContainEqual(
+      expect.objectContaining({
+        severity: "warning",
+        code: "shop-availability",
+        message: "Farmers Market: Record Store only opens on the bridge",
+        siteId: "farmers-market",
+      }),
+    )
+  })
+
+  it("warns about an unreachable deadline", () => {
+    const input = clone()
+    input.route.deadlineAt = "2026-10-02T20:05:00.000Z"
+    const result = parseTripMap(input, { departAt: Date.parse("2026-10-02T20:00:00.000Z") })
+    expect(codes(result)).toContain("deadline-unreachable")
+  })
+})
+
+describe("derive", () => {
+  const parsed = parseTripMap(SAMPLE_TRIP_MAP)
+  if (!parsed.ok) throw new Error("sample map must parse")
+  const map = parsed.map
+
+  it("resolves site settings from tuning", () => {
+    const settings = resolveSiteSettings(map, map.sites[0]!)
+    expect(settings).toMatchObject({
+      optional: true,
+      mystery: false,
+      revealMiles: 3,
+      pollLeadMs: 90_000,
+      pollDurationMs: 45_000,
+      skipDefault: "skip",
+      parkMs: 240_000,
+    })
+    expect(resolveSiteSettings(map, map.sites[3]!).optional).toBe(false)
+  })
+
+  it("defaults mystery sites to reveal on arrival and supports always", () => {
+    const mystery = { ...map.sites[0]!, skipPoll: { mystery: true } }
+    expect(resolveSiteSettings(map, mystery).revealMiles).toBe(0)
+    const always = { ...map.sites[0]!, revealMiles: "always" as const }
+    expect(resolveSiteSettings(map, always).revealMiles).toBe(Number.POSITIVE_INFINITY)
+  })
+
+  it("reveals at the earlier of distance and poll at base speed", () => {
+    // revealMiles 3 → mile 1; poll lead 1.5 min at 60 mph → mile 2.5
+    expect(revealMileAtBaseSpeed(map, map.sites[0]!)).toBe(1)
+    const close = { ...map.sites[0]!, revealMiles: 1 }
+    expect(revealMileAtBaseSpeed(map, close)).toBe(2.5)
+  })
+
+  it("builds skip-poll questions", () => {
+    expect(skipPollQuestion(map.sites[2]!, 1.5, false)).toBe("Farmers Market in 2 miles: pull off?")
+    expect(skipPollQuestion(map.sites[2]!, 0.4, false)).toBe("Farmers Market in 1 mile: pull off?")
+    expect(skipPollQuestion(map.sites[2]!, 2, true)).toBe("Something's up ahead. Pull off?")
+  })
+})
+
+describe("hash and presets", () => {
+  it("hashes independently of key order", () => {
+    expect(tripMapContentHash({ a: 1, b: [1, { c: 2, d: 3 }] })).toBe(
+      tripMapContentHash({ b: [1, { d: 3, c: 2 }], a: 1 }),
+    )
+    expect(tripMapContentHash({ a: 1 })).not.toBe(tripMapContentHash({ a: 2 }))
+  })
+
+  it("instantiates presets", () => {
+    const venuePreset = GENERIC_SITE_PRESETS.find((p) => p.id === "destination-venue")!
+    const venue = siteFromPreset(venuePreset, "venue", 12)
+    expect(venue).toMatchObject({
+      id: "venue",
+      mile: 12,
+      role: "destination",
+      presetId: "destination-venue",
+    })
+    const records = GENERIC_SITE_PRESETS.find((p) => p.id === "record-shop")!
+    expect(records.site).toMatchObject({
+      services: { physicalMedia: {} },
+      shop: { buybackRate: 0.1 },
+    })
+  })
+})
+
+describe("parkPlan", () => {
+  function plan(mutate?: (map: TripMapInput) => void, opts?: Parameters<typeof parkPlan>[1]) {
+    const input = clone()
+    mutate?.(input)
+    const result = parseTripMap(input)
+    if (!result.ok) throw new Error("bad map")
+    return parkPlan(result.map, opts)
+  }
+
+  it("splits mandatory, expected (defaults), and every stop; never the destination", () => {
+    // Sample: record store (skip default, 4 min), gas (reached low on fuel, so it
+    // stops by default, 2 min), farmers market (stop default, 4 min), and
+    // Hank's Garage (skip default, 4 min).
+    expect(plan()).toEqual({ mandatoryMs: 0, expectedMs: 6 * 60_000, maxMs: 14 * 60_000 })
+    expect(plan((m) => (m.sites[0]!.mandatory = true))).toEqual({
+      mandatoryMs: 4 * 60_000,
+      expectedMs: 10 * 60_000,
+      maxMs: 14 * 60_000,
+    })
+  })
+
+  it("honors known decisions and a mile cutoff for a live trip", () => {
+    expect(
+      plan(undefined, { decisionFor: (site) => (site.id === "record-store" ? "stop" : "skip") }),
+    ).toEqual({ mandatoryMs: 4 * 60_000, expectedMs: 4 * 60_000, maxMs: 4 * 60_000 })
+    expect(plan(undefined, { afterMile: 4 }).maxMs).toBe(10 * 60_000)
+  })
+})
+
+describe("fuel", () => {
+  function parsed(mutate?: (map: TripMapInput) => void) {
+    const input = clone()
+    mutate?.(input)
+    const result = parseTripMap(input)
+    const { map } = result
+    if (!map) throw new Error("bad map")
+    return { ...result, map }
+  }
+
+  it("derives burn from tanks per trip and plans a fill where fuel runs low", () => {
+    const { map } = parsed()
+    // 1.8 tanks × 15 gal over 12 mi → 2.25 gal/mi; range 6.67 mi.
+    expect(baseGallonsPerMile(map)).toBeCloseTo(2.25, 6)
+    const plan = fuelPlan(map)
+    expect(plan.lowAtMile).toBeCloseTo((15 - 2.25) / 2.25, 6)
+    expect(plan.emptyAtMile).toBeNull()
+    expect(plan.gasStops).toEqual([
+      {
+        siteId: "gas-n-go",
+        mile: 6,
+        gallonsOnArrival: expect.closeTo(1.5, 6),
+        stops: true,
+        gallons: expect.closeTo(13.5, 6),
+        baseCost: 108,
+      },
+    ])
+    expect(plan.points.at(-1)).toEqual({ mile: 12, gallons: expect.closeTo(1.5, 6) })
+  })
+
+  it("only defaults a gas site to stop when the van reaches it low", () => {
+    const { map } = parsed()
+    const gas = map.sites[1]!
+    expect(effectiveSkipDefault(map, gas, 1.5)).toBe("stop")
+    expect(effectiveSkipDefault(map, gas, 9)).toBe("skip")
+    expect(effectiveSkipDefault(map, map.sites[0]!, 0)).toBe("skip")
+  })
+
+  it("warns about a gas desert, including a gas site the van skips by default", () => {
+    const noGas = parsed((m) => void m.sites.splice(1, 1))
+    expect(codes(noGas)).toContain("gas-desert")
+    expect(noGas.ok).toBe(true)
+
+    // 1.2 tanks: 40% left at the gas site, so nobody-votes drives past and runs dry at mile 10.
+    const skipped = parsed((m) => (m.route.tanksPerTrip = 1.2))
+    expect(fuelPlan(skipped.map).gasStops[0]?.stops).toBe(false)
+    expect(fuelPlan(skipped.map).emptyAtMile).toBeCloseTo(10, 6)
+    expect(codes(skipped)).toContain("gas-desert")
+  })
+
+  it("prices gas in whole coins scaled by costScale", () => {
+    expect(gasCost(13.5, 8)).toBe(108)
+    expect(gasCost(13.5, 8, 1.5)).toBe(162)
+    expect(gasCost(0.01, 8)).toBe(1)
+    expect(gasCost(0, 8)).toBe(0)
+  })
+
+  it("warns that gas at the destination is ignored", () => {
+    const result = parsed((m) => (m.sites[3]!.services = { gas: { pricePerGallon: 5 } }))
+    expect(codes(result)).toContain("gas-at-destination")
+  })
+})
+
+describe("van and incidents (Phase 3)", () => {
+  function parsed(mutate?: (map: TripMapInput) => void) {
+    const input = clone()
+    mutate?.(input)
+    return parseTripMap(input)
+  }
+
+  it("checks custom offers through validateShop and counts them as a shop", () => {
+    const seen: unknown[] = []
+    const result = parsed((m) => {
+      m.sites[0]!.shop = { offers: [{ definitionId: "road-trip:jetpack" }] }
+    })
+    expect(codes(result)).not.toContain("empty-shop")
+    const blocked = parseTripMap(clone(), {
+      validateShop: (req) => {
+        seen.push(req)
+        const bad = req.offers?.find((o) => o.definitionId === "road-trip:cb-radio")
+        return bad ? { ok: false, errors: ['Unknown item "road-trip:cb-radio"'] } : { ok: true }
+      },
+    })
+    expect(blocked.issues).toContainEqual(
+      expect.objectContaining({
+        code: "unknown-item",
+        siteId: "hanks-garage",
+        path: "sites.4.shop.offers",
+      }),
+    )
+    expect(seen).toContainEqual({
+      offers: [{ definitionId: "road-trip:fix-a-flat" }, { definitionId: "road-trip:aaa-card" }],
+    })
+    expect(codes(parsed((m) => (m.sites[1]!.shop = {})))).toContain("empty-shop")
+    expect(codes(parsed((m) => (m.sites[0]!.shop = {})))).not.toContain("empty-shop")
+  })
+
+  it("requires offers to sample and warns when the count covers the pool", () => {
+    const none = parsed((m) => {
+      m.sites[0]!.shop = { sample: { count: 3, weights: "rarity" } }
+    })
+    expect(none.ok).toBe(false)
+    expect(codes(none)).toContain("sample-without-offers")
+
+    const covered = parsed((m) => {
+      m.sites.find((site) => site.id === "gas-n-go")!.shop!.sample = { count: 8, weights: "even" }
+    })
+    expect(covered.ok).toBe(true)
+    expect(codes(covered)).toContain("sample-larger-than-pool")
+  })
+
+  it("caps an unsampled shelf at 12 and a pool at 40", () => {
+    const offers = (n: number) =>
+      Array.from({ length: n }, (_, i) => ({ definitionId: `road-trip:item-${i}` }))
+    const shelf = parsed((m) => {
+      m.sites[0]!.shop = { offers: offers(13) }
+    })
+    expect(shelf.ok).toBe(false)
+    expect(shelf.issues.some((issue) => issue.message.includes("at most 12"))).toBe(true)
+
+    const pool = parsed((m) => {
+      m.sites[0]!.shop = { offers: offers(13), sample: { count: 3, weights: "rarity" } }
+    })
+    expect(pool.ok).toBe(true)
+    if (!pool.ok) return
+    expect(pool.map.sites[0]?.shop?.sample?.weights).toBe("rarity")
+  })
+
+  it("rejects malformed offer ids", () => {
+    expect(
+      parsed((m) => (m.sites[0]!.shop = { offers: [{ definitionId: "fix-a-flat" }] })).ok,
+    ).toBe(false)
+  })
+
+  it("lints events: duplicates, past the destination, no Mechanic ahead", () => {
+    const result = parsed((m) => {
+      m.events = [
+        eventFromPreset("traffic-jam", "a", 3),
+        eventFromPreset("traffic-jam", "a", 5),
+        eventFromPreset("blown-tire", "late", 12),
+        eventFromPreset("engine-failure", "boom", 11),
+      ]
+    })
+    expect(codes(result)).toEqual(
+      expect.arrayContaining(["duplicate-event-id", "event-beyond-route", "no-mechanic"]),
+    )
+    const covered = parsed((m) => {
+      m.events = [eventFromPreset("engine-failure", "boom", 7)]
+    })
+    expect(codes(covered)).not.toContain("no-mechanic")
+  })
+
+  it("lints event shapes: fuel triggers, missing miles, durations, resolutions, beats, items", () => {
+    const fuel = eventFromPreset("out-of-gas", "dry")
+    const result = parsed((m) => {
+      m.events = [
+        fuel,
+        { ...fuel, id: "dry-2" },
+        { ...fuel, id: "dry-3", mile: 3 },
+        { id: "nowhere", name: "Nowhere", icon: "?" },
+        { id: "slow", name: "Slow", icon: "🐢", mile: 2, effect: { kind: "slow", factor: 0.5 } },
+        { id: "stuck", name: "Stuck", icon: "🧱", mile: 2, effect: { kind: "stop" } },
+        {
+          ...eventFromPreset("traffic-jam", "early", 4),
+          beats: [{ atMinutes: 0, narrative: "Too soon." }],
+          resolution: [{ kind: "item", items: ["jetpack"] }],
+        },
+      ]
+    })
+    expect(codes(result)).toEqual(
+      expect.arrayContaining([
+        "multiple-fuel-events",
+        "fuel-event-with-mile",
+        "event-missing-mile",
+        "slow-without-duration",
+        "stop-without-resolution",
+        "beat-not-after-start",
+        "unknown-event-item",
+      ]),
+    )
+    const noRefuel = parsed((m) => {
+      m.events = [{ ...fuel, resolution: [{ kind: "wait", minutes: 1 }] }]
+    })
+    expect(codes(noRefuel)).toContain("fuel-event-without-refuel")
+  })
+
+  it("lifts legacy scriptedEvents into events, and won't script Out of Gas", () => {
+    const legacy = {
+      ...clone(),
+      events: undefined,
+      scriptedEvents: [{ id: "jam-at-3", atMile: 3, incident: "traffic-jam" }],
+    }
+    const result = parseTripMap(legacy)
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.map.events).toEqual([eventFromPreset("traffic-jam", "jam-at-3", 3)])
+    const dry = parseTripMap({
+      ...clone(),
+      events: undefined,
+      scriptedEvents: [{ id: "dry", atMile: 3, incident: "out-of-gas" }],
+    })
+    expect(dry.ok).toBe(false)
+    expect(codes(dry)).toContain("fuel-event-with-mile")
+  })
+
+  it("warns about a Mechanic at the destination", () => {
+    expect(
+      codes(parsed((m) => (m.sites[3]!.services = { mechanic: true }))),
+    ).toContain("mechanic-at-destination")
+  })
+
+  it("ships Gas Station offers and a Mechanic preset", () => {
+    const gas = GENERIC_SITE_PRESETS.find((p) => p.id === "gas-station")!
+    expect(gas.site.shop?.offers?.map((o) => o.definitionId)).toEqual([
+      "road-trip:fix-a-flat",
+      "road-trip:aaa-card",
+    ])
+    const mechanic = GENERIC_SITE_PRESETS.find((p) => p.id === "mechanic")!
+    expect(mechanic.site.services).toEqual({ mechanic: true })
+    expect(mechanic.site.shop?.offers).toHaveLength(6)
+  })
+})
+
+describe("site art (Phase 4)", () => {
+  const CDN = "https://cdn.listeningroom.club/assets/maps/sites"
+
+  it("accepts a GLB model and rejects other model files", () => {
+    const input = clone()
+    input.sites[0]!.model = { url: `${CDN}/abc.glb` }
+    expect(parseTripMap(input).ok).toBe(true)
+    input.sites[0]!.model = { url: `${CDN}/abc.gltf` }
+    const result = parseTripMap(input)
+    expect(result.ok).toBe(false)
+    expect(result.issues[0]?.path).toBe("sites.0.model.url")
+  })
+
+  it("warns about art that isn't on the asset CDN", () => {
+    const input = clone()
+    input.sites[0]!.imageUrl = "https://example.com/stand.webp"
+    input.sites[0]!.model = { url: `${CDN}/abc.glb` }
+    input.sites[1]!.model = { url: "https://example.com/stand.glb" }
+    const result = parseTripMap(input)
+    expect(result.ok).toBe(true)
+    expect(result.issues.filter((i) => i.code === "non-cdn-asset").map((i) => i.path)).toEqual([
+      "sites.0.imageUrl",
+      "sites.1.model.url",
+    ])
+    expect(
+      codes(parseTripMap(input, { assetBaseUrl: "https://example.com/" })).filter(
+        (c) => c === "non-cdn-asset",
+      ),
+    ).toHaveLength(1)
+  })
+
+  it("accepts narrative sounds and rejects a bad url or map arrival trigger", () => {
+    const sound = "https://cdn.listeningroom.club/assets/maps/sounds"
+    const input = clone()
+    input.sites[0]!.narrativeSounds = [
+      { trigger: "arrival", url: `${sound}/a.mp3` },
+      { trigger: "departure", url: `${sound}/b.mp3` },
+    ]
+    input.narrativeSounds = [{ trigger: "departure", url: `${sound}/go.mp3` }]
+    expect(parseTripMap(input).ok).toBe(true)
+
+    input.sites[0]!.narrativeSounds = [{ trigger: "arrival", url: "http://example.com/a.mp3" }]
+    expect(parseTripMap(input).ok).toBe(false)
+
+    const arrivalOnMap = clone()
+    arrivalOnMap.narrativeSounds = [
+      { trigger: "arrival" as "departure", url: `${sound}/a.mp3` },
+    ]
+    expect(parseTripMap(arrivalOnMap).ok).toBe(false)
+
+    const tooMany = clone()
+    tooMany.sites[0]!.narrativeSounds = Array.from({ length: 9 }, (_, i) => ({
+      trigger: "arrival" as const,
+      url: `${sound}/${i}.mp3`,
+    }))
+    expect(parseTripMap(tooMany).ok).toBe(false)
+  })
+
+  it("warns about narrative sounds that aren't on the asset CDN", () => {
+    const input = clone()
+    input.sites[0]!.narrativeSounds = [
+      { trigger: "arrival", url: "https://example.com/chime.mp3" },
+    ]
+    input.narrativeSounds = [{ trigger: "departure", url: "https://example.com/go.mp3" }]
+    const result = parseTripMap(input)
+    expect(result.ok).toBe(true)
+    expect(result.issues.filter((i) => i.code === "non-cdn-asset").map((i) => i.path)).toEqual([
+      "narrativeSounds.0.url",
+      "sites.0.narrativeSounds.0.url",
+    ])
+  })
+})
+
+describe("site spacing", () => {
+  it("rejects sites closer than the minimum spacing", () => {
+    const input = clone()
+    input.sites[1]!.mile = input.sites[0]!.mile + 0.05
+    const result = parseTripMap(input)
+    expect(result.ok).toBe(false)
+    expect(codes(result)).toContain("sites-overlap")
+  })
+})

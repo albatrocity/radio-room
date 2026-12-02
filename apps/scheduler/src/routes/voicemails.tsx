@@ -18,7 +18,7 @@ export const Route = createFileRoute("/voicemails")({
 })
 
 /**
- * Pre-show voicemail review (ADR 0213). Same inbox UI as the room deck, over
+ * Pre-show voicemail review (ADR 0241). Same inbox UI as the room deck, over
  * the platform-admin REST API and browser-only playback. Nothing here touches
  * the DJ Mac or requires a voicemail segment to be active.
  */

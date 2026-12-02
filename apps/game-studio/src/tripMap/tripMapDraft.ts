@@ -1,0 +1,768 @@
+import {
+  GENERIC_SITE_PRESETS,
+  INCIDENT_PRESETS,
+  SAMPLE_TRIP_MAP,
+  TRIP_BOOKS,
+  TRIP_GUIDE_ITEMS,
+  VAN_CONSUMABLES,
+  VAN_FUEL_ITEMS,
+  VAN_PARTS,
+  fuelPlan,
+  gasCost,
+  formatShare,
+  eventCostEstimate,
+  eventFromPreset,
+  eventTrigger,
+  levyRate,
+  liftLegacyTripMap,
+  isDestination,
+  linearize,
+  MAIN_ROUTE_ID,
+  parkPlan,
+  parseTripMap,
+  startView,
+  roadTripItemId,
+  routeMiles,
+  SITE_SHOP_POOL_CAP,
+  SITE_SHOP_SHELF_CAP,
+  siteFromPreset,
+  TRIP_MAP_DEFAULT_COIN_VALUE,
+  TRIP_MAP_DEFAULT_ICON,
+  TRIP_KEY_ITEM_DEFAULT_ICON,
+  tripKeyItemDefinitionId,
+  tripMapItemShortId,
+  tripMapSchema,
+  type IncidentCostLine,
+  type IncidentId,
+  type ParseTripMapResult,
+  type SiteShopRequest,
+  type SitePreset,
+  type TripMap,
+  type TripMapInput,
+  type TripSite,
+} from "@repo/road-trip-map"
+import {
+  ITEM_CATALOG,
+  pickKey,
+  SHOP_CATALOG,
+  validateRoomShopRequest,
+} from "@repo/plugin-item-shops"
+import { sampleComposableOffers } from "@repo/game-logic"
+import {
+  isPhysicalMediaDefinition,
+  ITEM_SHOPS_PLUGIN_NAME,
+  type ItemRarity,
+  PHYSICAL_MEDIA_FORMAT_LABELS,
+  type PhysicalMediaFormat,
+  type PickableRecordSource,
+} from "@repo/types"
+import type { SiteShopSample } from "@repo/road-trip-map"
+
+const DRAFT_STORAGE_KEY = "game-studio:trip-map-draft"
+
+export type TripSiteDraft = TripMapInput["sites"][number]
+
+/** Checkbox label for a format: "CDs", "Cassettes". */
+export function formatCheckLabel(format: PhysicalMediaFormat): string {
+  const label = PHYSICAL_MEDIA_FORMAT_LABELS[format]
+  return label.charAt(0).toUpperCase() + label.slice(1)
+}
+
+/** The badge on a picked album; travelers never see where a record came from. */
+export const PICK_SOURCE_LABEL: Record<PickableRecordSource, string> = {
+  spotify: "Spotify",
+  local: "Library",
+}
+
+export { pickKey }
+
+/** studio-bridge base URL (`VITE_STUDIO_BRIDGE_URL`). */
+export function studioBridgeUrl(): string {
+  return import.meta.env.VITE_STUDIO_BRIDGE_URL ?? "http://127.0.0.1:3099"
+}
+
+export function loadDraft(): TripMapInput {
+  try {
+    const raw = localStorage.getItem(DRAFT_STORAGE_KEY)
+    if (raw) return liftDraft(JSON.parse(raw))
+  } catch {
+    // Corrupt draft: start from the sample.
+  }
+  return structuredClone(SAMPLE_TRIP_MAP)
+}
+
+/** Old `scriptedEvents` drafts become `events` (ADR 0228). */
+export function liftDraft(raw: unknown): TripMapInput {
+  return liftLegacyTripMap(raw) as TripMapInput
+}
+
+export function saveDraft(draft: TripMapInput): void {
+  try {
+    localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(draft))
+  } catch {
+    // Storage full or disabled: the draft just isn't remembered.
+  }
+}
+
+/** Offers on one site. A sampled pool uses the higher cap. */
+export const OFFER_SHELF_CAP = SITE_SHOP_SHELF_CAP
+export const OFFER_POOL_CAP = SITE_SHOP_POOL_CAP
+
+export const TRIP_ROOM_TYPES = ["jukebox", "radio", "live"] as const
+export type TripRoomType = (typeof TRIP_ROOM_TYPES)[number]
+/** The editor's lint assumes a radio room until the designer picks another. */
+export const DEFAULT_TRIP_ROOM_TYPE: TripRoomType = "radio"
+
+export type OfferOption = {
+  definitionId: string
+  name: string
+  icon: string
+  coinValue: number
+  plugin: "item-shops" | "road-trip"
+  rarity: ItemRarity
+  /** From `availableInRoomTypes`. Omitted when the item sells in every room type. */
+  roomTypes?: TripRoomType[]
+  /** Physical Media: the price is the rolled condition price, not `coinValue`. */
+  decorated?: "condition"
+  /**
+   * Shop-level purchase effects that do not follow the item into a composed shop.
+   * Sweetwater's sales-rep follow-up and the Green Room's end-of-round confiscation.
+   */
+  outsideShopNote?: string
+}
+
+/**
+ * Shops whose `onBuy` changes the visit, not the item. Farmers Market's handler
+ * is a no-op, so its produce is not listed.
+ */
+const OUTSIDE_HOME_SHOP: Record<string, string> = {
+  sweetwater: "behaves differently outside Sweetwater",
+  "green-room": "behaves differently outside Green Room",
+}
+
+function outsideShopNote(shortId: string): string | undefined {
+  for (const shop of SHOP_CATALOG) {
+    const note = OUTSIDE_HOME_SHOP[shop.shopId]
+    if (!note) continue
+    if (shop.availableItems.some((item) => item.shortId === shortId)) return note
+  }
+  return undefined
+}
+
+type OfferSourceItem = Omit<OfferOption, "plugin">
+
+/** Catalogs the studio can sell. A future item-registering plugin is one entry. */
+const ITEM_SOURCES: { plugin: OfferOption["plugin"]; items: OfferSourceItem[] }[] = [
+  {
+    plugin: "item-shops",
+    items: ITEM_CATALOG.map((entry) => {
+      const note = outsideShopNote(entry.definition.shortId)
+      const roomTypes = entry.availableInRoomTypes
+      return {
+        definitionId: `${ITEM_SHOPS_PLUGIN_NAME}:${entry.definition.shortId}`,
+        name: entry.definition.name,
+        icon: entry.definition.icon ?? "package",
+        coinValue: entry.definition.coinValue ?? 0,
+        rarity: entry.definition.rarity ?? "common",
+        ...(roomTypes && roomTypes.length > 0 ? { roomTypes: [...roomTypes] } : {}),
+        ...(isPhysicalMediaDefinition(entry.definition) ? { decorated: "condition" as const } : {}),
+        ...(note ? { outsideShopNote: note } : {}),
+      }
+    }),
+  },
+  {
+    plugin: "road-trip",
+    items: [
+      ...[...VAN_PARTS, ...VAN_CONSUMABLES, ...TRIP_GUIDE_ITEMS, ...VAN_FUEL_ITEMS].map((item) => ({
+        definitionId: roadTripItemId(item.shortId),
+        name: item.name,
+        icon: item.emoji,
+        coinValue: item.coinValue,
+        rarity: "common" as const,
+      })),
+      ...TRIP_BOOKS.map((book) => ({
+        definitionId: roadTripItemId(book.shortId),
+        name: book.name,
+        icon: book.emoji,
+        coinValue: book.coinValue,
+        rarity: book.rarity,
+      })),
+    ],
+  },
+]
+
+export const OFFER_CATALOG: OfferOption[] = ITEM_SOURCES.flatMap((source) =>
+  source.items.map((item) => ({ ...item, plugin: source.plugin })),
+)
+
+const OFFER_BY_ID = new Map(OFFER_CATALOG.map((option) => [option.definitionId, option]))
+
+/** This draft's own maps as offers (ADR 0227), so a site can sell them. */
+export function tripMapOffers(draft: Pick<TripMapInput, "maps">): OfferOption[] {
+  return (draft.maps ?? []).map((item) => ({
+    definitionId: roadTripItemId(tripMapItemShortId(item.id)),
+    name: item.name,
+    icon: item.icon ?? TRIP_MAP_DEFAULT_ICON,
+    coinValue: item.coinValue ?? TRIP_MAP_DEFAULT_COIN_VALUE,
+    plugin: "road-trip",
+    rarity: "common",
+  }))
+}
+
+/** This draft's key items as offers (ADR 0230). A purchase moves the key into the van. */
+export function tripKeyItemOffers(draft: Pick<TripMapInput, "keyItems">): OfferOption[] {
+  return (draft.keyItems ?? []).map((item) => ({
+    definitionId: tripKeyItemDefinitionId(item.id),
+    name: item.name,
+    icon: item.icon ?? TRIP_KEY_ITEM_DEFAULT_ICON,
+    coinValue: item.coinValue ?? 0,
+    plugin: "road-trip",
+    rarity: "common",
+    outsideShopNote: "Buying it moves the key into the van.",
+  }))
+}
+
+/** Every offer the editor can pick for this draft: the shared catalog, its maps, and its key items. */
+export function offerCatalogFor(draft: Pick<TripMapInput, "maps" | "keyItems">): OfferOption[] {
+  return [...OFFER_CATALOG, ...tripMapOffers(draft), ...tripKeyItemOffers(draft)]
+}
+
+/**
+ * Names a seeded roll would put on one traveler's shelf. The whole pool when
+ * `count` covers it. Uses the runtime's `sampleComposableOffers`, so the preview
+ * dedupes (by `shortId`) and weights exactly like a live stop. Unknown ids are
+ * skipped; sampling isn't gated by the editor's room type.
+ */
+export function previewOfferSample(
+  offers: { definitionId: string }[],
+  sample: { count: number; weights?: SiteShopSample["weights"] },
+  random: () => number,
+  catalog: OfferOption[] = OFFER_CATALOG,
+): string[] {
+  const byId =
+    catalog === OFFER_CATALOG ? OFFER_BY_ID : new Map(catalog.map((o) => [o.definitionId, o]))
+  const pool = offers.flatMap((offer) => {
+    const option = byId.get(offer.definitionId)
+    return option ? [{ ...option, shortId: shortIdOf(option.definitionId) }] : []
+  })
+  return sampleComposableOffers(pool, sample, random).map((option) => option.name)
+}
+
+/** `item-shops:vu-meter` → `vu-meter`. */
+function shortIdOf(definitionId: string): string {
+  return definitionId.slice(definitionId.indexOf(":") + 1)
+}
+
+const KNOWN_DEFINITION_IDS = new Set(OFFER_CATALOG.map((option) => option.definitionId))
+
+function offerRoomWarnings(
+  offers: { definitionId: string }[] | undefined,
+  roomType: TripRoomType,
+): string[] {
+  if (!offers) return []
+  const warnings: string[] = []
+  for (const offer of offers) {
+    const option = OFFER_BY_ID.get(offer.definitionId)
+    if (!option?.roomTypes?.length || option.roomTypes.includes(roomType)) continue
+    const where =
+      option.roomTypes.length === 1 ? `${option.roomTypes[0]} only` : option.roomTypes.join(", ")
+    warnings.push(`${option.name} isn't sold in a ${roomType} room (${where}); the van still stops`)
+  }
+  return warnings
+}
+
+/**
+ * Item Shops' own check, plus a warning for an offer the chosen room type
+ * doesn't sell. A record bin is never warned about here.
+ */
+export function validateCatalogShop(
+  req: SiteShopRequest,
+  roomType: TripRoomType = DEFAULT_TRIP_ROOM_TYPE,
+  draftOffers: OfferOption[] = [],
+) {
+  const definitionIds =
+    draftOffers.length > 0
+      ? new Set([...KNOWN_DEFINITION_IDS, ...draftOffers.map((o) => o.definitionId)])
+      : KNOWN_DEFINITION_IDS
+  const result = validateRoomShopRequest(req, { definitionIds })
+  if (!result.ok) return result
+  const warnings = [...(result.warnings ?? []), ...offerRoomWarnings(req.offers, roomType)]
+  return warnings.length > 0 ? { ok: true as const, warnings } : { ok: true as const }
+}
+
+export function parseDraft(
+  draft: TripMapInput,
+  departAt: number,
+  roomType: TripRoomType = DEFAULT_TRIP_ROOM_TYPE,
+): ParseTripMapResult {
+  const draftOffers = [...tripMapOffers(draft), ...tripKeyItemOffers(draft)]
+  return parseTripMap(draft, {
+    validateShop: (req) => validateCatalogShop(req, roomType, draftOffers),
+    departAt,
+    assetBaseUrl: import.meta.env.VITE_ASSET_CDN_BASE_URL || undefined,
+  })
+}
+
+/** Schema defaults applied, or null while the draft doesn't parse. */
+export function resolvedMap(draft: TripMapInput): TripMap | null {
+  const parsed = tripMapSchema.safeParse(draft)
+  return parsed.success ? parsed.data : null
+}
+
+export function draftRouteMiles(draft: TripMapInput): number {
+  return routeMiles({
+    driveMinutes: draft.route.driveMinutes,
+    baseMph: draft.route.baseMph ?? 55,
+    tanksPerTrip: draft.route.tanksPerTrip ?? 1.6,
+  })
+}
+
+function roundMile(mile: number): number {
+  return Math.round(mile * 10) / 10
+}
+
+/** Keep the destination pinned to the end of the route after route edits. */
+export function pinDestination(draft: TripMapInput): TripMapInput {
+  const end = roundMile(draftRouteMiles(draft))
+  return {
+    ...draft,
+    sites: draft.sites.map((site) => (isDestination(site) ? { ...site, mile: end } : site)),
+  }
+}
+
+export function updateRoute(
+  draft: TripMapInput,
+  patch: Partial<TripMapInput["route"]>,
+): TripMapInput {
+  return pinDestination({ ...draft, route: { ...draft.route, ...patch } })
+}
+
+export type TripTuningDraft = NonNullable<TripMapInput["tuning"]>
+
+export function updateTuning(draft: TripMapInput, patch: Partial<TripTuningDraft>): TripMapInput {
+  return { ...draft, tuning: { ...draft.tuning, ...patch } }
+}
+
+export function updateFunds(
+  draft: TripMapInput,
+  patch: Partial<NonNullable<TripTuningDraft["funds"]>>,
+): TripMapInput {
+  return updateTuning(draft, { funds: { ...draft.tuning?.funds, ...patch } })
+}
+
+export function updateVanPlayback(
+  draft: TripMapInput,
+  patch: Partial<NonNullable<TripTuningDraft["vanPlayback"]>>,
+): TripMapInput {
+  return updateTuning(draft, { vanPlayback: { ...draft.tuning?.vanPlayback, ...patch } })
+}
+
+export function updateSite(
+  draft: TripMapInput,
+  siteId: string,
+  patch: Partial<TripSiteDraft>,
+): TripMapInput {
+  return {
+    ...draft,
+    sites: draft.sites.map((site) => (site.id === siteId ? { ...site, ...patch } : site)),
+  }
+}
+
+/** A route's length in miles: the main road's, or an alternate's drive minutes at base speed (ADR 0222). */
+export function routeLengthOf(draft: TripMapInput, routeId: string | undefined): number {
+  const route = routeId ? draft.routes?.find((r) => r.id === routeId) : undefined
+  return route ? ((draft.route.baseMph ?? 55) * route.driveMinutes) / 60 : draftRouteMiles(draft)
+}
+
+/** Move a pin along its own route (miles are local to the route). */
+export function moveSite(draft: TripMapInput, siteId: string, mile: number): TripMapInput {
+  const site = draft.sites.find((s) => s.id === siteId)
+  if (!site || isDestination(site)) return draft
+  const end = routeLengthOf(draft, site.route)
+  return updateSite(draft, siteId, { mile: roundMile(Math.min(Math.max(0.1, mile), end - 0.1)) })
+}
+
+export function removeSite(draft: TripMapInput, siteId: string): TripMapInput {
+  return { ...draft, sites: draft.sites.filter((s) => s.id !== siteId) }
+}
+
+const SITE_SLUG = /^[a-z0-9][a-z0-9-]*$/
+
+/** Lowercase letters, digits, and dashes, matching `siteIdSchema`. */
+export function siteSlugFromName(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 64)
+}
+
+function uniqueSiteId(draft: TripMapInput, base: string): string {
+  const slug = siteSlugFromName(base) || "site"
+  const taken = new Set(draft.sites.map((s) => s.id))
+  if (!taken.has(slug)) return slug
+  for (let n = 2; ; n++) if (!taken.has(`${slug}-${n}`)) return `${slug}-${n}`
+}
+
+/** Mile in the widest gap, so a new stop doesn't land on an existing pin. */
+function mileInWidestGap(draft: TripMapInput): number {
+  const end = draftRouteMiles(draft)
+  const stops = [0, ...draft.sites.map((s) => s.mile).sort((a, b) => a - b), end]
+  let best = { gap: -1, at: end / 2 }
+  for (let i = 1; i < stops.length; i++) {
+    const gap = stops[i]! - stops[i - 1]!
+    if (gap > best.gap) best = { gap, at: (stops[i]! + stops[i - 1]!) / 2 }
+  }
+  return roundMile(Math.min(Math.max(0.1, best.at), Math.max(0.1, end - 0.1)))
+}
+
+/** Add a library preset: destinations go at the end, other sites in the widest gap. */
+export function addSiteFromPreset(
+  draft: TripMapInput,
+  preset: SitePreset,
+): { draft: TripMapInput; siteId: string } {
+  const end = draftRouteMiles(draft)
+  const id = uniqueSiteId(draft, preset.site.name)
+  const mile = isDestination(preset.site) ? roundMile(end) : mileInWidestGap(draft)
+  const site = siteFromPreset(preset, id, mile) as TripSiteDraft
+  return { draft: { ...draft, sites: [...draft.sites, site] }, siteId: id }
+}
+
+export type AddBlankSiteResult =
+  | { ok: true; draft: TripMapInput; siteId: string }
+  | { ok: false; error: string }
+
+/**
+ * A site with no preset: the designer supplies the name and slug.
+ * Description and icon are placeholders the inspector can replace.
+ */
+export function addBlankSite(
+  draft: TripMapInput,
+  input: { name: string; slug: string },
+): AddBlankSiteResult {
+  const name = input.name.trim()
+  const slug = input.slug.trim()
+  if (!name || name.length > 60)
+    return { ok: false, error: "Name is required (60 characters max)." }
+  if (slug.length > 64 || !SITE_SLUG.test(slug)) {
+    return { ok: false, error: "Slug is lowercase letters, digits, and dashes." }
+  }
+  if (draft.sites.some((site) => site.id === slug)) {
+    return { ok: false, error: "A site already uses that slug." }
+  }
+  const site: TripSiteDraft = {
+    id: slug,
+    name,
+    description: "A stop along the route.",
+    icon: "📍",
+    mile: mileInWidestGap(draft),
+  }
+  return { ok: true, draft: { ...draft, sites: [...draft.sites, site] }, siteId: slug }
+}
+
+export type TripProjection = {
+  routeMiles: number
+  driveMinutes: number
+  /** Every optional stop skipped. */
+  fastestMinutes: number
+  /** Every skip poll resolves to its default. */
+  defaultMinutes: number
+  /** Every optional stop taken. */
+  slowestMinutes: number
+  /** Deadline minus planned departure, when a deadline is set. */
+  deadlineMinutes: number | null
+}
+
+export type FuelProjectionStop = {
+  siteId: string
+  name: string
+  icon: string
+  mile: number
+  /** 0–1 share of a tank on arrival. */
+  arrivalPct: number
+  stops: boolean
+  gallons: number
+  /** Coins at the chosen `costScale`. */
+  cost: number
+}
+
+export type FuelProjection = {
+  points: { mile: number; gallons: number }[]
+  tankGallons: number
+  lowPct: number
+  stops: FuelProjectionStop[]
+  totalCost: number
+  lowAtMile: number | null
+  emptyAtMile: number | null
+}
+
+/**
+ * No-vote fuel curve and gas bill (`fuelPlan`), with costs scaled for a preview
+ * economy. Runs on the main road with nothing unlocked (ADR 0222); the Flow
+ * panel covers every other path.
+ */
+export function projectFuel(source: TripMap, costScale: number): FuelProjection {
+  const map = linearize(source, startView()).map
+  const plan = fuelPlan(map)
+  const byId = new Map(map.sites.map((s) => [s.id, s]))
+  const stops = plan.gasStops.map((stop) => {
+    const site = byId.get(stop.siteId)!
+    return {
+      siteId: stop.siteId,
+      name: site.name,
+      icon: site.icon,
+      mile: stop.mile,
+      arrivalPct: plan.tankGallons > 0 ? stop.gallonsOnArrival / plan.tankGallons : 0,
+      stops: stop.stops,
+      gallons: stop.gallons,
+      cost: stop.stops ? gasCost(stop.gallons, site.services!.gas!.pricePerGallon, costScale) : 0,
+    }
+  })
+  return {
+    points: plan.points,
+    tankGallons: plan.tankGallons,
+    lowPct: map.tuning.lowFuelPct,
+    stops,
+    totalCost: stops.reduce((sum, s) => sum + s.cost, 0),
+    lowAtMile: plan.lowAtMile,
+    emptyAtMile: plan.emptyAtMile,
+  }
+}
+
+export type TripEventDraft = NonNullable<TripMapInput["events"]>[number]
+
+function uniqueEventId(draft: TripMapInput, base: string): string {
+  const taken = new Set([...(draft.events ?? []).map((e) => e.id)])
+  if (!taken.has(base)) return base
+  for (let n = 2; ; n++) if (!taken.has(`${base}-${n}`)) return `${base}-${n}`
+}
+
+/** Whether the map already replaces Out of Gas; a map holds one fuel event. */
+export function hasFuelEvent(draft: TripMapInput): boolean {
+  return (draft.events ?? []).some((e) => eventTrigger(e) === "fuel")
+}
+
+/** Stamp a preset: mile events land mid-route, the fuel event has no mile. */
+export function addEventFromPreset(
+  draft: TripMapInput,
+  presetId: IncidentId,
+): { draft: TripMapInput; eventId: string } {
+  const id = uniqueEventId(draft, presetId)
+  const event = eventFromPreset(presetId, id, roundMile(draftRouteMiles(draft) / 2))
+  return { draft: { ...draft, events: [...(draft.events ?? []), event] }, eventId: id }
+}
+
+/**
+ * An event with no preset: narrative only at mid-route. The inspector adds an
+ * effect, resolution, and beats.
+ */
+export function addBlankEvent(draft: TripMapInput): { draft: TripMapInput; eventId: string } {
+  const id = uniqueEventId(draft, "event")
+  const event: TripEventDraft = {
+    id,
+    name: "Roadside event",
+    icon: "⚠️",
+    mile: roundMile(draftRouteMiles(draft) / 2),
+    narrative: "Something happens on the road.",
+  }
+  return { draft: { ...draft, events: [...(draft.events ?? []), event] }, eventId: id }
+}
+
+/** `undefined` in `patch` clears that field. */
+export function updateEvent(
+  draft: TripMapInput,
+  eventId: string,
+  patch: Partial<TripEventDraft>,
+): TripMapInput {
+  return {
+    ...draft,
+    events: (draft.events ?? []).map((e) => {
+      if (e.id !== eventId) return e
+      const next: Record<string, unknown> = { ...e, ...patch }
+      for (const key of Object.keys(next)) if (next[key] === undefined) delete next[key]
+      return next as TripEventDraft
+    }),
+  }
+}
+
+export function moveEvent(draft: TripMapInput, eventId: string, mile: number): TripMapInput {
+  const event = draft.events?.find((e) => e.id === eventId)
+  const end = routeLengthOf(draft, event?.route)
+  return updateEvent(draft, eventId, { mile: roundMile(Math.min(Math.max(0, mile), end)) })
+}
+
+export function removeEvent(draft: TripMapInput, eventId: string): TripMapInput {
+  const events = (draft.events ?? []).filter((e) => e.id !== eventId)
+  const { events: _drop, ...rest } = draft
+  return events.length > 0 ? { ...rest, events } : rest
+}
+
+export type EventEstimate = {
+  lines: IncidentCostLine[]
+  total: number
+}
+
+/**
+ * What an event would charge at the preview economy (no parts). A fuel event
+ * is priced where the no-vote plan runs dry, or at the end of the route.
+ */
+export function estimateEvent(
+  source: TripMap,
+  eventId: string,
+  costScale: number,
+): EventEstimate | null {
+  // Laid along the event's own route (ADR 0222), with every layer live.
+  const route = source.events?.find((e) => e.id === eventId)?.route
+  const map = linearize(source, {
+    ...startView(),
+    layersActive: new Set((source.layers ?? []).map((l) => l.id)),
+    junctionDecisions: route && route !== MAIN_ROUTE_ID ? { [route]: "take" } : {},
+  }).map
+  const event = map.events?.find((e) => e.id === eventId)
+  if (!event) return null
+  const mile =
+    eventTrigger(event) === "fuel"
+      ? (fuelPlan(map).emptyAtMile ?? routeMiles(map.route))
+      : (event.mile ?? 0)
+  const lines = eventCostEstimate(map, event, mile, costScale)
+  return { lines, total: lines.reduce((sum, l) => sum + l.cost, 0) }
+}
+
+/** Preset buttons in catalog order. */
+export const EVENT_PRESET_BUTTONS = (Object.keys(INCIDENT_PRESETS) as IncidentId[]).map((id) => ({
+  id,
+  name: INCIDENT_PRESETS[id].name,
+  icon: INCIDENT_PRESETS[id].icon,
+  fuel: eventTrigger(INCIDENT_PRESETS[id]) === "fuel",
+}))
+
+/**
+ * Default "room wallets" estimate for cost previews: 12 travelers × 500 coins.
+ * A guess by design; the designer tunes it to the room they expect.
+ */
+export const DEFAULT_PREVIEW_WALLETS = 12 * 500
+
+/**
+ * How a cost lands under the automatic levy (D16): the same share of every
+ * wallet, as players see it in their notice ("≈ 5.8% of wallets").
+ */
+export function walletShareLabel(cost: number, walletsTotal: number): string {
+  const rate = levyRate(cost, walletsTotal)
+  if (rate >= 1) return "empties every wallet; the room can't cover it"
+  return `≈ ${formatShare(rate)} of wallets`
+}
+
+/** The whole trip's costs against the room's wallets, ignoring what travelers earn on the way. */
+export function tripShareLabel(totalCost: number, walletsTotal: number): string {
+  const rate = levyRate(totalCost, walletsTotal)
+  if (rate >= 1) return "more than the room holds, before earnings"
+  return `≈ ${formatShare(rate)} of wallets over the trip, before earnings`
+}
+
+/**
+ * Clock time the van reaches each site if it takes that site's road and poll
+ * defaults hold. Parking at earlier stops counts; this stop's own parking, and
+ * event delays, do not.
+ */
+export function siteArrivalEstimates(source: TripMap, departAt: number): Map<string, number> {
+  const paths = new Map<string, TripMap>()
+  const arrivals = new Map<string, number>()
+  for (const site of source.sites) {
+    const path = pathReaching(source, site, paths)
+    const placed = path.sites.find((s) => s.id === site.id)
+    if (!placed) continue
+    arrivals.set(site.id, clockAt(path, placed.mile, departAt))
+  }
+  return arrivals
+}
+
+/**
+ * When each event starts, on the same terms as {@link siteArrivalEstimates}.
+ * A fuel event maps to `null` when the tank never runs dry on its road.
+ */
+export function eventArrivalEstimates(
+  source: TripMap,
+  departAt: number,
+): Map<string, number | null> {
+  const paths = new Map<string, TripMap>()
+  const arrivals = new Map<string, number | null>()
+  for (const event of source.events ?? []) {
+    const path = pathReaching(source, event, paths)
+    if (eventTrigger(event) === "fuel") {
+      const dry = fuelPlan(path).emptyAtMile
+      arrivals.set(event.id, dry === null ? null : clockAt(path, dry, departAt))
+      continue
+    }
+    const placed = path.events?.find((e) => e.id === event.id)
+    if (placed?.mile === undefined) continue
+    arrivals.set(event.id, clockAt(path, placed.mile, departAt))
+  }
+  return arrivals
+}
+
+function clockAt(path: TripMap, mile: number, departAt: number): number {
+  const earlier = path.sites.filter((s) => s.mile < mile - 1e-9)
+  const parkMs = earlier.length === 0 ? 0 : parkPlan({ ...path, sites: earlier }).expectedMs
+  const driveMs = (mile / path.route.baseMph) * 3_600_000
+  return Math.round((departAt + driveMs + parkMs) / 60_000) * 60_000
+}
+
+function pathReaching(
+  source: TripMap,
+  item: { route?: string; layer?: string },
+  paths: Map<string, TripMap>,
+): TripMap {
+  const key = `${item.route ?? MAIN_ROUTE_ID}|${item.layer ?? ""}`
+  const cached = paths.get(key)
+  if (cached) return cached
+  const path = linearize(source, viewReaching(source, item)).map
+  paths.set(key, path)
+  return path
+}
+
+/** A site's arrival as a clock time, matching the planned-departure field. */
+export function arrivalClock(ms: number): string {
+  return new Date(ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
+}
+
+/** The path that reaches a site: its road taken, its layer unlocked. */
+function viewReaching(map: TripMap, item: { route?: string; layer?: string }) {
+  const layersActive = new Set<string>()
+  if (item.layer) layersActive.add(item.layer)
+  const junctionDecisions: Record<string, "take"> = {}
+  const seen = new Set<string>()
+  let routeId = item.route
+  while (routeId && routeId !== MAIN_ROUTE_ID && !seen.has(routeId)) {
+    seen.add(routeId)
+    const route = map.routes?.find((r) => r.id === routeId)
+    if (!route) break
+    junctionDecisions[route.id] = "take"
+    if (route.layer) layersActive.add(route.layer)
+    routeId = route.from.route
+  }
+  return { ...startView(), layersActive, junctionDecisions }
+}
+
+/** ETA range at base speed from park times (`parkPlan`) on the main road; incident delays aren't forecast. */
+export function projectTrip(source: TripMap, departAt: number): TripProjection {
+  const map = linearize(source, startView()).map
+  const plan = parkPlan(map)
+  const drive = map.route.driveMinutes
+  const deadline = map.route.deadlineAt ? Date.parse(map.route.deadlineAt) : NaN
+  return {
+    routeMiles: routeMiles(map.route),
+    driveMinutes: drive,
+    fastestMinutes: drive + plan.mandatoryMs / 60_000,
+    defaultMinutes: drive + plan.expectedMs / 60_000,
+    slowestMinutes: drive + plan.maxMs / 60_000,
+    deadlineMinutes: Number.isFinite(deadline) ? Math.round((deadline - departAt) / 60_000) : null,
+  }
+}
+
+export function siteById(map: TripMap | null, id: string | null): TripSite | undefined {
+  return id ? map?.sites.find((s) => s.id === id) : undefined
+}
+
+export function mapJson(draft: TripMapInput): string {
+  return `${JSON.stringify(draft, null, 2)}\n`
+}

@@ -1,7 +1,7 @@
 {
   "name": "@repo/voicemail-inbox",
   "version": "0.1.0",
-  "description": "Shared admin voicemail inbox UI (list, window picker, browser player). Used by the room deck (web) and the scheduler. Ships raw TSX source; consumed via each app's bundler (ADR 0213).",
+  "description": "Shared admin voicemail inbox UI (list, window picker, browser player). Used by the room deck (web) and the scheduler. Ships raw TSX source; consumed via each app's bundler (ADR 0241).",
   "type": "module",
   "main": "./src/index.ts",
   "types": "./src/index.ts",

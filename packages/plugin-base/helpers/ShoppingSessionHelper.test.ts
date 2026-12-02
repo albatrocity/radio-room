@@ -93,6 +93,7 @@ function makeContext(params?: {
       addScore,
     },
     inventory: { giveItem, removeItem },
+    getRoom: vi.fn(async () => null),
   } as unknown as PluginContext
   return { context, giveItem, removeItem, addScore }
 }
@@ -169,6 +170,46 @@ describe("ShoppingSessionHelper purchase / sell hooks", () => {
       intent: "exact",
     })
     expect(addScore).toHaveBeenNthCalledWith(2, "u1", "coin", 18, "item-shops:refund", {
+      intent: "exact",
+    })
+  })
+
+  it("shows and charges the reader's shop:price discount (Negotiating for Dummies)", async () => {
+    const { context, addScore } = makeContext({
+      instance: {
+        shopId: "record-store",
+        offers: [
+          {
+            offerId: 0,
+            shortId: "fuzz-pedal",
+            name: "Fuzz Pedal",
+            description: "Blur",
+            price: 20,
+            available: true,
+            rarity: "common",
+          },
+        ],
+      },
+    })
+    context.game.getUserState = vi.fn(async () => ({
+      attributes: { coin: 100 },
+      modifiers: [
+        {
+          id: "book",
+          name: "road-trip-book:negotiating",
+          source: "road-trip",
+          effects: [{ type: "multiplier", target: "shop:price", value: 0.9, intent: "positive" }],
+          startAt: 0,
+          endAt: Date.now() + 60_000,
+          stackBehavior: "replace",
+        },
+      ],
+    })) as unknown as PluginContext["game"]["getUserState"]
+    const helper = new ShoppingSessionHelper("item-shops", context, [PM, PEDAL], [SHOP])
+    expect((await helper.getInstance("u1"))?.offers[0]).toMatchObject({ basePrice: 20, price: 18 })
+    const result = await helper.purchase({ userId: "u1", username: "U" }, 0)
+    expect(result).toMatchObject({ success: true, message: "Bought Fuzz Pedal for 18 coins." })
+    expect(addScore).toHaveBeenCalledWith("u1", "coin", -18, "item-shops:purchase", {
       intent: "exact",
     })
   })
@@ -272,6 +313,145 @@ describe("ShoppingSessionHelper purchase / sell hooks", () => {
   })
 })
 
+describe("ShoppingSessionHelper custom offers", () => {
+  const FLAT: ItemDefinition = {
+    id: "road-trip:fix-a-flat",
+    sourcePlugin: "road-trip",
+    shortId: "fix-a-flat",
+    name: "Fix-a-Flat",
+    description: "Patch a blown tire.",
+    stackable: true,
+    maxStack: 5,
+    tradeable: true,
+    consumable: true,
+    coinValue: 30,
+  }
+
+  it("appends extras after the sampled offers with their own definition id", async () => {
+    const { context } = makeContext()
+    const helper = new ShoppingSessionHelper("item-shops", context, [PM, PEDAL], [SHOP])
+    await helper.assignInstanceForUserId("u1", 1, undefined, [{ definition: FLAT, basePrice: 25, stock: 2 }])
+    const [, , raw] = (context.storage.hset as ReturnType<typeof vi.fn>).mock.calls[0] as [string, string, string]
+    const offers = (JSON.parse(raw) as { offers: ShopOffer[] }).offers
+    expect(offers).toHaveLength(4)
+    expect(offers[3]).toMatchObject({
+      offerId: 3,
+      shortId: "fix-a-flat",
+      definitionId: "road-trip:fix-a-flat",
+      basePrice: 25,
+      price: 25,
+      remaining: 2,
+      available: true,
+    })
+  })
+
+  it("gives the foreign definition and sells out after the stocked units", async () => {
+    const offer: ShopOffer = {
+      offerId: 0,
+      shortId: "fix-a-flat",
+      definitionId: "road-trip:fix-a-flat",
+      name: "Fix-a-Flat",
+      description: "Patch",
+      icon: "package",
+      price: 25,
+      basePrice: 25,
+      available: true,
+      remaining: 2,
+      rarity: "common",
+    }
+    const { context, giveItem } = makeContext({ instance: { shopId: "room-shop:trip", offers: [offer] } })
+    const hset = context.storage.hset as ReturnType<typeof vi.fn>
+    const helper = new ShoppingSessionHelper("item-shops", context, [PM, PEDAL], [SHOP])
+    await expect(helper.purchase({ userId: "u1", username: "U" }, 0)).resolves.toMatchObject({ success: true })
+    expect(giveItem).toHaveBeenCalledWith("u1", "road-trip:fix-a-flat", 1, undefined, "purchase")
+    const afterOne = JSON.parse(hset.mock.calls[0]![2] as string) as { offers: ShopOffer[] }
+    expect(afterOne.offers[0]).toMatchObject({ available: true, remaining: 1 })
+    context.storage.hget = vi.fn(async () => JSON.stringify(afterOne)) as PluginContext["storage"]["hget"]
+    await helper.purchase({ userId: "u1", username: "U" }, 0)
+    const afterTwo = JSON.parse(hset.mock.calls[1]![2] as string) as { offers: ShopOffer[] }
+    expect(afterTwo.offers[0]).toMatchObject({ available: false, remaining: 0 })
+  })
+
+  it("buys listed and unlisted items back at the offers-only buyback rate", async () => {
+    const pedal: ItemDefinition = {
+      id: "item-shops:fuzz-pedal",
+      sourcePlugin: "item-shops",
+      ...PEDAL.definition,
+    }
+    const other: ItemDefinition = {
+      id: "item-shops:pm-loveless",
+      sourcePlugin: "item-shops",
+      ...PM.definition,
+    }
+    const { context, addScore } = makeContext()
+    const helper = new ShoppingSessionHelper("item-shops", context, [PM, PEDAL], [SHOP])
+    const stand = {
+      shopId: "room-shop:stand",
+      name: "Stand",
+      availableItems: [],
+      listedBuybackRate: 0.5,
+      unlistedBuybackRate: 0.5,
+    }
+    await helper.assignInstanceForUserId("u1", 1, [stand], [{ definition: pedal, basePrice: 40 }])
+    const raw = (context.storage.hset as ReturnType<typeof vi.fn>).mock.calls[0]![2] as string
+    context.storage.hget = vi.fn(async () => raw) as PluginContext["storage"]["hget"]
+
+    const held = (definition: ItemDefinition): InventoryItem => ({
+      itemId: definition.shortId,
+      definitionId: definition.id,
+      sourcePlugin: definition.sourcePlugin,
+      quantity: 1,
+      acquiredAt: 1,
+    })
+    await expect(helper.sell("u1", held(pedal), pedal)).resolves.toMatchObject({ success: true, refund: 20 })
+    await expect(helper.sell("u1", held(other), other)).resolves.toMatchObject({ success: true, refund: 10 })
+    expect(addScore).toHaveBeenCalledWith("u1", "coin", 20, "item-shops:sale", { intent: "exact" })
+    expect(addScore).toHaveBeenCalledWith("u1", "coin", 10, "item-shops:sale", { intent: "exact" })
+  })
+
+  it("buys nothing back at an offers-only shop when the rate is left at 0", async () => {
+    const pedal: ItemDefinition = {
+      id: "item-shops:fuzz-pedal",
+      sourcePlugin: "item-shops",
+      ...PEDAL.definition,
+    }
+    const { context } = makeContext()
+    const helper = new ShoppingSessionHelper("item-shops", context, [PM, PEDAL], [SHOP])
+    const stand = {
+      shopId: "room-shop:stand",
+      name: "Stand",
+      availableItems: [],
+      listedBuybackRate: 0,
+      unlistedBuybackRate: 0,
+    }
+    await helper.assignInstanceForUserId("u1", 1, [stand], [{ definition: pedal, basePrice: 40 }])
+    const raw = (context.storage.hset as ReturnType<typeof vi.fn>).mock.calls[0]![2] as string
+    context.storage.hget = vi.fn(async () => raw) as PluginContext["storage"]["hget"]
+    const item: InventoryItem = {
+      itemId: "fuzz-1",
+      definitionId: pedal.id,
+      sourcePlugin: "item-shops",
+      quantity: 1,
+      acquiredAt: 1,
+    }
+    await expect(helper.sell("u1", item, pedal)).resolves.toMatchObject({ success: true, refund: 0 })
+  })
+
+  it("buys back on an offers-only room shop at the instance's rates", async () => {
+    const { context, removeItem } = makeContext({ instance: { shopId: "room-shop:trip", offers: [] } })
+    const helper = new ShoppingSessionHelper("item-shops", context, [PM, PEDAL], [SHOP])
+    const item: InventoryItem = {
+      itemId: "f-1",
+      definitionId: FLAT.id,
+      sourcePlugin: "road-trip",
+      quantity: 1,
+      acquiredAt: 1,
+    }
+    await expect(helper.sell("u1", item, FLAT)).resolves.toMatchObject({ success: true, refund: 0 })
+    expect(removeItem).toHaveBeenCalled()
+  })
+})
+
 describe("ShoppingSessionHelper opening DMs", () => {
   it("forwards openingMessageMeta on the private system message", async () => {
     const { context } = makeContext()
@@ -292,6 +472,24 @@ describe("ShoppingSessionHelper opening DMs", () => {
     )
   })
 
+  it("keeps an authored opening line on the visit without DMing it", async () => {
+    const { context } = makeContext()
+    const sendUserSystemMessage = context.api.sendUserSystemMessage
+    const shop: ShopCatalogEntry = {
+      ...SHOP,
+      openingMessage: "Flip through and find something.",
+      postOpeningMessage: false,
+    }
+    const helper = new ShoppingSessionHelper("item-shops", context, [PM, PEDAL], [shop])
+    await helper.assignInstanceForUserId("u1")
+
+    expect(sendUserSystemMessage).not.toHaveBeenCalled()
+    const stored = JSON.parse(
+      (context.storage.hset as ReturnType<typeof vi.fn>).mock.calls[0]![2] as string,
+    ) as { openingMessage?: string }
+    expect(stored.openingMessage).toBe("Flip through and find something.")
+  })
+
   it("omits opening meta when the shop does not set it", async () => {
     const { context } = makeContext()
     const sendUserSystemMessage = context.api.sendUserSystemMessage
@@ -299,5 +497,28 @@ describe("ShoppingSessionHelper opening DMs", () => {
     await helper.assignInstanceForUserId("u1")
 
     expect(sendUserSystemMessage).toHaveBeenCalledWith("room-1", "u1", expect.any(String), undefined)
+  })
+
+  it("adds the opening action alongside the shop's meta", async () => {
+    const { context } = makeContext()
+    const sendUserSystemMessage = context.api.sendUserSystemMessage
+    const action = {
+      label: "Open shop",
+      target: { surface: "gameState" as const, tabId: "item-shops:item-shops-tab" },
+    }
+    const shop: ShopCatalogEntry = {
+      ...SHOP,
+      openingMessageMeta: { type: "alert", status: "info" },
+    }
+    const helper = new ShoppingSessionHelper("item-shops", context, [PM, PEDAL], [shop], {
+      openingAction: action,
+    })
+    await helper.assignInstanceForUserId("u1")
+
+    expect(sendUserSystemMessage).toHaveBeenCalledWith("room-1", "u1", expect.any(String), {
+      type: "alert",
+      status: "info",
+      action,
+    })
   })
 })

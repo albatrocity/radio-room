@@ -24,6 +24,7 @@
     "@repo/plugin-queue-pacer": "*",
     "@repo/plugin-queue-theme": "*",
     "@repo/plugin-quiz-sessions": "*",
+    "@repo/plugin-road-trip": "*",
     "@repo/plugin-round-robin-dj": "*",
     "@repo/plugin-skipper": "*",
     "@repo/plugin-special-words": "*",

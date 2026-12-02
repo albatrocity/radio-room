@@ -59,6 +59,8 @@ listening-room/
 │   ├── plugins/           # `pluginFactories` registry imported by the API and studio-bridge
 │   ├── plugin-base/       # Base class for plugins
 │   ├── plugin-config-ui/  # Shared schema-driven config forms (web + scheduler)
+│   ├── road-trip-map/     # Trip Map schema, lint, store types, van parts, trip events (incident presets + compiler), paths (maps laid flat along the van's route) + flow outline
+│   ├── model-viewer/      # GLB viewer for web + Game Studio; the only `three` importer
 │   ├── factories/         # Test factories
 │   ├── utils/             # Shared utilities
 │   ├── spotify-catalog/   # Client-credentials catalog search for the scheduler
@@ -72,7 +74,8 @@ listening-room/
 
 - Internal packages use `@repo/` prefix (e.g., `@repo/server`, `@repo/types`)
 - Adapters: `@repo/adapter-{name}` — `spotify`, `tidal`, `shoutcast`, `rtmp`, `bridge`. `applemusic` is on the shared source-type enum and has no adapter.
-- Plugins registered in `@repo/plugins` (`packages/plugins/index.ts`): `playlist-democracy`, `special-words`, `absent-dj`, `queue-hygiene`, `guess-the-tune`, `item-shops`, `loyalty-program`, `queue-pacer`, `quiz-sessions`, `playlist-bingo`, `round-robin-dj`, `music-upload`, `volume-manager`, `queue-theme`, `the-fed`, `lyric-hero`, `skipper`. Music Upload owns the persona and UI store; core owns presigned PUT REST ([ADR 0119](docs/adrs/0119-private-music-uploads-presign.md)).
+- Plugins registered in `@repo/plugins` (`packages/plugins/index.ts`): `playlist-democracy`, `special-words`, `absent-dj`, `queue-hygiene`, `guess-the-tune`, `item-shops`, `loyalty-program`, `queue-pacer`, `quiz-sessions`, `playlist-bingo`, `round-robin-dj`, `music-upload`, `volume-manager`, `queue-theme`, `the-fed`, `lyric-hero`, `skipper`, `road-trip`. Music Upload owns the persona and UI store; core owns presigned PUT REST ([ADR 0119](docs/adrs/0119-private-music-uploads-presign.md)).
+- Show voicemail is core, not a plugin ([ADR 0212](docs/adrs/0212-show-voicemail.md)). Anonymous upload is `packages/server/controllers/voicemailController.ts`. The admin inbox socket is `packages/server/handlers/voicemailAdminHandlersAdapter.ts`. The DJ Mac plays a message through bridge `playUrl`.
 
 ---
 

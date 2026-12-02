@@ -7,7 +7,7 @@ import { queryKeys } from "../lib/queryClient"
 import { toaster } from "../components/ui/toaster"
 
 /**
- * Voicemails received in `[from, to)` (ADR 0213). Rows carry presigned GET
+ * Voicemails received in `[from, to)` (ADR 0241). Rows carry presigned GET
  * URLs (4h), so the list is refetched on mount rather than served stale.
  */
 export function useVoicemails(from: Date, to: Date, enabled: boolean) {

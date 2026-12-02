@@ -7,6 +7,9 @@ import type {
   ItemRarity,
   LucideIconName,
   MediaCondition,
+  PhysicalMediaStock,
+  RecordAlbumRef,
+  RoomShopSample,
   ShoppingSessionInstance,
   ShopOffer,
   UserInventory,
@@ -127,6 +130,11 @@ export type ShopCatalogEntry = {
    */
   rarity?: ItemRarity
   openingMessage?: string
+  /**
+   * When `false`, the opening line is saved on the visit but not DM'd.
+   * A room shop does this when the caller posts that line to the room.
+   */
+  postOpeningMessage?: boolean
   /** Chat meta for the private opening DM (e.g. `{ type: "alert", status: "info" }`). */
   openingMessageMeta?: ChatMessage["meta"]
   availableItems: ShopAvailableItem[]
@@ -142,6 +150,12 @@ export type ShopCatalogEntry = {
    * (`pickWeightedDistinctShortIds`).
    */
   distinctOffers?: boolean
+  /**
+   * The record bin this shop stocks beside `availableItems` (ADR 0222, 0224):
+   * designer picks plus, with `library`, matching derived records
+   * (`library: {}` = every record). Omitted = none.
+   */
+  physicalMedia?: PhysicalMediaStock
   /** Called after a successful purchase. Use for shop-specific follow-up behaviors. */
   onBuy?: (ctx: ShopBuyContext) => void | Promise<void>
   /** Called after a shopping round starts for this shop (subset of eligible shops for the round). */
@@ -166,6 +180,11 @@ export type ItemCatalogEntry = {
    * playlist or album key resolved via Item Shops derived maps / config.
    */
   localLibraryGrant?: LocalLibraryGrant
+  /**
+   * A record whose album lives on a non-local source (a picked Spotify album,
+   * ADR 0224). Holding it unlocks that album's tracks when the source is restricted.
+   */
+  recordAlbum?: RecordAlbumRef
   /**
    * When set, shopping offers omit this SKU unless `room.type` is in the list.
    * Gift/trade into other room types remains allowed; the item is inert there.
@@ -393,10 +412,14 @@ export type ShopEconomyHooks = {
   adjustSellBase?(item: InventoryItem, definition: ItemDefinition, base: number): number
 }
 
-/** Re-price offers from `basePrice` against the live cost scale. */
+/**
+ * Re-price offers from `basePrice` against the live cost scale. `priceScale`
+ * is the shopper's own discount (`shopPriceScale`), applied before rounding.
+ */
 export function applyLiveCostScale(
   instance: ShoppingSessionInstance,
   economy?: EconomyScaleState | null,
+  priceScale = 1,
 ): ShoppingSessionInstance {
   const resolved = resolveEconomy(economy)
   const offers: ShopOffer[] = instance.offers.map((offer) => {
@@ -404,10 +427,164 @@ export function applyLiveCostScale(
     return {
       ...offer,
       basePrice: base,
-      price: scalePrice(base, resolved.costScale, resolved.priceRounding),
+      price: scalePrice(base, resolved.costScale * priceScale, resolved.priceRounding),
     }
   })
   return { ...instance, offers }
+}
+
+/** A room shop's custom offer: another plugin's item added to every instance (ADR 0214). */
+export type ShoppingExtraOffer = {
+  definition: ItemDefinition
+  /** Unscaled price. */
+  basePrice: number
+  /** Units each user can buy; 1 when omitted. */
+  stock?: number
+}
+
+/** Options for composed (custom) offers that belong to the shop owner's catalog. */
+export type AppendExtraOffersOptions = {
+  catalogByShortId?: ReadonlyMap<string, ItemCatalogEntry>
+  hooks?: ShopEconomyHooks
+  roomType?: RoomTypeForShopFilter | null
+  /**
+   * Extras whose `sourcePlugin` is this id and whose `shortId` is in
+   * `catalogByShortId` are room-gated and run through `hooks.decorateOffer`.
+   * Other plugins' items stay ungated and undecorated.
+   */
+  ownerPlugin?: string
+  /** Draw this many distinct offers per traveler. Gating and decoration run first. */
+  sample?: RoomShopSample
+  /** Used for `sample`. Defaults to `Math.random`. */
+  random?: () => number
+}
+
+function ownedCatalogEntry(
+  extra: ShoppingExtraOffer,
+  opts?: AppendExtraOffersOptions,
+): ItemCatalogEntry | undefined {
+  if (!opts?.ownerPlugin || extra.definition.sourcePlugin !== opts.ownerPlugin) return undefined
+  return opts.catalogByShortId?.get(extra.definition.shortId)
+}
+
+/**
+ * Drop the owner's catalog extras that `availableInRoomTypes` excludes from
+ * `roomType`. Without a room type, or for any other plugin's item, nothing is dropped.
+ */
+export function retainComposableExtras(
+  extras: readonly ShoppingExtraOffer[],
+  opts?: AppendExtraOffersOptions,
+): ShoppingExtraOffer[] {
+  if (!opts?.roomType) return [...extras]
+  const roomType = opts.roomType
+  return extras.filter((extra) => {
+    const entry = ownedCatalogEntry(extra, opts)
+    if (!entry) return true
+    return isItemAvailableInRoomType(entry, roomType)
+  })
+}
+
+/** Load warnings for catalog extras this room type will not sell. */
+export function composableOfferWarnings(
+  extras: readonly ShoppingExtraOffer[],
+  opts?: AppendExtraOffersOptions,
+): string[] {
+  if (!opts?.roomType) return []
+  const roomType = opts.roomType
+  return extras.flatMap((extra) => {
+    const entry = ownedCatalogEntry(extra, opts)
+    if (!entry || isItemAvailableInRoomType(entry, roomType)) return []
+    return [`${extra.definition.name} isn't sold in ${roomType} rooms; the van still stops`]
+  })
+}
+
+function offerFromExtra(
+  extra: ShoppingExtraOffer,
+  offerId: number,
+  economy: ReturnType<typeof resolveEconomy>,
+  entry: ItemCatalogEntry | undefined,
+  hooks?: ShopEconomyHooks,
+): ShopOffer {
+  const decorated = entry ? hooks?.decorateOffer?.(entry, extra.basePrice) : undefined
+  const basePrice = decorated?.price ?? extra.basePrice
+  const definition = entry?.definition ?? extra.definition
+  return {
+    offerId,
+    shortId: extra.definition.shortId,
+    definitionId: extra.definition.id,
+    name: definition.name,
+    description: definition.description,
+    ...(entry && definition.artist?.trim() ? { artist: definition.artist.trim() } : {}),
+    icon: definition.icon ?? ("package" as LucideIconName),
+    ...(definition.imageUrl ? { imageUrl: definition.imageUrl } : {}),
+    ...(entry && definition.imageUrlLarge ? { imageUrlLarge: definition.imageUrlLarge } : {}),
+    ...(entry && definition.artworkFrame ? { artworkFrame: definition.artworkFrame } : {}),
+    ...(entry && definition.mediaFormat ? { mediaFormat: definition.mediaFormat } : {}),
+    ...(decorated?.condition ? { condition: decorated.condition } : {}),
+    basePrice,
+    price: scalePrice(basePrice, economy.costScale, economy.priceRounding),
+    available: true,
+    ...(extra.stock && extra.stock > 1 ? { remaining: extra.stock } : {}),
+    rarity: definition.rarity ?? "common",
+  }
+}
+
+/**
+ * Distinct weighted picks from an already gated and decorated pool.
+ * A count that covers the pool returns the pool in shelf order. Duplicates
+ * (by `shortId`) collapse to the first. Generic so Game Studio's "Preview a
+ * traveler" samples with this exact function instead of a copy.
+ */
+export function sampleComposableOffers<T extends Pick<ShopOffer, "shortId" | "rarity">>(
+  offers: readonly T[],
+  sample: RoomShopSample,
+  random: () => number = Math.random,
+): T[] {
+  const unique: T[] = []
+  const seen = new Set<string>()
+  for (const offer of offers) {
+    if (seen.has(offer.shortId)) continue
+    seen.add(offer.shortId)
+    unique.push(offer)
+  }
+  if (sample.count >= unique.length) return unique
+  const even = sample.weights === "even"
+  const picked = pickWeightedDistinctShortIds(
+    unique.map((offer) => ({
+      shortId: offer.shortId,
+      weight: even ? 1 : (DEFAULT_RARITY_WEIGHTS[offer.rarity] ?? DEFAULT_RARITY_WEIGHTS.common),
+    })),
+    sample.count,
+    random,
+  )
+  const byShortId = new Map(unique.map((offer) => [offer.shortId, offer]))
+  return picked.map((shortId) => byShortId.get(shortId)!)
+}
+
+/**
+ * Append custom offers after the sampled catalog ones, continuing `offerId`.
+ * The owner's own catalog items are room-gated and decorated like a catalog
+ * offer; every other extra is appended as given. `sample` then draws distinct
+ * picks from that pool. Catalog-shop sampling is separate and is not merged in.
+ */
+export function appendExtraOffers(
+  instance: ShoppingSessionInstance,
+  extras: readonly ShoppingExtraOffer[],
+  economy?: EconomyScaleState | null,
+  opts?: AppendExtraOffersOptions,
+): ShoppingSessionInstance {
+  const kept = retainComposableExtras(extras, opts)
+  if (kept.length === 0) return instance
+  const resolved = resolveEconomy(economy)
+  const built = kept.map((extra, i) =>
+    offerFromExtra(extra, i, resolved, ownedCatalogEntry(extra, opts), opts?.hooks),
+  )
+  const chosen = opts?.sample
+    ? sampleComposableOffers(built, opts.sample, opts.random ?? Math.random)
+    : built
+  const start = instance.offers.length
+  const offers = chosen.map((offer, i) => ({ ...offer, offerId: start + i }))
+  return { ...instance, offers: [...instance.offers, ...offers] }
 }
 
 export function buildShoppingInstance(

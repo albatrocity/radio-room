@@ -4,13 +4,20 @@ import type {
   ShopBuyContext,
   ShopSessionContext,
 } from "@repo/plugin-base/helpers"
-import { BasePlugin, applyTextEffects, ShoppingSessionHelper } from "@repo/plugin-base"
+import {
+  BasePlugin,
+  applyTextEffects,
+  ShoppingSessionHelper,
+  type ShoppingExtraOffer,
+} from "@repo/plugin-base"
 import {
   countFlagStacks,
   resolveItemRarity,
   buildItemCatalogMap,
   filterShopCatalogByRoomType,
   applyShopRarityOverrides,
+  composableOfferWarnings,
+  retainComposableExtras,
   resolveEconomy,
   scalePrice,
 } from "@repo/game-logic"
@@ -33,9 +40,11 @@ import {
   type InventoryItem,
   type QueueItem,
   type QueueValidationParams,
+  type RecordAlbumRef,
   type QueueValidationResult,
   type ShoppingSessionInstance,
   type SystemEventPayload,
+  type ChatMessageAction,
 } from "@repo/types"
 import {
   isMediaCondition,
@@ -58,7 +67,12 @@ import { maybeAccrueTourLaminateOnAcquire } from "./items/tour-laminate"
 import type { ItemShopsShopAccess } from "./items/shared/types"
 import { KickstarterModule } from "./campaigns/kickstarter/KickstarterModule"
 import { SHOP_CATALOG } from "./shops"
-import { buildEffectiveShopCatalog } from "./localLibrary/catalog"
+import {
+  buildEffectiveShopCatalog,
+  codeShopPicks,
+  defaultEnabledShopIds,
+  withPhysicalMediaStock,
+} from "./localLibrary/catalog"
 import { RECORD_STORE_SHOP } from "./localLibrary/shops/record-store"
 import { itemShopsConfigSchema, defaultItemShopsConfig, type ItemShopsConfig } from "./types"
 import { DEFAULT_LOCAL_LIBRARY_GRANTS } from "./types"
@@ -67,8 +81,9 @@ import {
   LOCAL_LIBRARY_GRANT_USE_MESSAGE,
 } from "./catalogFromConfig"
 import { isLocalLibraryGrantShortId } from "./localLibraryGrants"
-import { LocalLibraryModule } from "./localLibrary"
+import { LocalLibraryModule, sourceAlbumKey, sourceAlbumOf } from "./localLibrary"
 import { physicalMediaShopEconomyHooks } from "./localLibrary/shopEconomy"
+import { countMatchingPhysicalMedia } from "./localLibrary/physicalMediaStock"
 import {
   conditionsWithinBounds,
   DEFAULT_OFFER_CONDITION_BOUNDS,
@@ -78,11 +93,33 @@ import {
 } from "./localLibrary/condition"
 import type { ItemCatalogEntry } from "@repo/plugin-base/helpers"
 import { SonRegistry, FAMILY_PHOTO_SON_DESPAWN_KIND } from "./helpers/sonRegistry"
+import {
+  ROOM_SHOP_SCOPE_KEY,
+  offersOnlyShop,
+  picksOf,
+  resolveRoomShopOffers,
+  validateRoomShopRequest,
+  type RoomShopScope,
+} from "./roomShop"
+import type {
+  OpenRoomShopRequest,
+  OpenRoomShopResult,
+  PhysicalMediaPick,
+  PluginCapabilities,
+  RoomShopOffer,
+  RoomShopSample,
+  ValidateShopRequest,
+  ValidateShopResult,
+} from "@repo/types"
 import { FAMILY_PHOTO_PERSONA_SHORT_ID } from "./items/family-photo/constants"
 
 const PLUGIN_NAME = ITEM_SHOPS_PLUGIN_NAME
 const AUTO_SHOP_TIMER_ID = "auto-shop"
 const MIN_AUTO_SHOP_INTERVAL_MS = 60_000
+const OPEN_SHOP_ACTION: ChatMessageAction = {
+  label: "Open shop",
+  target: { surface: "gameState", tabId: `${ITEM_SHOPS_PLUGIN_NAME}:${ITEM_SHOPS_TAB_ID}` },
+}
 
 /**
  * Shops eligible for random assignment. `playbackControllerId` drops shops that
@@ -123,6 +160,10 @@ export type { ItemShopsConfig } from "./types"
 export { itemShopsConfigSchema, defaultItemShopsConfig } from "./types"
 export { ITEM_CATALOG, items } from "./items/index"
 export { SHOP_CATALOG } from "./shops"
+export { RECORD_STORE_SHOP } from "./localLibrary/shops/record-store"
+export { validateRoomShopRequest } from "./roomShop"
+export { inferPhysicalMediaFormat } from "./localLibrary/physicalMedia"
+export { pickKey } from "./localLibrary/pickedRecords"
 
 export class ItemShopsPlugin extends BasePlugin<ItemShopsConfig> {
   name = PLUGIN_NAME
@@ -133,6 +174,17 @@ export class ItemShopsPlugin extends BasePlugin<ItemShopsConfig> {
   static readonly defaultConfig = defaultItemShopsConfig
 
   private shopping!: ShoppingSessionHelper
+
+  /** Room shop rounds for other plugins, e.g. road-trip site stops (ADR 0214). */
+  readonly capabilities: PluginCapabilities = {
+    shopAccess: {
+      openRoomShop: (req) => this.openRoomShop(req),
+      closeRoomShop: (scopeId) => this.closeRoomShop(scopeId),
+      validateShop: (req) => this.validateRoomShop(req),
+      setSharedPlayback: (ownerId, playback) =>
+        this.localLibrary.setSharedPlayback(ownerId, playback),
+    },
+  }
 
   /** Synced from plugin config; `decorateOffer` reads this at instance-build time (ADR 0158). */
   private offerConditionBounds: OfferConditionBounds = { ...DEFAULT_OFFER_CONDITION_BOUNDS }
@@ -169,10 +221,13 @@ export class ItemShopsPlugin extends BasePlugin<ItemShopsConfig> {
       derivePrefixedPlaylists: config?.derivePrefixedPlaylistsAsPhysicalMedia ?? true,
       deriveAlbums: config?.deriveAlbumsAsPhysicalMedia ?? false,
     })
+    await this.localLibrary.loadPickedRecords()
+    await this.localLibrary.registerPicks(codeShopPicks())
     const grants = config?.localLibraryGrants ?? DEFAULT_LOCAL_LIBRARY_GRANTS
     const { itemCatalog, shopCatalog } = this.localLibrary.applyConfig(grants)
     this.shopping = new ShoppingSessionHelper(this.name, context, itemCatalog, shopCatalog, {
       hooks: physicalMediaShopEconomyHooks(() => this.offerConditionBounds),
+      openingAction: OPEN_SHOP_ACTION,
     })
     this.context!.inventory.registerItemDefinitions(itemCatalog.map((e) => e.definition))
     this.commitDefinitionFingerprints(itemCatalog.map((e) => e.definition))
@@ -187,8 +242,7 @@ export class ItemShopsPlugin extends BasePlugin<ItemShopsConfig> {
             durationMs,
             payload: { sonUserId },
           }),
-        cancelDespawn: (sonUserId) =>
-          this.cancelSchedule(SonRegistry.despawnScheduleId(sonUserId)),
+        cancelDespawn: (sonUserId) => this.cancelSchedule(SonRegistry.despawnScheduleId(sonUserId)),
       },
       this.name,
     )
@@ -334,6 +388,7 @@ export class ItemShopsPlugin extends BasePlugin<ItemShopsConfig> {
       derivePrefixedPlaylists: config?.derivePrefixedPlaylistsAsPhysicalMedia ?? true,
       deriveAlbums: config?.deriveAlbumsAsPhysicalMedia ?? false,
     })
+    await this.localLibrary.registerPicks(codeShopPicks())
     await this.resyncDerivedCatalogs()
     this.scheduleAlbumArtworkHydrate()
   }
@@ -396,7 +451,9 @@ export class ItemShopsPlugin extends BasePlugin<ItemShopsConfig> {
   }
 
   private giveItemPickerEntries(): ItemCatalogEntry[] {
-    return this.effectiveCatalogForGive().filter((e) => e.localLibraryGrant?.scope !== "album")
+    return this.effectiveCatalogForGive().filter(
+      (e) => e.localLibraryGrant?.scope !== "album" && !e.recordAlbum,
+    )
   }
 
   /**
@@ -439,6 +496,7 @@ export class ItemShopsPlugin extends BasePlugin<ItemShopsConfig> {
     await this.kickstarter.onGameSessionEnded()
     this.clearShopTimersAndStateForGameEnd()
     await this.shopping.clearSessionRound()
+    await this.clearRoomShopScope()
     await this.stripOwnedItemsFromAllUsers()
     await this.despawnAllSons()
   }
@@ -634,8 +692,7 @@ export class ItemShopsPlugin extends BasePlugin<ItemShopsConfig> {
         return timer ? { id: timer.id, data: timer.data as T | undefined } : null
       },
       clearTimer: (id) => this.clearTimer(timerPrefix + id),
-      schedule: (params) =>
-        this.schedule({ ...params, id: timerPrefix + params.id }),
+      schedule: (params) => this.schedule({ ...params, id: timerPrefix + params.id }),
       cancelSchedule: (id) => this.cancelSchedule(timerPrefix + id),
 
       sendSystemMessage: async (message, meta, mentions) => {
@@ -656,8 +713,7 @@ export class ItemShopsPlugin extends BasePlugin<ItemShopsConfig> {
         const session = await this.context!.game.getActiveSession()
         return session != null
       },
-      isUserInRoom: async (uid) =>
-        this.context!.api.isUserInRoom(this.context!.roomId, uid),
+      isUserInRoom: async (uid) => this.context!.api.isUserInRoom(this.context!.roomId, uid),
 
       getState: <T>(key: string) => stateStore.get(key) as T | undefined,
       setState: <T>(key: string, value: T) => {
@@ -687,8 +743,7 @@ export class ItemShopsPlugin extends BasePlugin<ItemShopsConfig> {
         return timer ? { id: timer.id, data: timer.data as T | undefined } : null
       },
       clearTimer: (id) => this.clearTimer(timerPrefix + id),
-      schedule: (params) =>
-        this.schedule({ ...params, id: timerPrefix + params.id }),
+      schedule: (params) => this.schedule({ ...params, id: timerPrefix + params.id }),
       cancelSchedule: (id) => this.cancelSchedule(timerPrefix + id),
 
       sendSystemMessage: async (message, meta, mentions) => {
@@ -734,9 +789,15 @@ export class ItemShopsPlugin extends BasePlugin<ItemShopsConfig> {
     // Skip if user already has an assignment (e.g. page refresh during session)
     const existing = await this.shopping.getInstance(data.user.userId)
     if (existing) return
-    const eligible = await this.resolveEligibleShops(config)
+    const { eligible, extras, sample } = await this.resolveRoundAssignment(config)
     if (eligible.length === 0) return
-    await this.shopping.assignInstanceForUserId(data.user.userId, Date.now(), eligible)
+    await this.shopping.assignInstanceForUserId(
+      data.user.userId,
+      Date.now(),
+      eligible,
+      extras,
+      sample,
+    )
     await this.emit("SHOPPING_SESSION_UPDATED", { roomId: this.context.roomId })
     await this.requestShopTabAttention(data.user.userId)
   }
@@ -789,6 +850,9 @@ export class ItemShopsPlugin extends BasePlugin<ItemShopsConfig> {
     if (!gameSession) {
       return
     }
+    if ((await this.readRoomShopScope()) && (await this.shopping.isActive())) {
+      return
+    }
     const eligible = await this.resolveEligibleShops(config)
     if (eligible.length === 0) {
       return
@@ -809,15 +873,159 @@ export class ItemShopsPlugin extends BasePlugin<ItemShopsConfig> {
         message: "Select at least one shop in Item Shops settings (Shops in rotation).",
       }
     }
+    await this.clearRoomShopScope()
+    await this.startRoundWith(eligible)
+    return { success: true, message: "Shopping session started." }
+  }
+
+  private async startRoundWith(
+    eligible: ItemShopsShopCatalogEntry[],
+    extras: ShoppingExtraOffer[] = [],
+    sample?: RoomShopSample,
+  ): Promise<void> {
+    if (!this.context) return
     await this.invokeShoppingRoundSessionEndHooks()
     const users = await this.context.api.getUsers(this.context.roomId)
-    await this.shopping.startSession(users, eligible)
+    await this.shopping.startSession(users, eligible, extras, sample)
     await this.invokeShoppingRoundSessionStartHooks(eligible)
     await this.emit("SHOPPING_SESSION_STARTED", { roomId: this.context.roomId })
     for (const u of users) {
       await this.requestShopTabAttention(u.userId)
     }
-    return { success: true, message: "Shopping session started." }
+  }
+
+  /** Shops and custom offers for the round in progress: the scoped round's, else the rotation. */
+  private async resolveRoundAssignment(config: ItemShopsConfig): Promise<{
+    eligible: ItemShopsShopCatalogEntry[]
+    extras: ShoppingExtraOffer[]
+    sample?: RoomShopSample
+  }> {
+    const scope = await this.readRoomShopScope()
+    if (!scope) return { eligible: await this.resolveEligibleShops(config), extras: [] }
+    const { extras } = await this.resolveOffers(scope.offers ?? [])
+    await this.registerPicks(picksOf(scope.physicalMedia))
+    const shop = this.scopedShop(scope)
+    const eligible = shop.availableItems.length > 0 || extras.length > 0 ? [shop] : []
+    return { eligible, extras, ...(scope.sample ? { sample: scope.sample } : {}) }
+  }
+
+  /** The scope's composed shop with its record bin stocked (ADR 0222, 0224). */
+  private scopedShop(scope: RoomShopScope): ItemShopsShopCatalogEntry {
+    return withPhysicalMediaStock(
+      offersOnlyShop(scope),
+      this.localLibrary.derivedPhysicalMedia,
+      this.localLibrary.pickStock,
+    )
+  }
+
+  /** Resolve picks into record SKUs and resync catalogs when any changed (ADR 0224). */
+  private async registerPicks(picks: readonly PhysicalMediaPick[]): Promise<void> {
+    if (await this.localLibrary.registerPicks(picks)) await this.resyncDerivedCatalogs()
+  }
+
+  private async resolveOffers(
+    offers: readonly RoomShopOffer[],
+  ): Promise<ReturnType<typeof resolveRoomShopOffers>> {
+    if (!this.context || offers.length === 0) return { extras: [], unknown: [] }
+    const ids = offers.map((o) => o.definitionId)
+    const definitions = this.context.inventory.getItemDefinitions
+      ? await this.context.inventory.getItemDefinitions(ids)
+      : (await Promise.all(ids.map((id) => this.context!.inventory.getItemDefinition(id)))).filter(
+          (d): d is ItemDefinition => d !== null,
+        )
+    return resolveRoomShopOffers(offers, definitions)
+  }
+
+  private async readRoomShopScope(): Promise<RoomShopScope | null> {
+    if (!this.context) return null
+    const { value } = await this.context.storage.getJson<RoomShopScope>(ROOM_SHOP_SCOPE_KEY)
+    return value ?? null
+  }
+
+  private async clearRoomShopScope(): Promise<void> {
+    await this.context?.storage.del(ROOM_SHOP_SCOPE_KEY)
+  }
+
+  private composableOfferOptions(roomType?: "jukebox" | "radio" | "live" | null) {
+    return {
+      catalogByShortId: buildItemCatalogMap(this.effectiveCatalogForGive()),
+      roomType,
+      ownerPlugin: this.name,
+    }
+  }
+
+  private async validateRoomShop(req: ValidateShopRequest): Promise<ValidateShopResult> {
+    const { extras } = await this.resolveOffers(req.offers ?? [])
+    const picks = picksOf(req.physicalMedia)
+    await this.registerPicks(picks)
+    const library = req.physicalMedia?.library
+    const result = validateRoomShopRequest(req, {
+      definitionIds: new Set(extras.map((e) => e.definition.id)),
+      physicalMedia: {
+        derived: this.localLibrary.derivedPhysicalMedia.length,
+        matching: library
+          ? countMatchingPhysicalMedia(this.localLibrary.derivedPhysicalMedia, library)
+          : 0,
+        ...(picks.length > 0 ? { picks: this.localLibrary.pickAvailability(picks) } : {}),
+      },
+    })
+    if (!result.ok) return result
+    const room = await this.context?.getRoom()
+    const gated = composableOfferWarnings(extras, this.composableOfferOptions(room?.type))
+    const warnings = [...(result.warnings ?? []), ...gated]
+    return warnings.length > 0 ? { ok: true, warnings } : { ok: true }
+  }
+
+  /** `shopAccess.openRoomShop`: a room-wide round on the caller's composed shop. */
+  private async openRoomShop(req: OpenRoomShopRequest): Promise<OpenRoomShopResult> {
+    if (!this.context) return { ok: false, reason: "disabled" }
+    const config = await this.getConfig()
+    if (!config?.enabled) return { ok: false, reason: "disabled" }
+    if (!(await this.context.game.getActiveSession())) return { ok: false, reason: "no-session" }
+    const offers = req.offers ?? []
+    const { extras, unknown } = await this.resolveOffers(offers)
+    if (unknown.length > 0) return { ok: false, reason: "unknown-item" }
+    await this.registerPicks(picksOf(req.physicalMedia))
+    const room = await this.context.getRoom()
+    const sellable = retainComposableExtras(extras, this.composableOfferOptions(room?.type))
+    const scope: RoomShopScope = {
+      scopeId: req.scopeId,
+      openedAt: Date.now(),
+      ...(offers.length > 0 ? { offers } : {}),
+      ...(req.physicalMedia ? { physicalMedia: req.physicalMedia } : {}),
+      ...(req.buybackRate != null ? { buybackRate: req.buybackRate } : {}),
+      ...(req.sample ? { sample: req.sample } : {}),
+      ...(req.title ? { title: req.title } : {}),
+      ...(req.openingMessage ? { openingMessage: req.openingMessage } : {}),
+    }
+    const shop = this.scopedShop(scope)
+    if (shop.availableItems.length === 0 && sellable.length === 0) {
+      return { ok: false, reason: "unavailable" }
+    }
+    await this.context.storage.setJson(ROOM_SHOP_SCOPE_KEY, scope)
+    await this.startRoundWith([shop], sellable, req.sample)
+    if (req.openingMessage) {
+      const content = req.openingMessage.replace(/\{\{shopName\}\}/g, shop.name)
+      await this.context.api.sendSystemMessage(this.context.roomId, content, {
+        type: "alert",
+        status: "info",
+        ...(req.title ? { title: req.title } : {}),
+        action: OPEN_SHOP_ACTION,
+      })
+    }
+    return { ok: true }
+  }
+
+  /** `shopAccess.closeRoomShop`: ends the round only if this scope still owns it. */
+  private async closeRoomShop(scopeId: string): Promise<void> {
+    if (!this.context) return
+    const scope = await this.readRoomShopScope()
+    if (scope?.scopeId !== scopeId) return
+    await this.invokeShoppingRoundSessionEndHooks()
+    await this.shopping.clearSessionRound()
+    await this.clearRoomShopScope()
+    await this.emit("SHOPPING_SESSION_ENDED", { roomId: this.context.roomId })
+    await this.syncAutoShopTimer()
   }
 
   /** Sweetwater follow-up handler dispatched by onScheduled("sweetwater-followup"). */
@@ -830,10 +1038,12 @@ export class ItemShopsPlugin extends BasePlugin<ItemShopsConfig> {
       "./shops/sweetwater/messages"
     )
     const stateStore = this.getShopStateStore(SWEETWATER_SHOP_ID)
-    const state = stateStore.get(userId) as { username: string; lastPurchasedItemName: string } | undefined
+    const state = stateStore.get(userId) as
+      | { username: string; lastPurchasedItemName: string }
+      | undefined
     if (!state) return
 
-    if (isSweetwaterDoNotCall(<T,>(k: string) => stateStore.get(k) as T | undefined, userId)) return
+    if (isSweetwaterDoNotCall(<T>(k: string) => stateStore.get(k) as T | undefined, userId)) return
 
     const session = await this.context.game.getActiveSession()
     if (!session) {
@@ -1298,9 +1508,12 @@ export class ItemShopsPlugin extends BasePlugin<ItemShopsConfig> {
       components: [
         {
           id: "kickstarter-campaign-card",
-          type: "kickstarter-campaign-card",
+          type: "pool-card",
           area: "aboveChat",
           showWhen: { field: "campaignActive", value: true },
+          poolKey: "campaignPool",
+          pledgeAction: "backCampaign",
+          pledgeLabel: "Back this campaign",
         },
         {
           id: ITEM_SHOPS_TAB_ID,
@@ -1318,13 +1531,14 @@ export class ItemShopsPlugin extends BasePlugin<ItemShopsConfig> {
           ],
         },
       ],
-      storeKeys: ["campaignActive", "campaign"],
+      storeKeys: ["campaignActive", "campaign", "campaignPool"],
     }
   }
 
   async getComponentState(): Promise<{
     campaignActive: boolean
     campaign: unknown
+    campaignPool: unknown
   }> {
     return this.kickstarter.publicState()
   }
@@ -1348,7 +1562,9 @@ export class ItemShopsPlugin extends BasePlugin<ItemShopsConfig> {
       }
       const amountRaw = params?.amount
       const amount =
-        typeof amountRaw === "number" ? amountRaw : Number(typeof amountRaw === "string" ? amountRaw : NaN)
+        typeof amountRaw === "number"
+          ? amountRaw
+          : Number(typeof amountRaw === "string" ? amountRaw : NaN)
       const username =
         (typeof initiator?.username === "string" && initiator.username.trim()) || userId
       const result = await this.kickstarter.backCampaign({ userId, username, amount })
@@ -1515,6 +1731,7 @@ export class ItemShopsPlugin extends BasePlugin<ItemShopsConfig> {
       }
       await this.invokeShoppingRoundSessionEndHooks()
       await this.shopping.clearSessionRound()
+      await this.clearRoomShopScope()
       await this.emit("SHOPPING_SESSION_ENDED", { roomId: this.context.roomId })
       await this.syncAutoShopTimer()
       return { success: true, message: "All shopping sessions ended." }
@@ -1554,7 +1771,7 @@ export class ItemShopsPlugin extends BasePlugin<ItemShopsConfig> {
           message: "Start a shopping round first (toolbar → Start shopping).",
         }
       }
-      const eligible = await this.resolveEligibleShops(config)
+      const { eligible, extras, sample } = await this.resolveRoundAssignment(config)
       if (eligible.length === 0) {
         return {
           success: false,
@@ -1565,7 +1782,7 @@ export class ItemShopsPlugin extends BasePlugin<ItemShopsConfig> {
       let assigned = 0
       for (const u of users) {
         if (await this.shopping.getInstance(u.userId)) continue
-        await this.shopping.assignInstanceForUserId(u.userId, Date.now(), eligible)
+        await this.shopping.assignInstanceForUserId(u.userId, Date.now(), eligible, extras, sample)
         await this.requestShopTabAttention(u.userId)
         assigned++
       }
@@ -1772,9 +1989,18 @@ export class ItemShopsPlugin extends BasePlugin<ItemShopsConfig> {
       item.mediaSource?.type === "local" ? (item.mediaSource.trackId?.trim() ?? "") : "",
     )
     const frames = await this.localLibrary.resolveNowPlayingFrames(localIds.filter(Boolean))
+    const sourceAlbums = items.map(sourceAlbumOf)
+    const sourceFrames = this.localLibrary.resolveSourceRecordFrames(
+      sourceAlbums.filter((ref): ref is RecordAlbumRef => Boolean(ref)),
+    )
     return items.map((item, index) => {
       const id = localIds[index] ?? ""
-      const membership = id ? frames.get(id) : undefined
+      const sourceAlbum = sourceAlbums[index]
+      const membership = id
+        ? frames.get(id)
+        : sourceAlbum
+          ? sourceFrames.get(sourceAlbumKey(sourceAlbum))
+          : undefined
       if (!membership) return {}
 
       const persisted = item.pluginData?.[PLUGIN_NAME] as

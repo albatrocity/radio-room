@@ -71,8 +71,130 @@ export const PHYSICAL_MEDIA_FORMATS: readonly PhysicalMediaFormat[] = [
   "45",
 ] as const
 
+/** Plural, lowercase-friendly names for player-facing and authoring copy ("CDs", "cassettes"). */
+export const PHYSICAL_MEDIA_FORMAT_LABELS: Record<PhysicalMediaFormat, string> = {
+  CD: "CDs",
+  LP: "LPs",
+  TAPE: "cassettes",
+  "45": "45s",
+}
+
+/** "CDs", "CDs and LPs", "CDs, LPs, and 45s"; "nothing" when empty. */
+export function formatPhysicalMediaList(formats: readonly PhysicalMediaFormat[] | undefined): string {
+  const labels = (formats ?? []).map((f) => PHYSICAL_MEDIA_FORMAT_LABELS[f] ?? f)
+  if (labels.length === 0) return "nothing"
+  if (labels.length === 1) return labels[0]!
+  if (labels.length === 2) return `${labels[0]} and ${labels[1]}`
+  return `${labels.slice(0, -1).join(", ")}, and ${labels[labels.length - 1]}`
+}
+
 export function isPhysicalMediaFormat(value: unknown): value is PhysicalMediaFormat {
   return typeof value === "string" && (PHYSICAL_MEDIA_FORMATS as readonly string[]).includes(value)
+}
+
+/**
+ * Which derived Physical Media a shop or trip site stocks (ADR 0222). Any listed
+ * format and any listed genre; a record must pass both. Empty or omitted = no limit.
+ */
+export type PhysicalMediaCarry = {
+  formats?: PhysicalMediaFormat[]
+  genres?: string[]
+}
+
+/** Metadata sources a designer can pick albums from (ADR 0224). */
+export const PICKABLE_RECORD_SOURCES = ["spotify", "local"] as const
+export type PickableRecordSource = (typeof PICKABLE_RECORD_SOURCES)[number]
+
+/** Most picks one shop or site can carry. */
+export const MAX_RECORD_PICKS = 24
+
+/**
+ * One designer-chosen album, snapshotted when picked (ADR 0224). The same shape
+ * for every source: `source` is a metadata source id and `id` is the album id
+ * there. A `local` pick re-resolves against the room's library by id, then by
+ * artist + title, since Navidrome ids belong to one server.
+ */
+export type PhysicalMediaPick = {
+  source: PickableRecordSource
+  id: string
+  title: string
+  artist: string
+  year?: number
+  trackCount: number
+  imageUrl?: string
+  /** Overrides the inferred format. */
+  format?: PhysicalMediaFormat
+  /** Shown as the record's lore; wins over the library's album comment. */
+  lore?: string
+}
+
+/**
+ * What a shop or trip site's record bin holds (ADR 0224): designer picks plus,
+ * when `library` is set, the derived records that carry matches (`{}` = all).
+ */
+export type PhysicalMediaStock = {
+  library?: PhysicalMediaCarry
+  picks?: PhysicalMediaPick[]
+}
+
+/** A source-tagged album, e.g. `{ sourceId: "spotify", albumId }`. */
+export type RecordAlbumRef = { sourceId: string; albumId: string }
+
+/** Most genres a derived record keeps, so a tag-spammed album can't bloat payloads. */
+export const MAX_RECORD_GENRES = 8
+
+/** Trimmed, non-empty, deduped case-insensitively (first spelling wins). */
+export function normalizeGenres(values: unknown): string[] {
+  if (!Array.isArray(values)) return []
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const value of values) {
+    if (typeof value !== "string") continue
+    const genre = value.trim()
+    const key = genre.toLowerCase()
+    if (!genre || seen.has(key)) continue
+    seen.add(key)
+    out.push(genre)
+  }
+  return out
+}
+
+/** `normalizeGenres` capped at `MAX_RECORD_GENRES`, for genres read off an album. */
+export function normalizeRecordGenres(values: unknown): string[] {
+  return normalizeGenres(values).slice(0, MAX_RECORD_GENRES)
+}
+
+type CarryCandidate = {
+  mediaFormat?: PhysicalMediaFormat | null
+  genres?: readonly string[] | null
+}
+
+/**
+ * A predicate for one carry, built once so matching a whole library doesn't
+ * rebuild the genre set per record. Items with no `mediaFormat` never match.
+ */
+export function physicalMediaCarryMatcher(
+  carry: PhysicalMediaCarry,
+): (definition: CarryCandidate) => boolean {
+  const formats = carry.formats?.length ? new Set(carry.formats) : null
+  const genres = carry.genres?.length
+    ? new Set(carry.genres.map((g) => g.trim().toLowerCase()))
+    : null
+  return (definition) => {
+    const format = definition.mediaFormat
+    if (!format) return false
+    if (formats && !formats.has(format)) return false
+    if (!genres) return true
+    return (definition.genres ?? []).some((g) => genres.has(g.trim().toLowerCase()))
+  }
+}
+
+/** Whether a record definition belongs in a carry. Prefer `physicalMediaCarryMatcher` in loops. */
+export function matchesPhysicalMediaCarry(
+  definition: CarryCandidate,
+  carry: PhysicalMediaCarry,
+): boolean {
+  return physicalMediaCarryMatcher(carry)(definition)
 }
 
 /** Session slot pools. Default (omitted / unknown) is the consumable bag. */
@@ -305,6 +427,21 @@ export type LocalPlaylistArtwork = {
   imageUrlLarge?: string
 }
 
+/** One Navidrome album from `listLibraryAlbums`, for album-catalog Physical Media (ADR 0110). */
+export type LibraryAlbumRow = {
+  id: string
+  name: string
+  artist?: string
+  year?: number
+  songCount?: number
+  /** Subsonic coverArt key only, never a data URI. */
+  coverArt?: string
+  /** Navidrome userRating (1–5); drives Physical Media rarity (ADR 0111). */
+  userRating?: number
+  /** Navidrome album genres; absent on stale DJ Mac packs (ADR 0222). */
+  genres?: string[]
+}
+
 export const PHYSICAL_MEDIA_NOW_PLAYING_FRAME_KEY = "physicalMediaFrame" as const
 
 /** `ItemDefinition.model` must be a bare GLB filename — no directories (ADR 0199). */
@@ -387,6 +524,10 @@ export interface ItemDefinition {
    * Use this — not `artworkFrame` — to key format-specific behavior.
    */
   mediaFormat?: PhysicalMediaFormat
+  /** Navidrome genres on a derived record; filters record bins (ADR 0222). */
+  genres?: string[]
+  /** The album a record plays, on whichever source it lives (ADR 0224). */
+  mediaAlbum?: RecordAlbumRef
   /**
    * Formats this item can play. Holding one is required to queue a track from a
    * record whose `mediaFormat` is listed here (ADR 0160). Distinct from
@@ -461,6 +602,8 @@ export interface ItemDefinition {
    * and coerces values against this schema before dispatch (ADR 0187).
    */
   useForm?: PluginActionFormField[]
+  /** Inventory use button label ("Read" for books). The UI shows "Use" when omitted. */
+  useLabel?: string
   /**
    * When set, holding this item passively blocks matching modifiers / queue
    * moves; one block consumes one from stack `quantity`.

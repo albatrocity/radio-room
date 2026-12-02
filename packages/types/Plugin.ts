@@ -33,6 +33,7 @@ import type {
   ItemDefinition,
   ItemSellResult,
   ItemUseResult,
+  LibraryAlbumRow,
   LocalPlaylistArtwork,
   UserInventory,
 } from "./Inventory"
@@ -49,7 +50,15 @@ import type { PresentedIdentityGrant, PresentedIdentityGrantInput } from "./Pres
 import type { Emoji } from "./Emoji"
 import type { MetadataSourceAccessAction } from "./MetadataSourceAccess"
 import type { MetadataSourceTrack, PhysicalMediaItem } from "./MetadataSource"
-import type { Poll, PollResults } from "./Poll"
+import type { Poll, PollPresentation, PollResults } from "./Poll"
+import type {
+  CapabilityMethodArgs,
+  CapabilityMethodName,
+  CapabilityMethodReturn,
+  CapabilityRequestResult,
+  PluginCapabilities,
+  PluginCapabilityName,
+} from "./Capabilities"
 
 // ============================================================================
 // Plugin Configuration Schema Types
@@ -536,6 +545,8 @@ export interface PollsPluginAPI {
     /** Relative duration from server now (ADR 0189). */
     durationMs?: number | null
     announce?: boolean
+    /** Themed look for the poll card (ADR 0216). Plugin-only; admins can't set it. */
+    presentation?: PollPresentation
   }): Promise<
     | { ok: true; poll: Poll }
     | { ok: false; error: { status: number; error: string; message: string } }
@@ -901,6 +912,12 @@ export interface CatalogPluginAPI {
   }): Promise<Map<string, { playlistIds: string[]; albumIds: string[] }>>
 
   /**
+   * Track ids on an album in one of the room's metadata sources (ADR 0224).
+   * Uses the room's credentials and the browse cache. Returns [] on failure.
+   */
+  getAlbumTrackIds(params: { roomId: string; sourceId: string; albumId: string }): Promise<string[]>
+
+  /**
    * List Navidrome playlists on the room's Media Bridge (admin config picker).
    * Returns [] when offline / not bridge.
    */
@@ -921,21 +938,20 @@ export interface CatalogPluginAPI {
   ): Promise<Record<string, LocalPlaylistArtwork>>
 
   /**
-   * List Navidrome albums for album-catalog Physical Media derivation (ADR 0109).
+   * List Navidrome albums for album-catalog Physical Media derivation (ADR 0110).
    * Returns [] when offline / unknown RPC (old DJ Mac pack).
    */
-  listLibraryAlbums(roomId: string): Promise<
-    Array<{
-      id: string
-      name: string
-      artist?: string
-      year?: number
-      songCount?: number
-      coverArt?: string
-      /** Navidrome userRating (1–5); drives Physical Media rarity (ADR 0111). */
-      userRating?: number
-    }>
-  >
+  listLibraryAlbums(roomId: string): Promise<LibraryAlbumRow[]>
+
+  /**
+   * One Navidrome album by id, or album-search hits for a query (ADR 0224).
+   * Lean rows, same shape as {@link listLibraryAlbums}. [] when offline,
+   * unknown (old DJ Mac pack), or nothing matched. Does not page the library.
+   */
+  findLibraryAlbums(
+    roomId: string,
+    params: { id?: string; query?: string },
+  ): Promise<LibraryAlbumRow[]>
 
   /**
    * Cover artwork URLs for Navidrome albums (`al-cover-…` image ids).
@@ -1071,6 +1087,18 @@ export interface PluginAPI {
   ): Promise<void>
   getPluginConfig(roomId: string, pluginName: string): Promise<any | null>
   setPluginConfig(roomId: string, pluginName: string, config: any): Promise<void>
+
+  /**
+   * Call a capability another plugin declares (ADR 0214). Routed by the
+   * registry to the room's instance of the declaring plugin; there is no
+   * direct plugin lookup. Returns `unsupported` when nothing declares it.
+   */
+  requestCapability<C extends PluginCapabilityName, M extends CapabilityMethodName<C>>(
+    roomId: string,
+    capability: C,
+    method: M,
+    ...args: CapabilityMethodArgs<C, M>
+  ): Promise<CapabilityRequestResult<CapabilityMethodReturn<C, M>>>
 
   /**
    * Emit a custom plugin event.
@@ -1784,6 +1812,20 @@ export interface Plugin {
    */
   getComponentState?(): Promise<PluginComponentState>
 
+  /**
+   * Capabilities this plugin offers to other plugins (ADR 0214). Declared on
+   * the instance; the registry indexes providers by key at registration and
+   * routes `api.requestCapability` calls to the room's instance.
+   */
+  capabilities?: PluginCapabilities
+
+  /**
+   * Deliver durable schedules even when room config has `enabled: false`.
+   * For plugins whose runtime mode is independent of the flag (road-trip's
+   * loaded map, ADR 0213). Read once from the factory instance.
+   */
+  schedulesIgnoreEnabled?: boolean
+
   register(context: PluginContext): Promise<void>
   cleanup(): Promise<void>
 
@@ -1878,12 +1920,14 @@ export interface Plugin {
    * Grant a user access to a restricted metadata source (ADR 0088).
    * Called when evaluating search/queue access for bridge rooms.
    * Any plugin returning `"grant"` wins; errors/timeouts count as `"abstain"` (fail-closed).
+   * Queue checks pass `trackId`, so a grant can cover one album (ADR 0224).
    */
   grantMetadataSourceAccess?(params: {
     roomId: string
     userId: string
     sourceId: string
     action: "search" | "queue"
+    trackId?: string
   }): Promise<"grant" | "abstain">
 
   /**

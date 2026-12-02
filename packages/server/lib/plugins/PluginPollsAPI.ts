@@ -1,4 +1,4 @@
-import type { PollsPluginAPI } from "@repo/types"
+import type { PollPresentation, PollsPluginAPI } from "@repo/types"
 import { PluginCapability } from "./PluginCapability"
 
 /** Scoped poll access for one plugin (ADR 0152, ADR 0201). */
@@ -12,6 +12,7 @@ export class PluginPollsAPI extends PluginCapability implements PollsPluginAPI {
     closesAt?: number | null
     durationMs?: number | null
     announce?: boolean
+    presentation?: PollPresentation
   }) {
     if (!this.pluginName) {
       return {
@@ -35,6 +36,7 @@ export class PluginPollsAPI extends PluginCapability implements PollsPluginAPI {
       durationMs: params.durationMs,
       announce: params.announce,
       source: { pluginName: this.pluginName },
+      presentation: params.presentation,
     })
   }
 

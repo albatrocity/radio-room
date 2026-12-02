@@ -58,7 +58,7 @@ export function createSchedulingRouter(): Router {
   })
 
   // =========================================================================
-  // Voicemails (ADR 0213): pre-show review for platform admins
+  // Voicemails (ADR 0241): pre-show review for platform admins
   // =========================================================================
 
   router.get("/voicemails", listVoicemailsAdminHandler)

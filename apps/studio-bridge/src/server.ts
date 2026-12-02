@@ -4,6 +4,7 @@ import express from "express"
 import type { Socket } from "socket.io"
 import type { Server as IOServer } from "socket.io"
 import { Server } from "socket.io"
+import type { ChatMessage } from "@repo/types"
 import type { User } from "@repo/types/User"
 import { canonicalQueueTrackKey } from "@repo/types/Queue"
 import type { QueueItem } from "@repo/types/Queue"
@@ -47,17 +48,20 @@ import {
   upsertStudioFeedbackResponse,
 } from "./stubFeedback.js"
 import {
-  QUIZ_PREVIEW_PLUGIN,
-  buildStubQuizComponentState,
-  buildStubQuizSessionStarted,
-  runStubQuizAction,
-} from "./stubQuiz.js"
-import {
   LYRIC_HERO_PREVIEW_PLUGIN,
   buildStubLyricHeroComponentState,
   buildStubLyricHeroSessionStarted,
   runStubLyricHeroAction,
 } from "./stubLyricHero.js"
+import {
+  ROAD_TRIP_PREVIEW_PLUGIN,
+  buildStubRoadTripComponentState,
+  buildStubRoadTripPoll,
+  buildStubRoadTripSigns,
+  runStubRoadTripAction,
+  startStubRoadTrip,
+} from "./stubRoadTrip.js"
+import { getTripSim, isTripSimSnapshot, mergeTripChat, setTripSim } from "./tripSimState.js"
 import {
   buildEffectiveMetadataSourcesEvent,
   requireBrowseableSource,
@@ -81,6 +85,13 @@ import {
   stubSetPlaybackVolume,
 } from "./stubVolumeManager.js"
 import { applyUserUpdateToSnapshot, toggleVipOnUser, userHasVip } from "./personas.js"
+import { fetchLocalCover, getRecordPick, listLibraryAlbums, searchRecords } from "./recordPicks.js"
+import {
+  getRecordLibrarySourceStatus,
+  setRecordLibrarySource,
+  type RecordLibraryMode,
+} from "./recordLibrarySource.js"
+import { browseNavidromeDbPath } from "./browseNavidromeDbPath.js"
 
 const PORT = Number(process.env.STUDIO_BRIDGE_PORT ?? process.env.PORT ?? 3099)
 
@@ -91,18 +102,28 @@ function pollPreviewEnabled(socket: Socket): boolean {
   return raw === "1" || raw === "true"
 }
 
-/** When `quizPreview=1` on the Socket.IO handshake query, LOGIN emits a stub quiz SESSION_STARTED. */
-function quizPreviewEnabled(socket: Socket): boolean {
-  const q = socket.handshake.query.quizPreview ?? socket.handshake.query.quiz
-  const raw = Array.isArray(q) ? q[0] : q
-  return raw === "1" || raw === "true"
-}
-
 /** When `lyricPreview=1` on the Socket.IO handshake query, LOGIN emits Lyric Hero SESSION_STARTED. */
 function lyricPreviewEnabled(socket: Socket): boolean {
   const q = socket.handshake.query.lyricPreview ?? socket.handshake.query.lyricHero
   const raw = Array.isArray(q) ? q[0] : q
   return raw === "1" || raw === "true"
+}
+
+/**
+ * Road Trip preview: `tripPreview=1` on the handshake, or `STUDIO_BRIDGE_TRIP_PREVIEW=1`
+ * for browser checks (the web client sends no handshake query). LOGIN starts the
+ * driving fixture, adds road-sign messages, and publishes the road-sign skip poll.
+ */
+function tripPreviewEnabled(socket: Socket): boolean {
+  if (process.env.STUDIO_BRIDGE_TRIP_PREVIEW === "1") return true
+  const q = socket.handshake.query.tripPreview
+  const raw = Array.isArray(q) ? q[0] : q
+  return raw === "1" || raw === "true"
+}
+
+/** Road Trip store: the Game Studio trip sim when loaded (ADR 0221), else the fixture. */
+function roadTripComponentState(roomId: string): Record<string, unknown> {
+  return getTripSim(roomId)?.store ?? buildStubRoadTripComponentState(roomId)
 }
 
 /** Stable ISO time for stub room docs (avoids a new Room identity every emit). */
@@ -245,6 +266,16 @@ async function forwardRoomUiCommandToStudioWithAck(
   })
 }
 
+/** A system line shown only to one Room UI socket. */
+function bridgeNotice(content: string): ChatMessage {
+  return {
+    user: { userId: "system", username: "system", id: "system" },
+    content,
+    timestamp: new Date().toISOString(),
+    meta: { type: "alert", status: "warning" },
+  } as ChatMessage
+}
+
 function studioNotConnectedMessage(): string {
   return "Game Studio is not connected to the bridge. Run `make game-studio` and keep that tab open."
 }
@@ -316,7 +347,7 @@ function broadcastRefresh(io: IOServer, roomId: string): void {
         type: "ROOM_DATA",
         data: {
           room: stubRoomForRoomData(roomId, snap, refreshedAt),
-          messages: snap.chat,
+          messages: mergeTripChat(roomId, snap.chat),
           playlist: [],
           scheduleSnapshot: null,
         },
@@ -362,8 +393,18 @@ function wireSocketHandlers(io: IOServer): void {
         socket.join(roomSocketPath(payload.roomId))
 
         const initData = buildInitPayload(snap, user)
+        const tripSim = getTripSim(payload.roomId)
+        const tripPreview = !tripSim && tripPreviewEnabled(socket)
         if (pollPreviewEnabled(socket) && !initData.activePoll) {
           initData.activePoll = buildStubActivePoll(payload.roomId)
+        }
+        if (tripSim) {
+          if (!initData.activePoll && tripSim.poll) initData.activePoll = tripSim.poll
+          initData.messages = mergeTripChat(payload.roomId, initData.messages)
+        }
+        if (tripPreview) {
+          if (!initData.activePoll) initData.activePoll = buildStubRoadTripPoll(payload.roomId)
+          initData.messages = [...initData.messages, ...buildStubRoadTripSigns()]
         }
 
         socket.emit("event", {
@@ -371,21 +412,27 @@ function wireSocketHandlers(io: IOServer): void {
           data: initData,
         })
 
-        if (initData.activePoll && pollPreviewEnabled(socket)) {
+        if (tripSim) {
+          socket.emit("event", { type: "PLUGIN:road-trip:TRIP_UPDATED", data: tripSim.store })
+        }
+
+        if (
+          initData.activePoll &&
+          (pollPreviewEnabled(socket) || tripPreview || initData.activePoll === tripSim?.poll)
+        ) {
           socket.emit("event", {
             type: "POLL_PUBLISHED",
             data: { roomId: payload.roomId, poll: initData.activePoll },
           })
         }
 
-        if (quizPreviewEnabled(socket)) {
-          const started = buildStubQuizSessionStarted(payload.roomId)
-          socket.emit("event", started)
-        }
-
         if (lyricPreviewEnabled(socket)) {
           const started = buildStubLyricHeroSessionStarted(payload.roomId)
           socket.emit("event", started)
+        }
+
+        if (tripPreview) {
+          socket.emit("event", startStubRoadTrip(payload.roomId))
         }
       },
     )
@@ -762,7 +809,7 @@ function wireSocketHandlers(io: IOServer): void {
           type: "ROOM_DATA",
           data: {
             room: stubRoomForRoomData(roomId, snap, bridgeRoomTimestampIso()),
-            messages: snap.chat,
+            messages: mergeTripChat(roomId, snap.chat),
             playlist: [],
             scheduleSnapshot: null,
           },
@@ -1355,12 +1402,20 @@ function wireSocketHandlers(io: IOServer): void {
             : ""
       const trimmed = raw.trim()
       if (!trimmed) return
-      await forwardRoomUiCommandToStudio(io, roomId, {
+      const ack = await forwardRoomUiCommandToStudioWithAck(io, roomId, {
         kind: "SEND_MESSAGE",
         roomId,
         userId,
+        username: socket.data.username as string | undefined,
         content: trimmed,
       })
+      // Game Studio owns chat; say so instead of swallowing the message.
+      if (!ack) {
+        socket.emit("event", {
+          type: "MESSAGE_RECEIVED",
+          data: { roomId, message: bridgeNotice(studioNotConnectedMessage()) },
+        })
+      }
     })
 
     socket.on("REMOVE_FROM_QUEUE", async (data: { trackId?: string }) => {
@@ -1481,10 +1536,12 @@ function wireSocketHandlers(io: IOServer): void {
           })
           return
         }
-        // The bridge fakes quiz-sessions (the real plugin does not run in the sandbox):
-        // drive the in-memory preview session and broadcast PLUGIN:quiz-sessions:* events.
-        if (data.pluginName === QUIZ_PREVIEW_PLUGIN) {
-          const { success, message, events } = runStubQuizAction(roomId, data.action, data.params)
+        if (data.pluginName === LYRIC_HERO_PREVIEW_PLUGIN) {
+          const { success, message, events } = runStubLyricHeroAction(
+            roomId,
+            data.action,
+            data.params,
+          )
           for (const ev of events) {
             io.to(roomSocketPath(roomId)).emit("event", ev)
           }
@@ -1494,8 +1551,18 @@ function wireSocketHandlers(io: IOServer): void {
           })
           return
         }
-        if (data.pluginName === LYRIC_HERO_PREVIEW_PLUGIN) {
-          const { success, message, events } = runStubLyricHeroAction(
+        if (data.pluginName === ROAD_TRIP_PREVIEW_PLUGIN && getTripSim(roomId)) {
+          socket.emit("event", {
+            type: "PLUGIN_ACTION_RESULT",
+            data: {
+              success: false,
+              message: "The Game Studio trip simulator is driving this trip. Make changes there.",
+            },
+          })
+          return
+        }
+        if (data.pluginName === ROAD_TRIP_PREVIEW_PLUGIN) {
+          const { success, message, events } = runStubRoadTripAction(
             roomId,
             data.action,
             data.params,
@@ -2386,10 +2453,10 @@ app.get("/api/rooms/:roomId/plugins/components", (req, res) => {
   const roomId = req.params.roomId
   res.status(200).json({
     states: {
-      [QUIZ_PREVIEW_PLUGIN]: buildStubQuizComponentState(roomId),
       [VOLUME_MANAGER_PLUGIN]: buildStubVolumeComponentState(roomId),
       [ROUND_ROBIN_PREVIEW_PLUGIN]: buildStubRoundRobinComponentState(roomId),
       [LYRIC_HERO_PREVIEW_PLUGIN]: buildStubLyricHeroComponentState(roomId),
+      [ROAD_TRIP_PREVIEW_PLUGIN]: roadTripComponentState(roomId),
       [SKIPPER_PREVIEW_PLUGIN]: buildStubSkipperState(getBridgeSnapshot(), roomId),
     },
   })
@@ -2399,14 +2466,14 @@ app.get("/api/rooms/:roomId/plugins/components", (req, res) => {
 app.get("/api/rooms/:roomId/plugins/:pluginName/components", (req, res) => {
   const { roomId, pluginName } = req.params
   const state =
-    pluginName === QUIZ_PREVIEW_PLUGIN
-      ? buildStubQuizComponentState(roomId)
-      : pluginName === VOLUME_MANAGER_PLUGIN
-        ? buildStubVolumeComponentState(roomId)
-        : pluginName === ROUND_ROBIN_PREVIEW_PLUGIN
-          ? buildStubRoundRobinComponentState(roomId)
-          : pluginName === LYRIC_HERO_PREVIEW_PLUGIN
-            ? buildStubLyricHeroComponentState(roomId)
+    pluginName === VOLUME_MANAGER_PLUGIN
+      ? buildStubVolumeComponentState(roomId)
+      : pluginName === ROUND_ROBIN_PREVIEW_PLUGIN
+        ? buildStubRoundRobinComponentState(roomId)
+        : pluginName === LYRIC_HERO_PREVIEW_PLUGIN
+          ? buildStubLyricHeroComponentState(roomId)
+          : pluginName === ROAD_TRIP_PREVIEW_PLUGIN
+            ? roadTripComponentState(roomId)
             : pluginName === SKIPPER_PREVIEW_PLUGIN
               ? buildStubSkipperState(getBridgeSnapshot(), roomId)
               : {}
@@ -2462,6 +2529,91 @@ app.get("/rooms/:roomId", (req, res) => {
   })
 })
 
+/** Game Studio's record picker: Spotify and local album search (ADR 0224 / 0230). */
+app.get("/records/search", async (req, res) => {
+  const query = typeof req.query.q === "string" ? req.query.q : ""
+  res.status(200).json(await searchRecords(query))
+})
+
+/** The designer's Navidrome albums, for Game Studio's sandbox library (ADR 0224 / 0230). */
+app.get("/records/library", async (_req, res) => {
+  try {
+    res.status(200).json({ albums: await listLibraryAlbums() })
+  } catch (error: unknown) {
+    res.status(503).json({ albums: [], error: error instanceof Error ? error.message : "Library failed" })
+  }
+})
+
+/** Active local library source: live Subsonic or a navidrome.db file (ADR 0230). */
+app.get("/records/source", (_req, res) => {
+  res.status(200).json(getRecordLibrarySourceStatus())
+})
+
+app.put("/records/source", (req, res) => {
+  const mode = req.body?.mode
+  if (mode !== "live" && mode !== "file") {
+    res.status(400).json({ error: 'Expected mode "live" or "file"' })
+    return
+  }
+  const path =
+    req.body?.path === null
+      ? null
+      : typeof req.body?.path === "string"
+        ? req.body.path
+        : undefined
+  try {
+    res.status(200).json(
+      setRecordLibrarySource({ mode: mode as RecordLibraryMode, path }),
+    )
+  } catch (error: unknown) {
+    res.status(400).json({
+      ...getRecordLibrarySourceStatus(),
+      error: error instanceof Error ? error.message : "Could not switch library source",
+    })
+  }
+})
+
+/** macOS file chooser for a navidrome.db path (localhost only). */
+app.post("/records/source/browse", async (req, res) => {
+  const remote = req.socket.remoteAddress
+  if (remote !== "127.0.0.1" && remote !== "::1" && remote !== "::ffff:127.0.0.1") {
+    res.status(403).json({ error: "Forbidden" })
+    return
+  }
+  try {
+    const result = await browseNavidromeDbPath()
+    res.status(200).json(result)
+  } catch (error: unknown) {
+    res.status(500).json({
+      error: error instanceof Error ? error.message : "Could not open file chooser",
+    })
+  }
+})
+
+app.get("/records/local/:id/cover", async (req, res) => {
+  const cover = await fetchLocalCover(req.params.id).catch(() => null)
+  if (!cover) {
+    res.status(404).end()
+    return
+  }
+  res.setHeader("content-type", cover.headers.get("content-type") ?? "image/jpeg")
+  res.setHeader("cache-control", "private, max-age=3600")
+  res.status(200).send(Buffer.from(await cover.arrayBuffer()))
+})
+
+app.get("/records/:source/:id", async (req, res) => {
+  try {
+    const pick = await getRecordPick(req.params.source, req.params.id)
+    if (!pick) {
+      res.status(404).json({ error: "Album not found" })
+      return
+    }
+    res.status(200).json({ pick })
+  } catch (error: unknown) {
+    res.status(503).json({ error: error instanceof Error ? error.message : "Lookup failed" })
+  }
+})
+
 app.post("/sync", (req, res) => {
   const parsed = validateSnapshot(req.body)
   if (!parsed) {
@@ -2481,6 +2633,20 @@ app.post("/sync", (req, res) => {
   if (io) {
     broadcastRefresh(io, parsed.roomId)
   }
+})
+
+/** Game Studio trip simulator snapshot, or `snapshot: null` to clear it (ADR 0221). */
+app.post("/trip-sim", (req, res) => {
+  const roomId = typeof req.body?.roomId === "string" ? req.body.roomId : null
+  const snapshot = req.body?.snapshot
+  if (!roomId || (snapshot !== null && !isTripSimSnapshot(snapshot))) {
+    res.status(400).json({ error: "Expected { roomId, snapshot: TripSimSnapshot | null }" })
+    return
+  }
+  const events = setTripSim(roomId, snapshot, () => buildStubRoadTripComponentState(roomId))
+  res.status(204).end()
+  if (!io) return
+  for (const event of events) io.to(roomSocketPath(roomId)).emit("event", event)
 })
 
 app.post("/broadcast", (req, res) => {

@@ -3,6 +3,7 @@ import { queueItemFactory } from "@repo/factories/queueItem"
 import type {
   ChatMessage,
   Emoji,
+  LibraryAlbumRow,
   LocalPlaylistArtwork,
   PluginCatalogTrack,
   PluginPlaybackReadResult,
@@ -40,6 +41,10 @@ const POLL_NOT_IMPLEMENTED = {
   ok: false,
   error: { status: 501, error: "Not Implemented", message: "Polls are not implemented in Game Studio" },
 } as const
+
+function studioBridgeBaseUrl(): string {
+  return (import.meta.env.VITE_STUDIO_BRIDGE_URL ?? "http://127.0.0.1:3099").replace(/\/$/, "")
+}
 
 export class MockStudioPluginApi implements PluginAPI {
   private readonly schedules = new Map<string, StudioSchedule>()
@@ -167,6 +172,10 @@ export class MockStudioPluginApi implements PluginAPI {
 
   async getActivePoll(_roomId: string): Promise<Poll | null> {
     return this.room.activePoll
+  }
+
+  async requestCapability(): Promise<{ ok: false; reason: "unsupported" }> {
+    return { ok: false, reason: "unsupported" }
   }
 
   async getPollVoterIds(_roomId: string, pollId: string): Promise<string[]> {
@@ -633,25 +642,31 @@ export class MockStudioPluginApi implements PluginAPI {
     return {}
   }
 
-  async listLibraryAlbums(_roomId: string): Promise<
-    Array<{
-      id: string
-      name: string
-      artist?: string
-      year?: number
-      songCount?: number
-      coverArt?: string
-      userRating?: number
-    }>
-  > {
-    return []
+  /**
+   * The designer's Navidrome albums through studio-bridge, so site shops'
+   * library bins and local picks stock like a bridge room's (ADR 0224).
+   * Empty when the bridge or Navidrome is unavailable.
+   */
+  async listLibraryAlbums(_roomId: string): Promise<LibraryAlbumRow[]> {
+    try {
+      const res = await fetch(`${studioBridgeBaseUrl()}/records/library`)
+      if (!res.ok) return []
+      const body = (await res.json()) as { albums?: LibraryAlbumRow[] }
+      return body.albums ?? []
+    } catch {
+      return []
+    }
   }
 
+  /** Covers proxied by studio-bridge from the designer's Navidrome. */
   async getLocalAlbumArtwork(
     _roomId: string,
-    _albumIds: string[],
+    albumIds: string[],
   ): Promise<Record<string, LocalPlaylistArtwork>> {
-    return {}
+    const root = studioBridgeBaseUrl()
+    return Object.fromEntries(
+      albumIds.map((id) => [id, { imageUrl: `${root}/records/local/${encodeURIComponent(id)}/cover` }]),
+    )
   }
 
   async getLocalAlbumComments(
@@ -662,6 +677,14 @@ export class MockStudioPluginApi implements PluginAPI {
   }
 
   async listLocalAlbumTrackIds(_roomId: string, _albumId: string): Promise<string[]> {
+    return []
+  }
+
+  async getAlbumTrackIds(_params: {
+    roomId: string
+    sourceId: string
+    albumId: string
+  }): Promise<string[]> {
     return []
   }
 

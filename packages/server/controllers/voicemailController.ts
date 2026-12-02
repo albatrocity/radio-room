@@ -91,7 +91,7 @@ export async function completeVoicemailHandler(req: Request, res: Response) {
 }
 
 // ---------------------------------------------------------------------------
-// Platform-admin inbox (ADR 0213). Mounted on the scheduling router, which is
+// Platform-admin inbox (ADR 0241). Mounted on the scheduling router, which is
 // already behind `requireAdmin`, so these handlers do no auth of their own.
 // ---------------------------------------------------------------------------
 

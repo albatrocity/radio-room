@@ -11,7 +11,8 @@ import type {
   MetadataSourceTrack,
   SimpleCache,
 } from "@repo/types"
-import type { AppContext } from "@repo/types"
+import type { AppContext, LibraryAlbumRow } from "@repo/types"
+import { normalizeRecordGenres } from "@repo/types"
 import {
   LOCAL_BROWSE_CACHE_TTL_SEC,
   metadataBrowseAlbumCacheKey,
@@ -391,17 +392,7 @@ export async function listLocalPlaylists(params: {
   }
 }
 
-export type LocalLibraryAlbumListItem = {
-  id: string
-  name: string
-  artist?: string
-  year?: number
-  songCount?: number
-  /** Subsonic coverArt key only — never a data URI. */
-  coverArt?: string
-  /** Navidrome userRating (1–5); drives Physical Media rarity (ADR 0111). */
-  userRating?: number
-}
+export type LocalLibraryAlbumListItem = LibraryAlbumRow
 
 /** Coerce Subsonic JSON numbers that may arrive as strings. */
 export function parseSubsonicNumber(value: unknown): number | undefined {
@@ -433,6 +424,7 @@ export function mapLocalLibraryAlbumRow(row: unknown): LocalLibraryAlbumListItem
   const userRating = normalizeAlbumUserRating(r.userRating)
   const year = parseSubsonicNumber(r.year)
   const songCount = parseSubsonicNumber(r.songCount)
+  const genres = normalizeRecordGenres(r.genres)
   return {
     id,
     name: r.name != null ? String(r.name) : id,
@@ -441,6 +433,7 @@ export function mapLocalLibraryAlbumRow(row: unknown): LocalLibraryAlbumListItem
     ...(songCount != null ? { songCount } : {}),
     ...(safeCover ? { coverArt: safeCover } : {}),
     ...(userRating != null ? { userRating } : {}),
+    ...(genres.length > 0 ? { genres } : {}),
   }
 }
 
@@ -448,6 +441,34 @@ export function mapLocalLibraryAlbumRow(row: unknown): LocalLibraryAlbumListItem
  * List Navidrome albums on the connected bridge daemon (album-shelf SKU derivation).
  * Returns [] when offline / unknown method (old DJ Mac pack).
  */
+/**
+ * One album by id, or search3 album hits for a query (ADR 0224 pick matching).
+ * Returns [] when offline, the method is unknown (old DJ Mac pack), or nothing matched.
+ */
+export async function findLibraryAlbums(params: {
+  rpc: BridgeRpcClient
+  id?: string
+  query?: string
+}): Promise<LocalLibraryAlbumListItem[]> {
+  if (!(await params.rpc.isPresent())) return []
+  const id = params.id?.trim()
+  const query = params.query?.trim()
+  if (!id && !query) return []
+  try {
+    const result = (await params.rpc.call("findLibraryAlbums", {
+      source: "local",
+      ...(id ? { id } : {}),
+      ...(query ? { query } : {}),
+    })) as unknown
+    if (!Array.isArray(result)) return []
+    return result
+      .map(mapLocalLibraryAlbumRow)
+      .filter((row): row is LocalLibraryAlbumListItem => row != null)
+  } catch {
+    return []
+  }
+}
+
 export async function listLibraryAlbums(params: {
   rpc: BridgeRpcClient
 }): Promise<LocalLibraryAlbumListItem[]> {

@@ -1,5 +1,6 @@
 // Chakra UI v3 theme configuration with dynamic theme support
 import { createSystem, defaultConfig, defineConfig, defineRecipe } from "@chakra-ui/react"
+import { BROWN_COLOR_TOKENS, BROWN_SEMANTIC_TOKENS } from "@repo/game-logic"
 import themes from "../themes"
 import type { AppTheme } from "../types/AppTheme"
 import { listItemUserRecipe } from "./listItemUserRecipe"
@@ -26,6 +27,8 @@ const PALETTE_TOKENS = {
   contrast: { light: 50, dark: 200 },
   fg: { light: 600, dark: 200 },
   muted: { light: 200, dark: 800 },
+  // Outline buttons read `colorPalette.border`; undefined, it inherits an ancestor's palette (e.g. a blue Alert).
+  border: { light: 200, dark: 800 },
   subtle: { light: 100, dark: 900 },
   emphasized: { light: 200, dark: 800 },
   focusRing: { light: 500, dark: 500 },
@@ -87,7 +90,7 @@ function generateSemanticColorTokens(themeList: Record<string, AppTheme>) {
       semanticTokens[category][shade] = { value: conditionalValue }
     })
 
-    // Generate color palette tokens (solid, contrast, fg, muted, subtle, emphasized, focusRing)
+    // Generate color palette tokens (solid, contrast, fg, muted, border, subtle, emphasized, focusRing)
     Object.entries(PALETTE_TOKENS).forEach(([tokenName, shades]) => {
       const conditionalValue: Record<string, string> = {
         base: `{colors.${category}.${shades.light}}`,
@@ -204,12 +207,13 @@ const config = defineConfig({
         heading: { value: '"Nunito", sans-serif' },
         handwriting: { value: '"Caveat", cursive' },
       },
-      colors: colorTokens,
+      colors: { ...colorTokens, brown: BROWN_COLOR_TOKENS },
     },
     semanticTokens: {
       colors: {
         // Dynamic theme colors with all shades and palette tokens
         ...semanticColorTokens,
+        brown: BROWN_SEMANTIC_TOKENS,
 
         // Additional app-specific semantic tokens (using palette tokens)
         appBg: {

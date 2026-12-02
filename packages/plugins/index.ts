@@ -16,6 +16,7 @@ import createQueueThemePlugin from "@repo/plugin-queue-theme"
 import createTheFedPlugin from "@repo/plugin-the-fed"
 import createLyricHeroPlugin from "@repo/plugin-lyric-hero"
 import createSkipperPlugin from "@repo/plugin-skipper"
+import createRoadTripPlugin from "@repo/plugin-road-trip"
 
 /**
  * Every room plugin. The API registers these; studio-bridge reads their schemas.
@@ -27,6 +28,7 @@ export const pluginFactories: PluginFactory[] = [
   createAbsentDjPlugin,
   createQueueHygienePlugin,
   createGuessTheTunePlugin,
+  // Before Road Trip, which calls Item Shops' `shopAccess` while it registers.
   createItemShopsPlugin,
   createLoyaltyProgramPlugin,
   createQueuePacerPlugin,
@@ -39,4 +41,5 @@ export const pluginFactories: PluginFactory[] = [
   createTheFedPlugin,
   createLyricHeroPlugin,
   createSkipperPlugin,
+  createRoadTripPlugin,
 ]

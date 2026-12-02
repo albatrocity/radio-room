@@ -95,6 +95,38 @@ describe("poll operations", () => {
       expect(emit.mock.calls.some((c) => c[1] === "MESSAGE_RECEIVED")).toBe(false)
     })
 
+    it("keeps a presentation only for plugin-authored polls (ADR 0216)", async () => {
+      const presentation = {
+        theme: "road-trip" as const,
+        eyebrow: "EXIT 8",
+        headline: "FARMERS MARKET",
+        subjectId: "farmers-market",
+      }
+      const admin = await createPoll({
+        context,
+        roomId: "room-1",
+        userId: "admin-1",
+        question: "Q?",
+        options: [{ label: "A" }, { label: "B" }],
+        presentation,
+        announce: false,
+      })
+      expect(admin.ok && admin.poll.presentation).toBeUndefined()
+      await client.del("room:room-1:polls:active_id")
+
+      const plugin = await createPoll({
+        context,
+        roomId: "room-1",
+        userId: "plugin-host",
+        question: "Pull off?",
+        options: [{ label: "Pull off" }, { label: "Keep driving" }],
+        source: { pluginName: "road-trip" },
+        presentation,
+        announce: false,
+      })
+      expect(plugin.ok && plugin.poll.presentation).toEqual(presentation)
+    })
+
     it("rejects when another poll is active", async () => {
       await client.set("room:room-1:polls:active_id", "existing")
 
@@ -218,6 +250,42 @@ describe("poll operations", () => {
       })
       expect(swap).toMatchObject({ ok: true, isFirstVote: false, totalVotes: 1 })
       expect(emit).not.toHaveBeenCalled()
+    })
+
+    it("spends a Pizza Slice charge on the first vote and counts it twice", async () => {
+      const charge = {
+        id: "pizza-1",
+        name: "pizza-slice",
+        source: "item-shops",
+        effects: [{ type: "flag", name: "double_vote", value: true }],
+        startAt: 0,
+        endAt: Date.now() + 60_000,
+        stackBehavior: "replace",
+      }
+      const removeModifier = vi.fn().mockResolvedValue(true)
+      const getUserState = vi.fn().mockResolvedValue({ modifiers: [charge] })
+      context.gameSessions = { getUserState, removeModifier }
+
+      const first = await castVote({
+        context,
+        roomId: "room-1",
+        pollId: poll.id,
+        userId: "u1",
+        optionId: poll.options[0]!.id,
+      })
+      expect(first).toMatchObject({ ok: true, isFirstVote: true, totalVotes: 2 })
+      expect(removeModifier).toHaveBeenCalledWith("room-1", "u1", "pizza-1")
+
+      removeModifier.mockClear()
+      const swap = await castVote({
+        context,
+        roomId: "room-1",
+        pollId: poll.id,
+        userId: "u1",
+        optionId: poll.options[1]!.id,
+      })
+      expect(swap).toMatchObject({ ok: true, isFirstVote: false, totalVotes: 2 })
+      expect(removeModifier).not.toHaveBeenCalled()
     })
   })
 

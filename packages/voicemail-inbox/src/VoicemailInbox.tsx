@@ -56,7 +56,7 @@ export interface VoicemailInboxProps {
 }
 
 /**
- * Transport-agnostic admin voicemail inbox (ADR 0213): window picker, row
+ * Transport-agnostic admin voicemail inbox (ADR 0241): window picker, row
  * list, and scrubber. Containers own data fetching (room socket in the web
  * deck, REST in the scheduler) and playback (browser `<audio>` via
  * `useLocalVoicemailAudio`, optionally the DJ Mac bridge).

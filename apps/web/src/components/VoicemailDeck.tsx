@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react"
+import { useMachine } from "@xstate/react"
 import { Box } from "@chakra-ui/react"
 import type { VoicemailListItem } from "@repo/types"
 import {
@@ -16,6 +17,7 @@ import {
   useSettings,
 } from "../hooks/useActors"
 import { toast } from "../lib/toasts"
+import { voicemailTransportMachine } from "../machines/voicemailTransportMachine"
 
 // ---------------------------------------------------------------------------
 // Payload shapes (match packages/server/handlers/voicemailAdminHandlersAdapter.ts)
@@ -105,12 +107,14 @@ const BRIDGE_POLL_INTERVAL_MS = 1000
 // ---------------------------------------------------------------------------
 
 /**
- * Admin-only voicemail deck (ADR 0212, ADR 0213). Rendered next to the
+ * Admin-only voicemail deck (ADR 0212, ADR 0241). Rendered next to the
  * schedule panel whenever the room's active segment role is `voicemail` and the
  * viewer is a room admin. The list, window picker, and scrubber are the shared
  * `VoicemailInbox`; this component owns the room-socket transport:
  *
  *  - list / hide go over the socket,
+ *  - `voicemailTransportMachine` decides whether the DJ Mac sidechain or the
+ *    browser element owns playback (never both),
  *  - play asks the server to start the DJ Mac sidechain (`playUrl`), and when
  *    the bridge acks, transport (pause / seek / poll) stays on the socket,
  *  - otherwise the browser `<audio>` from `useLocalVoicemailAudio` plays the
@@ -132,38 +136,23 @@ export default function VoicemailDeck() {
   const [listLoading, setListLoading] = useState(false)
   const [listError, setListError] = useState<string | null>(null)
 
-  // Browser playback. `local.id` is also the selected row while the bridge owns
-  // transport (the URL is loaded without autoplay so it is ready to fall back).
+  const [transport, sendTransport] = useMachine(voicemailTransportMachine)
+  const sendTransportRef = useRef(sendTransport)
+  sendTransportRef.current = sendTransport
+  const transportRef = useRef(transport)
+  transportRef.current = transport
+  const { owner, selectedId, playbackUrl, playing, positionMs, durationMs, playError } =
+    transport.context
+  const bridgeOwnsPlayback = owner === "bridge"
+
+  // Browser playback. Loaded even while the bridge owns transport (autoplay
+  // off) so a handoff can replay the same URL.
   const local = useLocalVoicemailAudio()
   const { load: loadLocal, stop: stopLocal } = local
-  const localRef = useRef(local)
-  localRef.current = local
-
-  /**
-   * When true, the DJ Mac's URL sidechain owns playback. The browser `<audio>`
-   * element stays silent; transport flows through PAUSE_VOICEMAIL /
-   * SEEK_VOICEMAIL / GET_VOICEMAIL_PLAYBACK. Flips to false the moment the
-   * bridge disconnects, acks `bridgeOk: false`, or reports `observed: false`.
-   */
-  const [bridgeOwnsPlayback, setBridgeOwnsPlayback] = useState(false)
-  const [bridgePlaying, setBridgePlaying] = useState(false)
-  const [bridgePositionMs, setBridgePositionMs] = useState(0)
-  const [bridgeDurationMs, setBridgeDurationMs] = useState(0)
-  const [playError, setPlayError] = useState<string | null>(null)
-
-  // Mirror of the selected row so the long-lived socket subscriber can read it
-  // without re-subscribing on every selection change.
-  const selectedIdRef = useRef<string | null>(null)
-  useEffect(() => {
-    selectedIdRef.current = local.id
-  }, [local.id])
-
-  // Same pattern for `bridgeOwnsPlayback` — the GET_VOICEMAIL_PLAYBACK_RESULT
-  // handler only updates when the bridge still owns transport.
-  const bridgeOwnsPlaybackRef = useRef(false)
-  useEffect(() => {
-    bridgeOwnsPlaybackRef.current = bridgeOwnsPlayback
-  }, [bridgeOwnsPlayback])
+  const loadLocalRef = useRef(loadLocal)
+  loadLocalRef.current = loadLocal
+  const stopLocalRef = useRef(stopLocal)
+  stopLocalRef.current = stopLocal
 
   // Request LIST_VOICEMAILS. Called on mount + whenever the from/to window
   // changes while the deck is visible.
@@ -187,6 +176,7 @@ export default function VoicemailDeck() {
     subscribeById(subscriptionId, {
       send: (raw) => {
         const event = raw as DeckServerEvent
+        const send = sendTransportRef.current
         switch (event.type) {
           case "LIST_VOICEMAILS_RESULT": {
             setListLoading(false)
@@ -203,37 +193,40 @@ export default function VoicemailDeck() {
             return
           }
           case "PLAY_VOICEMAIL_RESULT": {
-            setPlayError(null)
-            // Bridge owns transport only when the server attempted the RPC
-            // AND it acked ok. Otherwise we fall through to the browser
-            // `<audio>` path — same behavior as a disconnected bridge.
-            const bridgeOwns = event.data.bridgeAttempted === true && event.data.bridgeOk === true
-            setBridgeOwnsPlayback(bridgeOwns)
-            setBridgePlaying(false)
-            setBridgePositionMs(0)
-            setBridgeDurationMs(event.data.durationMs)
-            loadLocal({
+            const bridge = event.data.bridgeAttempted === true && event.data.bridgeOk === true
+            const wasBridge = transportRef.current.context.owner === "bridge"
+            send({
+              type: "PLAY_RESULT",
+              data: {
+                id: event.data.id,
+                url: event.data.url,
+                durationMs: event.data.durationMs,
+                bridge,
+              },
+            })
+            // A bridge → local transition is replayed by the handoff effect.
+            if (!bridge && wasBridge) return
+            loadLocalRef.current({
               id: event.data.id,
               url: event.data.url,
               durationMs: event.data.durationMs,
-              autoplay: !bridgeOwns,
+              autoplay: !bridge,
             })
             return
           }
           case "PLAY_VOICEMAIL_FAILURE": {
-            setPlayError(event.data.message || "Failed to start voicemail.")
-            setBridgePlaying(false)
+            send({
+              type: "PLAY_FAILURE",
+              message: event.data.message || "Failed to start voicemail.",
+            })
             return
           }
           case "HIDE_VOICEMAIL_SUCCESS": {
             setItems((prev) => prev.filter((row) => row.id !== event.data.id))
-            // If the hidden row was selected, drop the player.
-            if (selectedIdRef.current === event.data.id) {
-              stopLocal()
-              setBridgePlaying(false)
-              setBridgePositionMs(0)
-              setBridgeOwnsPlayback(false)
+            if (transportRef.current.context.selectedId === event.data.id) {
+              stopLocalRef.current()
             }
+            send({ type: "HIDDEN", id: event.data.id })
             return
           }
           case "HIDE_VOICEMAIL_FAILURE": {
@@ -246,8 +239,7 @@ export default function VoicemailDeck() {
             return
           }
           case "PAUSE_VOICEMAIL_SUCCESS": {
-            // Bridge paused — stay in bridge mode and reflect it in local UI.
-            setBridgePlaying(false)
+            send({ type: "BRIDGE_PAUSED" })
             return
           }
           case "SEEK_VOICEMAIL_SUCCESS": {
@@ -255,20 +247,15 @@ export default function VoicemailDeck() {
             return
           }
           case "GET_VOICEMAIL_PLAYBACK_RESULT": {
-            // Observed=false indicates an old pack or disabled sidechain —
-            // fall back to <audio>, keeping the current presigned URL.
-            if (!event.data.observed) {
-              setBridgeOwnsPlayback(false)
-              return
-            }
-            if (!bridgeOwnsPlaybackRef.current) return
-            setBridgePlaying(event.data.state === "playing")
-            if (event.data.progressMs != null) {
-              setBridgePositionMs(event.data.progressMs)
-            }
-            if (event.data.durationMs != null && event.data.durationMs > 0) {
-              setBridgeDurationMs(event.data.durationMs)
-            }
+            send({
+              type: "PLAYBACK_POLL",
+              data: {
+                observed: event.data.observed,
+                state: event.data.state,
+                progressMs: event.data.progressMs,
+                durationMs: event.data.durationMs,
+              },
+            })
             return
           }
           case "PAUSE_VOICEMAIL_FAILURE":
@@ -276,7 +263,7 @@ export default function VoicemailDeck() {
           case "GET_VOICEMAIL_PLAYBACK_FAILURE": {
             // Any transport failure flips us back to local <audio> so the
             // admin's scrubber keeps working.
-            setBridgeOwnsPlayback(false)
+            send({ type: "TRANSPORT_FAILURE" })
             return
           }
         }
@@ -284,7 +271,7 @@ export default function VoicemailDeck() {
       eventTypes: DECK_EVENT_TYPES,
     })
     return () => unsubscribeById(subscriptionId)
-  }, [visible, room?.id, loadLocal, stopLocal])
+  }, [visible, room?.id])
 
   // Initial fetch + refetch on window / visibility change.
   useEffect(() => {
@@ -299,61 +286,58 @@ export default function VoicemailDeck() {
     setTruncated(false)
     setListError(null)
     stopLocal()
-    setBridgePlaying(false)
-    setBridgePositionMs(0)
-    setBridgeDurationMs(0)
-    setPlayError(null)
-    setBridgeOwnsPlayback(false)
-  }, [visible, stopLocal])
+    sendTransport({ type: "RESET" })
+  }, [visible, stopLocal, sendTransport])
 
-  // Bridge disconnect → immediately hand playback back to <audio>.
+  // Bridge disconnect hands playback back to <audio>.
   useEffect(() => {
-    if (!bridgeConnected) setBridgeOwnsPlayback(false)
-  }, [bridgeConnected])
+    if (!bridgeConnected) sendTransport({ type: "BRIDGE_LOST" })
+  }, [bridgeConnected, sendTransport])
 
-  // Bridge → browser handoff (disconnect, failed transport, unobserved player):
-  // replay the loaded row locally so the admin keeps hearing it.
-  const prevBridgeOwnsRef = useRef(false)
+  // Bridge → browser handoff (disconnect, failed transport, unobserved player,
+  // or a new play the bridge refused): replay the loaded row locally.
+  const prevOwnerRef = useRef(owner)
   useEffect(() => {
-    const was = prevBridgeOwnsRef.current
-    prevBridgeOwnsRef.current = bridgeOwnsPlayback
-    if (!was || bridgeOwnsPlayback) return
-    const current = localRef.current
-    if (!current.id || !current.url) return
+    const was = prevOwnerRef.current
+    prevOwnerRef.current = owner
+    if (was !== "bridge" || owner === "bridge") return
+    if (!selectedId || !playbackUrl) return
     loadLocal({
-      id: current.id,
-      url: current.url,
-      durationMs: current.durationMs,
+      id: selectedId,
+      url: playbackUrl,
+      durationMs,
       autoplay: true,
     })
-  }, [bridgeOwnsPlayback, loadLocal])
+  }, [owner, selectedId, playbackUrl, durationMs, loadLocal])
 
   // Poll the ducked URL player while the bridge owns playback. The daemon
   // publishes no STATE events for URL players (ADR 0212), so the scrubber
   // relies on getPlayback instead.
   useEffect(() => {
-    if (!visible || !bridgeOwnsPlayback) return
+    if (!visible || owner !== "bridge") return
     emitToSocket("GET_VOICEMAIL_PLAYBACK", {})
     const id = window.setInterval(() => {
       emitToSocket("GET_VOICEMAIL_PLAYBACK", {})
     }, BRIDGE_POLL_INTERVAL_MS)
     return () => window.clearInterval(id)
-  }, [visible, bridgeOwnsPlayback])
+  }, [visible, owner])
 
   const handleRefresh = useCallback(() => {
     if (windowValid) requestList(from, to)
   }, [windowValid, from, to, requestList])
 
-  const handlePlayRow = useCallback((row: VoicemailListItem) => {
-    setPlayError(null)
-    emitToSocket("PLAY_VOICEMAIL", { id: row.id })
-  }, [])
+  const handlePlayRow = useCallback(
+    (row: VoicemailListItem) => {
+      sendTransport({ type: "CLEAR_ERROR" })
+      emitToSocket("PLAY_VOICEMAIL", { id: row.id })
+    },
+    [sendTransport],
+  )
 
   const handleHide = useCallback((row: VoicemailListItem) => {
     emitToSocket("HIDE_VOICEMAIL", { id: row.id })
   }, [])
 
-  const selectedId = local.id
   const localTogglePlay = local.togglePlay
   const localSeek = local.seek
 
@@ -362,7 +346,7 @@ export default function VoicemailDeck() {
       // Bridge owns transport. Pause goes through the socket; resume reuses
       // PLAY_VOICEMAIL (mode: "replace" at the daemon) because the sidechain
       // player keeps the file loaded between pauses.
-      if (bridgePlaying) {
+      if (playing) {
         emitToSocket("PAUSE_VOICEMAIL", {})
       } else if (selectedId) {
         emitToSocket("PLAY_VOICEMAIL", { id: selectedId })
@@ -370,20 +354,20 @@ export default function VoicemailDeck() {
       return
     }
     localTogglePlay()
-  }, [bridgeOwnsPlayback, bridgePlaying, selectedId, localTogglePlay])
+  }, [bridgeOwnsPlayback, playing, selectedId, localTogglePlay])
 
   const handleSeek = useCallback(
     (valueMs: number) => {
       if (!Number.isFinite(valueMs)) return
       if (bridgeOwnsPlayback) {
         const clamped = Math.max(0, valueMs)
-        setBridgePositionMs(clamped)
+        sendTransport({ type: "SEEK", positionMs: clamped })
         emitToSocket("SEEK_VOICEMAIL", { positionMs: clamped })
         return
       }
       localSeek(valueMs)
     },
-    [bridgeOwnsPlayback, localSeek],
+    [bridgeOwnsPlayback, localSeek, sendTransport],
   )
 
   const handleStop = useCallback(() => {
@@ -391,20 +375,17 @@ export default function VoicemailDeck() {
       emitToSocket("PAUSE_VOICEMAIL", {})
     }
     stopLocal()
-    setBridgePlaying(false)
-    setBridgePositionMs(0)
-    setBridgeOwnsPlayback(false)
-    setPlayError(null)
-  }, [bridgeOwnsPlayback, stopLocal])
+    sendTransport({ type: "STOP" })
+  }, [bridgeOwnsPlayback, stopLocal, sendTransport])
 
   if (!visible) return null
 
   const player: VoicemailInboxPlayer | null = selectedId
     ? {
         id: selectedId,
-        playing: bridgeOwnsPlayback ? bridgePlaying : local.playing,
-        positionMs: bridgeOwnsPlayback ? bridgePositionMs : local.positionMs,
-        durationMs: bridgeOwnsPlayback ? bridgeDurationMs : local.durationMs,
+        playing: bridgeOwnsPlayback ? playing : local.playing,
+        positionMs: bridgeOwnsPlayback ? positionMs : local.positionMs,
+        durationMs: bridgeOwnsPlayback ? durationMs : local.durationMs,
         error: playError ?? local.error,
         onTogglePlay: handleTogglePlay,
         onSeek: handleSeek,
