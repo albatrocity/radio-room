@@ -1,7 +1,7 @@
 # 0230. Game Studio Navidrome snapshot (live or `navidrome.db`)
 
 **Date:** 2026-11-23
-**Status:** Accepted
+**Status:** Accepted. Partially superseded by [0243](0243-studio-navidrome-login.md) (where the live login comes from, and that the header can save it). The snapshot, pick ids, and file mode stand.
 
 ## Context
 
@@ -32,3 +32,4 @@ Game Studio's record picker and trip-sim library bins talk to the designer's Nav
 - [0224. Record picks](0224-record-picks.md) (decision 10 partially superseded)
 - [0221. Game Studio trip simulator](0221-game-studio-trip-simulator.md)
 - [0222. Physical media carry](0222-physical-media-carry.md)
+- [0243. Game Studio saved Navidrome login](0243-studio-navidrome-login.md)

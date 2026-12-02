@@ -180,29 +180,30 @@ export async function activateRoomSegment(params: {
   }
 
   // Best-effort theme audio playback on the DJ Mac ducked sidechain (ADR 0242).
-  // Does not fail activation, does not fall back to the browser, and does not
-  // suppress local-remote's Farrago OSC map.
+  // Fire-and-forget so a slow or wedged bridge RPC (up to 8s timeout) cannot
+  // stall segment announcements, plugin presets, or the admin ack.
   if (segment.themeAudioUrl) {
     const rpc = getBridgeRpcClient(roomId)
     if (rpc) {
-      try {
-        const playResult = await playUrlOnBridge({
-          rpc,
-          url: segment.themeAudioUrl,
-          mode: "replace",
-          duck: true,
+      void playUrlOnBridge({
+        rpc,
+        url: segment.themeAudioUrl,
+        mode: "replace",
+        duck: true,
+      })
+        .then((playResult) => {
+          if (!playResult.ok) {
+            console.warn(
+              `[activateRoomSegment] Segment theme audio failed for room ${roomId} segment ${resolvedSegmentId}: ${playResult.message}`,
+            )
+          }
         })
-        if (!playResult.ok) {
+        .catch((err) => {
           console.warn(
-            `[activateRoomSegment] Segment theme audio failed for room ${roomId} segment ${resolvedSegmentId}: ${playResult.message}`,
+            `[activateRoomSegment] Segment theme audio threw for room ${roomId} segment ${resolvedSegmentId}:`,
+            err,
           )
-        }
-      } catch (err) {
-        console.warn(
-          `[activateRoomSegment] Segment theme audio threw for room ${roomId} segment ${resolvedSegmentId}:`,
-          err,
-        )
-      }
+        })
     }
   }
 

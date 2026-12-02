@@ -281,8 +281,16 @@ export function studioRecordCover(baseUrl: string, pick: PhysicalMediaPick): str
   return `${baseUrl.replace(/\/$/, "")}/records/local/${encodeURIComponent(pick.id)}/cover`
 }
 
-/** Live Subsonic or a navidrome.db file for local album lookups (ADR 0230). */
+/** Live Subsonic or a navidrome.db file for local album lookups (ADR 0230 / 0243). */
 export type StudioRecordLibraryMode = "live" | "file"
+
+/** URL and user of the one live login. The password is not returned. */
+export type StudioRecordLibraryConnection = {
+  url: string | null
+  user: string | null
+  saved: boolean
+  source: "saved" | "env" | "daemon" | null
+}
 
 export type StudioRecordLibrarySource = {
   mode: StudioRecordLibraryMode
@@ -290,6 +298,13 @@ export type StudioRecordLibrarySource = {
   ok: boolean
   albumCount?: number
   error?: string
+  connection: StudioRecordLibraryConnection
+}
+
+export type StudioRecordLibraryLiveInput = {
+  url: string
+  user: string
+  password?: string
 }
 
 export async function getRecordLibrarySource(
@@ -305,7 +320,11 @@ export async function getRecordLibrarySource(
 
 export async function setRecordLibrarySource(
   baseUrl: string,
-  next: { mode: StudioRecordLibraryMode; path?: string | null },
+  next: {
+    mode: StudioRecordLibraryMode
+    path?: string | null
+    live?: StudioRecordLibraryLiveInput | null
+  },
 ): Promise<StudioRecordLibrarySource> {
   const root = baseUrl.replace(/\/$/, "")
   const res = await fetch(`${root}/records/source`, {

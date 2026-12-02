@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from "vitest"
 import {
   getRecordLibrarySourceStatus,
   resetRecordLibrarySourceForTests,
+  resolveLiveNavidrome,
   setRecordLibrarySource,
 } from "./recordLibrarySource.js"
 import { listLibraryAlbums, searchRecords } from "./recordPicks.js"
@@ -101,7 +102,101 @@ describe("recordLibrarySource", () => {
   it("persists mode to disk", () => {
     const { configPath, dbPath } = makeDb()
     setRecordLibrarySource({ mode: "file", path: dbPath }, configPath)
-    const saved = JSON.parse(readFileSync(configPath, "utf8")) as { mode: string; path: string }
-    expect(saved).toEqual({ mode: "file", path: dbPath })
+    const saved = JSON.parse(readFileSync(configPath, "utf8")) as {
+      mode: string
+      path: string
+      live: unknown
+    }
+    expect(saved).toEqual({ mode: "file", path: dbPath, live: null })
+  })
+
+  it("saves one live login and leaves the password out of the status", () => {
+    const { configPath } = makeDb()
+    const status = setRecordLibrarySource(
+      { mode: "live", live: { url: "http://nd:4533/", user: "dj", password: "secret" } },
+      configPath,
+    )
+    expect(status.connection).toEqual({
+      url: "http://nd:4533",
+      user: "dj",
+      saved: true,
+      source: "saved",
+    })
+    expect(JSON.stringify(status)).not.toContain("secret")
+    const saved = JSON.parse(readFileSync(configPath, "utf8")) as {
+      live: { url: string; user: string; password: string }
+    }
+    expect(saved.live).toEqual({ url: "http://nd:4533", user: "dj", password: "secret" })
+  })
+
+  it("keeps the saved password when a later save omits it", () => {
+    const { configPath } = makeDb()
+    setRecordLibrarySource(
+      { mode: "live", live: { url: "http://nd:4533", user: "dj", password: "secret" } },
+      configPath,
+    )
+    const status = setRecordLibrarySource(
+      { mode: "live", live: { url: "http://other:4533/", user: "other" } },
+      configPath,
+    )
+    expect(status.connection).toMatchObject({
+      url: "http://other:4533",
+      user: "other",
+      saved: true,
+      source: "saved",
+    })
+    const saved = JSON.parse(readFileSync(configPath, "utf8")) as { live: { password: string } }
+    expect(saved.live.password).toBe("secret")
+  })
+
+  it("requires a password when none is saved", () => {
+    const { configPath } = makeDb()
+    expect(() =>
+      setRecordLibrarySource({ mode: "live", live: { url: "http://nd", user: "dj" } }, configPath),
+    ).toThrow(/password/i)
+    expect(getRecordLibrarySourceStatus(configPath).connection.saved).toBe(false)
+  })
+
+  it("clears the saved login", () => {
+    const { configPath } = makeDb()
+    setRecordLibrarySource(
+      { mode: "live", live: { url: "http://nd:4533", user: "dj", password: "secret" } },
+      configPath,
+    )
+    const status = setRecordLibrarySource({ mode: "live", live: null }, configPath)
+    expect(status.connection.saved).toBe(false)
+    expect(JSON.stringify(status)).not.toContain("secret")
+  })
+
+  it("prefers the saved login over the environment", () => {
+    const { configPath } = makeDb()
+    const previous = {
+      url: process.env.NAVIDROME_URL,
+      user: process.env.NAVIDROME_USER,
+      password: process.env.NAVIDROME_PASSWORD,
+    }
+    process.env.NAVIDROME_URL = "http://env"
+    process.env.NAVIDROME_USER = "env-user"
+    process.env.NAVIDROME_PASSWORD = "env-pw"
+    try {
+      setRecordLibrarySource(
+        { mode: "live", live: { url: "http://saved", user: "s", password: "p" } },
+        configPath,
+      )
+      expect(resolveLiveNavidrome(configPath)?.config).toEqual({
+        url: "http://saved",
+        user: "s",
+        password: "p",
+      })
+    } finally {
+      for (const [key, value] of [
+        ["NAVIDROME_URL", previous.url],
+        ["NAVIDROME_USER", previous.user],
+        ["NAVIDROME_PASSWORD", previous.password],
+      ] as const) {
+        if (value === undefined) delete process.env[key]
+        else process.env[key] = value
+      }
+    }
   })
 })

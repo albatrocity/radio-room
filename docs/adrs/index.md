@@ -235,7 +235,7 @@ This directory contains Architectural Decision Records (ADRs) for the Listening 
 | [0227](0227-road-trip-van-motion-and-refill-window.md) | Room-scoped `roadTripVanMotionMachine` for van flourishes; `TripStore.fuel.refill` window animates the gauge during refuels | Accepted |
 | [0228](0228-trip-events.md) | Trip events: incidents composed from presets (`map.events`, `compileEventSteps`, families, beats; partially supersedes 0213 decision 12 and 0215's `scriptedEvents`) | Accepted |
 | [0229](0229-poll-presentation-subject-id.md) | Poll presentation `subjectId`: the id of whatever a plugin poll's sign names (amends 0216) | Accepted |
-| [0230](0230-studio-navidrome-snapshot.md) | Game Studio Navidrome snapshot: live Subsonic or read-only `navidrome.db`; pick id is `album.id` (partially supersedes [0224](0224-record-picks.md) decision 10) | Accepted |
+| [0230](0230-studio-navidrome-snapshot.md) | Game Studio Navidrome snapshot: live Subsonic or read-only `navidrome.db`; pick id is `album.id` (partially supersedes [0224](0224-record-picks.md) decision 10) | Partially superseded by [0243](0243-studio-navidrome-login.md) (live login source). The snapshot, pick ids, and file mode stand |
 | [0231](0231-trip-flow-and-branches.md) | Trip flow (one statechart of flat typed machines behind `dispatch`) and trip branches: layers, routes, outcomes, choices (`linearize`, `describeTripFlow`; amends 0213 d5 and 0228) | Partially superseded by [0236](0236-trip-defined-maps.md) |
 | [0232](0232-site-departure-outcomes.md) | Site `onDepart` outcomes apply when the van leaves a stop, while the trip is still driving (amends 0231) | Accepted |
 | [0233](0233-site-parked-status.md) | Site `parkedStatus` replaces the van's "Parked" word while stopped there | Accepted |
@@ -248,6 +248,7 @@ This directory contains Architectural Decision Records (ADRs) for the Listening 
 | [0240](0240-narrative-sound-effects.md) | Narrative sound effects (`narrativeSounds` on sites and the trip map; Game Studio CDN upload for mp3/wav/ogg) | Accepted |
 | [0241](0241-scheduler-voicemail-inbox.md) | Scheduler voicemail inbox (platform-admin REST list/hide, shared `@repo/voicemail-inbox`) | Accepted |
 | [0242](0242-segment-theme-audio.md) | Segment theme audio (public CDN `themeAudioUrl`, activation hook via bridge `playUrl` ducked sidechain) | Accepted |
+| [0243](0243-studio-navidrome-login.md) | Game Studio saves one Navidrome login in `studio-library.json`, edited from a header popover; env and daemon config remain the fallback (partially supersedes [0230](0230-studio-navidrome-snapshot.md)) | Accepted |
 
 ## Creating a New ADR
 

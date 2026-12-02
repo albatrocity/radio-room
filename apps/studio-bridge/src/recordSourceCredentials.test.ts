@@ -2,7 +2,7 @@ import { mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
-import { loadSpotifyCredentials, navidromeConfig } from "./recordSourceCredentials"
+import { loadSpotifyCredentials, navidromeConfig, resolveNavidromeLogin } from "./recordSourceCredentials"
 
 const dir = mkdtempSync(join(tmpdir(), "record-creds-"))
 const rootEnv = join(dir, ".env")
@@ -43,5 +43,17 @@ describe("navidromeConfig", () => {
 
   it("is null without a complete login", () => {
     expect(navidromeConfig({}, join(dir, "missing.json"))).toBeNull()
+  })
+
+  it("prefers a saved login over the env and the daemon config", () => {
+    const env = { NAVIDROME_URL: "http://env", NAVIDROME_USER: "u", NAVIDROME_PASSWORD: "p" }
+    expect(
+      resolveNavidromeLogin({ url: "http://saved/", user: "s", password: "pw" }, env, daemonConfig),
+    ).toEqual({
+      config: { url: "http://saved", user: "s", password: "pw" },
+      source: "saved",
+    })
+    expect(resolveNavidromeLogin(null, env, daemonConfig)?.source).toBe("env")
+    expect(resolveNavidromeLogin(null, {}, daemonConfig)?.source).toBe("daemon")
   })
 })

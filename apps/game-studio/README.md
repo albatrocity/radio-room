@@ -154,6 +154,7 @@ Open **Trip sim** in the header (**http://localhost:8005/#/trip-sim**) to play a
 - With `make game-studio` running, every change updates `studio-room`: the strip, Trip and Van tabs, road signs and narrative in chat, the road-sign exit poll, and the pool card. The van doesn't glide between steps; it sits where the sim is. Votes and chip-ins in the room don't change the simulation. No env flag is needed, and the sim replaces the `STUDIO_BRIDGE_TRIP_PREVIEW` fixture while loaded.
 - **Reset** unloads the sim and clears its chat lines and poll from the room. The sim survives switching studio pages, not a page reload.
 - At a stop with a shop, the sandbox's Item Shops opens a real round, so the room's **Item Shop** tab shows the stop's offers and record bin (starting a sandbox game session if none is running). Records come from the header's active local source (live Navidrome or a `navidrome.db` snapshot) through studio-bridge, as a bridge room's would, and Spotify picks stock too. Without a reachable local library, a library-only bin is unavailable, as it would be in a room without the Media Bridge.
+- **Live** is one Navidrome login, edited from the header's Connection popover and saved on this machine ([ADR 0243](../../docs/adrs/0243-studio-navidrome-login.md)). `NAVIDROME_*` or the Media Bridge daemon config is used when nothing is saved.
 - Automatic-mode levies split three sample wallets.
 
 ---
