@@ -223,6 +223,26 @@ export async function clearSegmentImage(id: string): Promise<SegmentDTO> {
   return data.segment
 }
 
+/** Multipart upload; bypasses the shared client so the JSON Content-Type header is not sent. */
+export async function uploadSegmentThemeAudio(id: string, file: File): Promise<SegmentDTO> {
+  const formData = new FormData()
+  formData.append("audio", file)
+  const data = await ky
+    .post(`${API_URL}/api/scheduling/segments/${id}/theme-audio`, {
+      body: formData,
+      credentials: "include",
+      timeout: 60000,
+    })
+    .json<{ segment: SegmentDTO }>()
+  return data.segment
+}
+
+export async function clearSegmentThemeAudio(id: string): Promise<SegmentDTO> {
+  const res = await api.delete(`api/scheduling/segments/${id}/theme-audio`)
+  const data = await res.json<{ segment: SegmentDTO }>()
+  return data.segment
+}
+
 // ---------------------------------------------------------------------------
 // Plugin schemas (segment plugin-config authoring)
 // ---------------------------------------------------------------------------

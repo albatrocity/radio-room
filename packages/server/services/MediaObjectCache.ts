@@ -14,6 +14,7 @@ import {
   previewPointerKey,
   roomImageObjectKey,
   segmentImageObjectKey,
+  segmentThemeAudioObjectKey,
 } from "./mediaFingerprint"
 
 const COVER_TTL_SEC = 30 * 24 * 60 * 60
@@ -298,6 +299,30 @@ export async function ensureSegmentImageObject(params: {
 }): Promise<{ url: string; uploaded: boolean }> {
   const contentHash = hashCoverBytes(params.buffer)
   const key = segmentImageObjectKey(contentHash, imageExtForMimeType(params.mimeType))
+  const bucket = getAssetBucket()
+  const exists = await objectExists(bucket, key)
+  if (!exists) {
+    await putObject({
+      bucket,
+      key,
+      body: params.buffer,
+      contentType: params.mimeType,
+    })
+  }
+  return { url: cdnUrl(key), uploaded: !exists }
+}
+
+/**
+ * Segment theme audio files are public CDN objects persisted in Postgres
+ * (ADR 0242), so no Redis pointer is written.
+ */
+export async function ensureSegmentThemeAudioObject(params: {
+  buffer: Buffer
+  mimeType: string
+  ext: string
+}): Promise<{ url: string; uploaded: boolean }> {
+  const contentHash = hashCoverBytes(params.buffer)
+  const key = segmentThemeAudioObjectKey(contentHash, params.ext)
   const bucket = getAssetBucket()
   const exists = await objectExists(bucket, key)
   if (!exists) {

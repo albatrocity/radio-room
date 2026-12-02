@@ -19,6 +19,13 @@ const m = vi.hoisted(() => ({
   setPluginPrivateConfig: vi.fn(),
   deleteAllPluginConfigs: vi.fn(),
   getAllPluginConfigs: vi.fn(),
+  getBridgeRpcClient: vi.fn(),
+  playUrlOnBridge: vi.fn(),
+}))
+
+vi.mock("@repo/adapter-bridge", () => ({
+  getBridgeRpcClient: m.getBridgeRpcClient,
+  playUrlOnBridge: m.playUrlOnBridge,
 }))
 
 vi.mock("../services/SchedulingService", () => ({
@@ -941,5 +948,120 @@ describe("activateRoomSegment", () => {
 
     expect(r.ok).toBe(true)
     expect(startSession).not.toHaveBeenCalled()
+  })
+
+  it("plays segment themeAudioUrl on the bridge ducked sidechain when set", async () => {
+    const fakeRpc = { call: vi.fn(), isPresent: vi.fn() }
+    m.getBridgeRpcClient.mockReset().mockReturnValue(fakeRpc)
+    m.playUrlOnBridge.mockReset().mockResolvedValue({
+      ok: true,
+      queued: true,
+      mode: "replace",
+      duck: true,
+    })
+
+    m.findShowById.mockReset().mockResolvedValueOnce({
+      id: "show-1",
+      segments: [
+        {
+          id: "placement-1",
+          segmentId: "seg-1",
+          segment: {
+            id: "seg-1",
+            title: "Theme Seg",
+            pluginPreset: null,
+            gameSessionPreset: null,
+            roomSettingsOverride: null,
+            imageUrl: null,
+            themeAudioUrl: "https://cdn.example.com/media/segments/audio/v1/abc.mp3",
+            role: "standard",
+            duration: 5,
+            status: "ready",
+            description: null,
+            isRecurring: false,
+            createdBy: "u1",
+            assignedTo: null,
+            assignee: null,
+            createdAt: "",
+            updatedAt: "",
+          },
+        },
+      ],
+    })
+    m.findRoom
+      .mockReset()
+      .mockResolvedValueOnce(baseRoom({ activeSegmentId: null, announceActiveSegment: false }))
+      .mockResolvedValueOnce(baseRoom({ activeSegmentId: "seg-1", announceActiveSegment: false }))
+
+    const r = await activateRoomSegment({
+      context,
+      roomId: "r1",
+      userId: "u1",
+      segmentId: "seg-1",
+      presetMode: "skip",
+    })
+
+    expect(r.ok).toBe(true)
+    expect(m.getBridgeRpcClient).toHaveBeenCalledWith("r1")
+    expect(m.playUrlOnBridge).toHaveBeenCalledWith({
+      rpc: fakeRpc,
+      url: "https://cdn.example.com/media/segments/audio/v1/abc.mp3",
+      mode: "replace",
+      duck: true,
+    })
+  })
+
+  it("still activates segment when playUrlOnBridge fails", async () => {
+    const fakeRpc = { call: vi.fn(), isPresent: vi.fn() }
+    m.getBridgeRpcClient.mockReset().mockReturnValue(fakeRpc)
+    m.playUrlOnBridge.mockReset().mockResolvedValue({
+      ok: false,
+      message: "Bridge daemon not connected",
+      presenceMissing: true,
+    })
+
+    m.findShowById.mockReset().mockResolvedValueOnce({
+      id: "show-1",
+      segments: [
+        {
+          id: "placement-1",
+          segmentId: "seg-1",
+          segment: {
+            id: "seg-1",
+            title: "Theme Seg",
+            pluginPreset: null,
+            gameSessionPreset: null,
+            roomSettingsOverride: null,
+            imageUrl: null,
+            themeAudioUrl: "https://cdn.example.com/media/segments/audio/v1/abc.mp3",
+            role: "standard",
+            duration: 5,
+            status: "ready",
+            description: null,
+            isRecurring: false,
+            createdBy: "u1",
+            assignedTo: null,
+            assignee: null,
+            createdAt: "",
+            updatedAt: "",
+          },
+        },
+      ],
+    })
+    m.findRoom
+      .mockReset()
+      .mockResolvedValueOnce(baseRoom({ activeSegmentId: null, announceActiveSegment: false }))
+      .mockResolvedValueOnce(baseRoom({ activeSegmentId: "seg-1", announceActiveSegment: false }))
+
+    const r = await activateRoomSegment({
+      context,
+      roomId: "r1",
+      userId: "u1",
+      segmentId: "seg-1",
+      presetMode: "skip",
+    })
+
+    expect(r.ok).toBe(true)
+    expect(m.playUrlOnBridge).toHaveBeenCalledOnce()
   })
 })

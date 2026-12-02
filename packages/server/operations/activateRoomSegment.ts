@@ -1,4 +1,5 @@
 import { omit } from "remeda"
+import { getBridgeRpcClient, playUrlOnBridge } from "@repo/adapter-bridge"
 import type { AppContext } from "@repo/types"
 import type { Room } from "@repo/types/Room"
 import type { SegmentDTO, SegmentRoomSettingsOverride } from "@repo/types"
@@ -176,6 +177,33 @@ export async function activateRoomSegment(params: {
       segmentId: resolvedSegmentId,
       segmentTitle: segment.title,
     })
+  }
+
+  // Best-effort theme audio playback on the DJ Mac ducked sidechain (ADR 0242).
+  // Does not fail activation, does not fall back to the browser, and does not
+  // suppress local-remote's Farrago OSC map.
+  if (segment.themeAudioUrl) {
+    const rpc = getBridgeRpcClient(roomId)
+    if (rpc) {
+      try {
+        const playResult = await playUrlOnBridge({
+          rpc,
+          url: segment.themeAudioUrl,
+          mode: "replace",
+          duck: true,
+        })
+        if (!playResult.ok) {
+          console.warn(
+            `[activateRoomSegment] Segment theme audio failed for room ${roomId} segment ${resolvedSegmentId}: ${playResult.message}`,
+          )
+        }
+      } catch (err) {
+        console.warn(
+          `[activateRoomSegment] Segment theme audio threw for room ${roomId} segment ${resolvedSegmentId}:`,
+          err,
+        )
+      }
+    }
   }
 
   if (room.announceActiveSegment === true) {

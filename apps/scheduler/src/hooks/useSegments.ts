@@ -175,6 +175,26 @@ export function useSetSegmentImage() {
   })
 }
 
+/** Upload (`file`) or clear (`file: null`) the segment theme audio (ADR 0242). */
+export function useSetSegmentThemeAudio() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ id, file }: { id: string; file: File | null }) => {
+      try {
+        return file
+          ? await api.uploadSegmentThemeAudio(id, file)
+          : await api.clearSegmentThemeAudio(id)
+      } catch (e) {
+        throw new Error(await errorBodyMessage(e))
+      }
+    },
+    onSuccess: (segment) => {
+      queryClient.setQueryData(queryKeys.segments.detail(segment.id), segment)
+      queryClient.invalidateQueries({ queryKey: queryKeys.segments.all })
+    },
+  })
+}
+
 export function useDeleteSegment() {
   const queryClient = useQueryClient()
   return useMutation({

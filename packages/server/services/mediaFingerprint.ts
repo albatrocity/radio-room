@@ -75,6 +75,10 @@ export function segmentImageObjectKey(contentHash: string, ext = "jpg"): string 
   return `media/segments/${MEDIA_KEY_VERSION}/${contentHash}.${ext}`
 }
 
+export function segmentThemeAudioObjectKey(contentHash: string, ext: string): string {
+  return `media/segments/audio/${MEDIA_KEY_VERSION}/${contentHash}.${ext}`
+}
+
 export function previewPointerKey(fingerprintHash: string): string {
   return `media:ptr:${MEDIA_KEY_VERSION}:preview:${fingerprintHash}`
 }

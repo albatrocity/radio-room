@@ -140,6 +140,8 @@ export interface SegmentDTO {
   roomSettingsOverride: SegmentRoomSettingsOverride | null
   /** CDN URL used as the Now Playing cover while active in streaming mode (ADR 0195). */
   imageUrl: string | null
+  /** Public CDN URL played on the DJ Mac ducked sidechain when activated (ADR 0242). */
+  themeAudioUrl: string | null
   /** Room behavior while active (ADR 0212). */
   role: SegmentRole
   status: SegmentStatus

@@ -605,6 +605,17 @@ export async function setSegmentImageUrl(id: string, imageUrl: string | null) {
   return findSegmentById(id)
 }
 
+/** Set or clear the segment theme audio URL (ADR 0242). Not exposed through `updateSegment`. */
+export async function setSegmentThemeAudioUrl(id: string, themeAudioUrl: string | null) {
+  const [row] = await db
+    .update(segment)
+    .set({ themeAudioUrl, updatedAt: new Date() })
+    .where(eq(segment.id, id))
+    .returning({ id: segment.id })
+  if (!row) return null
+  return findSegmentById(id)
+}
+
 export async function deleteSegment(id: string) {
   const [row] = await db.delete(segment).where(eq(segment.id, id)).returning()
   return row ?? null

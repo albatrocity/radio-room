@@ -20,6 +20,7 @@ import { SegmentPluginConfigEditor } from "./SegmentPluginConfigEditor"
 import { SegmentPluginPresetEditor } from "./SegmentPluginPresetEditor"
 import { SegmentRoomSettingsEditor } from "./SegmentRoomSettingsEditor"
 import { SegmentImageField } from "./SegmentImageField"
+import { SegmentThemeAudioField } from "./SegmentThemeAudioField"
 
 interface SegmentDetailDrawerProps {
   segmentId: string | undefined
@@ -131,6 +132,8 @@ function SegmentDetailForm({ segment, onClose }: SegmentDetailFormProps) {
         </form.Field>
 
         <SegmentImageField segment={segment} />
+
+        <SegmentThemeAudioField segment={segment} />
 
         <form.Field name="durationMinutes">
           {(field) => (

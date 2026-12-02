@@ -1,4 +1,5 @@
-import { Router, Request, Response } from "express"
+import { Router, Request, Response, NextFunction } from "express"
+import multer from "multer"
 import type { AppContext, SetShowSegmentTracksRequest, TagType } from "@repo/types"
 import { searchSpotifyCatalog, SpotifyAppCredentialsError } from "@repo/spotify-catalog"
 import * as scheduling from "../services/SchedulingService"
@@ -14,6 +15,13 @@ import {
   SegmentImageError,
   uploadSegmentImage,
 } from "../operations/segmentImage"
+import {
+  clearSegmentThemeAudio,
+  resolveSegmentThemeAudioFormat,
+  SEGMENT_THEME_AUDIO_MAX_BYTES,
+  SegmentThemeAudioError,
+  uploadSegmentThemeAudio,
+} from "../operations/segmentThemeAudio"
 import { segmentImageUploadMiddleware } from "../controllers/imageController"
 import {
   hideVoicemailAdminHandler,
@@ -42,6 +50,38 @@ export async function getSchedulingShowByIdHandler(req: Request, res: Response) 
     console.error("Error fetching show:", error)
     res.status(500).json({ error: "Failed to fetch show" })
   }
+}
+
+const themeAudioUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: {
+    fileSize: SEGMENT_THEME_AUDIO_MAX_BYTES,
+    files: 1,
+  },
+  fileFilter: (_req, file, cb) => {
+    if (resolveSegmentThemeAudioFormat(file.mimetype, file.originalname)) {
+      cb(null, true)
+    } else {
+      cb(new Error("Only MP3, WAV, OGG, and M4A audio files are allowed"))
+    }
+  },
+})
+
+function segmentThemeAudioUploadMiddleware(req: Request, res: Response, next: NextFunction) {
+  themeAudioUpload.single("audio")(req, res, (err: unknown) => {
+    if (!err) return next()
+    if (err instanceof multer.MulterError && err.code === "LIMIT_FILE_SIZE") {
+      res.status(413).json({
+        error: `Audio file must be under ${SEGMENT_THEME_AUDIO_MAX_BYTES / (1024 * 1024)}MB`,
+      })
+      return
+    }
+    if (err instanceof Error && err.message.startsWith("Only MP3")) {
+      res.status(415).json({ error: err.message })
+      return
+    }
+    next(err)
+  })
 }
 
 export function createSchedulingRouter(): Router {
@@ -424,6 +464,50 @@ export function createSchedulingRouter(): Router {
       }
       console.error("Error clearing segment image:", error)
       res.status(500).json({ error: "Failed to clear segment image" })
+    }
+  })
+
+  router.post(
+    "/segments/:id/theme-audio",
+    segmentThemeAudioUploadMiddleware,
+    async (req: Request, res: Response) => {
+      const file = req.file as Express.Multer.File | undefined
+      if (!file) {
+        res.status(400).json({ error: "No file provided" })
+        return
+      }
+      try {
+        const segment = await uploadSegmentThemeAudio({
+          context: getAppContext(req),
+          segmentId: req.params.id,
+          file,
+        })
+        res.json({ segment })
+      } catch (error) {
+        if (error instanceof SegmentThemeAudioError) {
+          res.status(error.status).json({ error: error.message })
+          return
+        }
+        console.error("Error uploading segment theme audio:", error)
+        res.status(500).json({ error: "Failed to upload segment theme audio" })
+      }
+    },
+  )
+
+  router.delete("/segments/:id/theme-audio", async (req: Request, res: Response) => {
+    try {
+      const segment = await clearSegmentThemeAudio({
+        context: getAppContext(req),
+        segmentId: req.params.id,
+      })
+      res.json({ segment })
+    } catch (error) {
+      if (error instanceof SegmentThemeAudioError) {
+        res.status(error.status).json({ error: error.message })
+        return
+      }
+      console.error("Error clearing segment theme audio:", error)
+      res.status(500).json({ error: "Failed to clear segment theme audio" })
     }
   })
 

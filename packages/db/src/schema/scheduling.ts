@@ -68,6 +68,8 @@ export const segment = pgTable("segment", {
   roomSettingsOverride: jsonb("room_settings_override"),
   /** CDN URL shown as the Now Playing cover while active in streaming mode (ADR 0195). */
   imageUrl: text("image_url"),
+  /** Public CDN URL played on the DJ Mac ducked sidechain when activated (ADR 0242). */
+  themeAudioUrl: text("theme_audio_url"),
   /** Room behavior while active: standard schedule segment or voicemail inbox (ADR 0212). */
   role: segmentRoleEnum("role").notNull().default("standard"),
   status: segmentStatusEnum("status").notNull().default("draft"),
