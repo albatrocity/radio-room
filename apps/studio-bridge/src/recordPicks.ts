@@ -15,10 +15,14 @@ import {
 } from "@repo/types"
 import {
   loadSpotifyCredentials,
-  navidromeConfig,
+  NAVIDROME_LOGIN_MISSING,
   type NavidromeConfig,
 } from "./recordSourceCredentials.js"
-import { getOpenNavidromeLibraryFile, isFileLibraryMode } from "./recordLibrarySource.js"
+import {
+  getOpenNavidromeLibraryFile,
+  isFileLibraryMode,
+  resolveLiveNavidrome,
+} from "./recordLibrarySource.js"
 import type { NavidromeFileAlbum } from "./navidromeLibraryFile.js"
 
 /**
@@ -135,11 +139,9 @@ function searchLocalFile(query: string): RecordSearchHit[] {
 
 async function searchLocal(query: string): Promise<RecordSearchHit[]> {
   if (isFileLibraryMode()) return searchLocalFile(query)
-  const navidrome = navidromeConfig()
+  const navidrome = resolveLiveNavidrome()?.config
   if (!navidrome) {
-    throw new Error(
-      "Set up the Media Bridge daemon's Navidrome login, or NAVIDROME_URL/USER/PASSWORD",
-    )
+    throw new Error(NAVIDROME_LOGIN_MISSING)
   }
   return searchLocalLive(navidrome, query)
 }
@@ -204,7 +206,7 @@ export async function getRecordPick(source: string, id: string): Promise<Physica
       const { coverUrl: _cover, ...pick } = fileAlbumHit(album)
       return withPickFormat(pick)
     }
-    const navidrome = navidromeConfig()
+    const navidrome = resolveLiveNavidrome()?.config
     if (!navidrome) return null
     const payload = await subsonic<{ album?: SubsonicAlbum }>(navidrome, "getAlbum", { id })
     if (!payload.album) return null
@@ -291,7 +293,7 @@ export async function listLibraryAlbums(): Promise<LibraryAlbumRow[]> {
     const file = getOpenNavidromeLibraryFile()
     return file ? file.listAlbums(LIBRARY_ALBUM_CAP) : []
   }
-  const navidrome = navidromeConfig()
+  const navidrome = resolveLiveNavidrome()?.config
   if (!navidrome) return []
   const ratingsFromHighest = await fetchRatedAlbumUserRatings(navidrome)
   const rows: LibraryAlbumRow[] = []
@@ -328,7 +330,7 @@ export async function listLibraryAlbums(): Promise<LibraryAlbumRow[]> {
  */
 export async function fetchLocalCover(id: string): Promise<Response | null> {
   if (isFileLibraryMode()) return null
-  const navidrome = navidromeConfig()
+  const navidrome = resolveLiveNavidrome()?.config
   if (!navidrome) return null
   const response = await fetch(subsonicUrl(navidrome, "getCoverArt", { id, size: "300" }))
   return response.ok ? response : null

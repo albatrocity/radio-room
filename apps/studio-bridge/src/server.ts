@@ -88,6 +88,7 @@ import { applyUserUpdateToSnapshot, toggleVipOnUser, userHasVip } from "./person
 import { fetchLocalCover, getRecordPick, listLibraryAlbums, searchRecords } from "./recordPicks.js"
 import {
   getRecordLibrarySourceStatus,
+  parseRecordLibraryLiveBody,
   setRecordLibrarySource,
   type RecordLibraryMode,
 } from "./recordLibrarySource.js"
@@ -2544,7 +2545,7 @@ app.get("/records/library", async (_req, res) => {
   }
 })
 
-/** Active local library source: live Subsonic or a navidrome.db file (ADR 0230). */
+/** Active local library source: live Subsonic or a navidrome.db file (ADR 0230 / 0243). */
 app.get("/records/source", (_req, res) => {
   res.status(200).json(getRecordLibrarySourceStatus())
 })
@@ -2562,8 +2563,9 @@ app.put("/records/source", (req, res) => {
         ? req.body.path
         : undefined
   try {
+    const live = parseRecordLibraryLiveBody(req.body?.live)
     res.status(200).json(
-      setRecordLibrarySource({ mode: mode as RecordLibraryMode, path }),
+      setRecordLibrarySource({ mode: mode as RecordLibraryMode, path, live }),
     )
   } catch (error: unknown) {
     res.status(400).json({

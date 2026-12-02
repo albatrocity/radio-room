@@ -289,6 +289,24 @@ export async function ensureRoomImageObject(params: {
   return { url, contentHash, uploaded: !exists }
 }
 
+async function ensurePublicCdnObject(params: {
+  key: string
+  buffer: Buffer
+  mimeType: string
+}): Promise<{ url: string; uploaded: boolean }> {
+  const bucket = getAssetBucket()
+  const exists = await objectExists(bucket, params.key)
+  if (!exists) {
+    await putObject({
+      bucket,
+      key: params.key,
+      body: params.buffer,
+      contentType: params.mimeType,
+    })
+  }
+  return { url: cdnUrl(params.key), uploaded: !exists }
+}
+
 /**
  * Segment images are not room-scoped and their URL is persisted in Postgres,
  * so no Redis pointer is written.
@@ -299,17 +317,7 @@ export async function ensureSegmentImageObject(params: {
 }): Promise<{ url: string; uploaded: boolean }> {
   const contentHash = hashCoverBytes(params.buffer)
   const key = segmentImageObjectKey(contentHash, imageExtForMimeType(params.mimeType))
-  const bucket = getAssetBucket()
-  const exists = await objectExists(bucket, key)
-  if (!exists) {
-    await putObject({
-      bucket,
-      key,
-      body: params.buffer,
-      contentType: params.mimeType,
-    })
-  }
-  return { url: cdnUrl(key), uploaded: !exists }
+  return ensurePublicCdnObject({ key, buffer: params.buffer, mimeType: params.mimeType })
 }
 
 /**
@@ -323,17 +331,7 @@ export async function ensureSegmentThemeAudioObject(params: {
 }): Promise<{ url: string; uploaded: boolean }> {
   const contentHash = hashCoverBytes(params.buffer)
   const key = segmentThemeAudioObjectKey(contentHash, params.ext)
-  const bucket = getAssetBucket()
-  const exists = await objectExists(bucket, key)
-  if (!exists) {
-    await putObject({
-      bucket,
-      key,
-      body: params.buffer,
-      contentType: params.mimeType,
-    })
-  }
-  return { url: cdnUrl(key), uploaded: !exists }
+  return ensurePublicCdnObject({ key, buffer: params.buffer, mimeType: params.mimeType })
 }
 
 export async function invalidateCoverPointersForLibrary(

@@ -1,7 +1,7 @@
 import type { AppContext } from "@repo/types"
 import * as scheduling from "../services/SchedulingService"
 import { ensureSegmentImageObject } from "../services/MediaObjectCache"
-import { getAssetBucket, getAssetCdnBaseUrl } from "../lib/assetEnv"
+import { assertAssetStorageConfigured } from "../lib/assetEnv"
 import { prepareRoomImage, PrepareRoomImageError } from "./data/prepareRoomImage"
 import { afterSegmentChanged } from "./segmentChanged"
 
@@ -15,10 +15,9 @@ export class SegmentImageError extends Error {
   }
 }
 
-function assertAssetStorageConfigured(): void {
+function requireAssetStorage(): void {
   try {
-    getAssetBucket()
-    getAssetCdnBaseUrl()
+    assertAssetStorageConfigured()
   } catch (e) {
     throw new SegmentImageError(e instanceof Error ? e.message : "Asset storage is not configured", 503)
   }
@@ -34,7 +33,7 @@ export async function uploadSegmentImage(params: {
   const existing = await scheduling.findSegmentById(segmentId)
   if (!existing) throw new SegmentImageError("Segment not found", 404)
 
-  assertAssetStorageConfigured()
+  requireAssetStorage()
 
   let prepared
   try {

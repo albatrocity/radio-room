@@ -1,5 +1,4 @@
-import { Router, Request, Response, NextFunction } from "express"
-import multer from "multer"
+import { Router, Request, Response } from "express"
 import type { AppContext, SetShowSegmentTracksRequest, TagType } from "@repo/types"
 import { searchSpotifyCatalog, SpotifyAppCredentialsError } from "@repo/spotify-catalog"
 import * as scheduling from "../services/SchedulingService"
@@ -17,12 +16,11 @@ import {
 } from "../operations/segmentImage"
 import {
   clearSegmentThemeAudio,
-  resolveSegmentThemeAudioFormat,
-  SEGMENT_THEME_AUDIO_MAX_BYTES,
   SegmentThemeAudioError,
   uploadSegmentThemeAudio,
 } from "../operations/segmentThemeAudio"
 import { segmentImageUploadMiddleware } from "../controllers/imageController"
+import { segmentThemeAudioUploadMiddleware } from "../controllers/segmentThemeAudioController"
 import {
   hideVoicemailAdminHandler,
   listVoicemailsAdminHandler,
@@ -50,38 +48,6 @@ export async function getSchedulingShowByIdHandler(req: Request, res: Response) 
     console.error("Error fetching show:", error)
     res.status(500).json({ error: "Failed to fetch show" })
   }
-}
-
-const themeAudioUpload = multer({
-  storage: multer.memoryStorage(),
-  limits: {
-    fileSize: SEGMENT_THEME_AUDIO_MAX_BYTES,
-    files: 1,
-  },
-  fileFilter: (_req, file, cb) => {
-    if (resolveSegmentThemeAudioFormat(file.mimetype, file.originalname)) {
-      cb(null, true)
-    } else {
-      cb(new Error("Only MP3, WAV, OGG, and M4A audio files are allowed"))
-    }
-  },
-})
-
-function segmentThemeAudioUploadMiddleware(req: Request, res: Response, next: NextFunction) {
-  themeAudioUpload.single("audio")(req, res, (err: unknown) => {
-    if (!err) return next()
-    if (err instanceof multer.MulterError && err.code === "LIMIT_FILE_SIZE") {
-      res.status(413).json({
-        error: `Audio file must be under ${SEGMENT_THEME_AUDIO_MAX_BYTES / (1024 * 1024)}MB`,
-      })
-      return
-    }
-    if (err instanceof Error && err.message.startsWith("Only MP3")) {
-      res.status(415).json({ error: err.message })
-      return
-    }
-    next(err)
-  })
 }
 
 export function createSchedulingRouter(): Router {

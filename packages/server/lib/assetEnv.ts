@@ -18,3 +18,8 @@ export function getAssetCdnBaseUrl(): string {
   }
   return base.replace(/\/$/, "")
 }
+
+export function assertAssetStorageConfigured(): void {
+  getAssetBucket()
+  getAssetCdnBaseUrl()
+}

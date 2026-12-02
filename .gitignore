@@ -117,3 +117,4 @@ _old/
 .playwright-cli/
 
 apps/game-studio/maps/
+.tanstack/

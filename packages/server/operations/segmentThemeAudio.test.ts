@@ -25,8 +25,7 @@ vi.mock("../services/MediaObjectCache", () => ({
 }))
 
 vi.mock("../lib/assetEnv", () => ({
-  getAssetBucket: m.getAssetBucket,
-  getAssetCdnBaseUrl: m.getAssetCdnBaseUrl,
+  assertAssetStorageConfigured: vi.fn(),
 }))
 
 vi.mock("./segmentChanged", () => ({

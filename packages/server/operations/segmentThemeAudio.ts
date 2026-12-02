@@ -1,7 +1,7 @@
 import type { AppContext } from "@repo/types"
 import * as scheduling from "../services/SchedulingService"
 import { ensureSegmentThemeAudioObject } from "../services/MediaObjectCache"
-import { getAssetBucket, getAssetCdnBaseUrl } from "../lib/assetEnv"
+import { assertAssetStorageConfigured } from "../lib/assetEnv"
 import { afterSegmentChanged } from "./segmentChanged"
 
 export const SEGMENT_THEME_AUDIO_MAX_BYTES = 10 * 1024 * 1024
@@ -50,10 +50,9 @@ export function resolveSegmentThemeAudioFormat(
   return null
 }
 
-function assertAssetStorageConfigured(): void {
+function requireAssetStorage(): void {
   try {
-    getAssetBucket()
-    getAssetCdnBaseUrl()
+    assertAssetStorageConfigured()
   } catch (e) {
     throw new SegmentThemeAudioError(
       e instanceof Error ? e.message : "Asset storage is not configured",
@@ -90,7 +89,7 @@ export async function uploadSegmentThemeAudio(params: {
     )
   }
 
-  assertAssetStorageConfigured()
+  requireAssetStorage()
 
   const { url } = await ensureSegmentThemeAudioObject({
     buffer: file.buffer,
