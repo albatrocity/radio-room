@@ -77,7 +77,13 @@ export function RecordLibrarySourceControl() {
     extra?: { path?: string | null; live?: { url: string; user: string; password?: string } | null },
   ) => {
     setBusy(
-      mode === "file" ? "Opening database…" : extra?.live !== undefined ? "Saving connection…" : "Switching to live…",
+      mode === "file"
+        ? "Opening database…"
+        : extra?.live === undefined
+          ? "Switching to live…"
+          : extra.live === null
+            ? "Clearing connection…"
+            : "Saving connection…",
     )
     setError(null)
     try {
