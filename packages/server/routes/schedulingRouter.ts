@@ -15,6 +15,10 @@ import {
   uploadSegmentImage,
 } from "../operations/segmentImage"
 import { segmentImageUploadMiddleware } from "../controllers/imageController"
+import {
+  hideVoicemailAdminHandler,
+  listVoicemailsAdminHandler,
+} from "../controllers/voicemailController"
 
 function getAppContext(req: Request): AppContext | undefined {
   return (req as Request & { context?: AppContext }).context
@@ -52,6 +56,13 @@ export function createSchedulingRouter(): Router {
       res.status(500).json({ error: "Failed to list admins" })
     }
   })
+
+  // =========================================================================
+  // Voicemails (ADR 0241): pre-show review for platform admins
+  // =========================================================================
+
+  router.get("/voicemails", listVoicemailsAdminHandler)
+  router.post("/voicemails/:id/hide", hideVoicemailAdminHandler)
 
   // =========================================================================
   // Shows

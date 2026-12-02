@@ -28,6 +28,7 @@ import type {
   PluginConfigImportRequest,
   PluginConfigImportResponse,
   ConfigImportMode,
+  ListVoicemailsResponse,
 } from "@repo/types"
 import type { MetadataSourceTrack } from "@repo/types/MetadataSource"
 import type { QueueItem } from "@repo/types/Queue"
@@ -290,6 +291,21 @@ export async function createTag(body: CreateTagRequest): Promise<TagDTO> {
 
 export async function deleteTag(id: string): Promise<void> {
   await api.delete(`api/scheduling/tags/${id}`)
+}
+
+// ---------------------------------------------------------------------------
+// Voicemails (ADR 0241) — platform-admin pre-show review
+// ---------------------------------------------------------------------------
+
+export async function fetchVoicemails(from: Date, to: Date): Promise<ListVoicemailsResponse> {
+  const res = await api.get("api/scheduling/voicemails", {
+    searchParams: { from: from.toISOString(), to: to.toISOString() },
+  })
+  return res.json<ListVoicemailsResponse>()
+}
+
+export async function hideVoicemail(id: string): Promise<void> {
+  await api.post(`api/scheduling/voicemails/${encodeURIComponent(id)}/hide`)
 }
 
 // ---------------------------------------------------------------------------

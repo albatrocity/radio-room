@@ -9,6 +9,7 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
+import { Route as VoicemailsRouteImport } from './routes/voicemails'
 import { Route as SegmentsRouteImport } from './routes/segments'
 import { Route as NewsletterRouteImport } from './routes/newsletter'
 import { Route as LoginRouteImport } from './routes/login'
@@ -20,6 +21,11 @@ import { Route as NewsletterIssueIdRouteImport } from './routes/newsletter/$issu
 import { Route as ShowsShowIdPublishRouteImport } from './routes/shows/$showId.publish'
 import { Route as ShowsShowIdPublishPlaylistRouteImport } from './routes/shows/$showId.publish.playlist'
 
+const VoicemailsRoute = VoicemailsRouteImport.update({
+  id: '/voicemails',
+  path: '/voicemails',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SegmentsRoute = SegmentsRouteImport.update({
   id: '/segments',
   path: '/segments',
@@ -77,6 +83,7 @@ export interface FileRoutesByFullPath {
   '/login': typeof LoginRoute
   '/newsletter': typeof NewsletterRouteWithChildren
   '/segments': typeof SegmentsRoute
+  '/voicemails': typeof VoicemailsRoute
   '/newsletter/$issueId': typeof NewsletterIssueIdRoute
   '/shows/$showId': typeof ShowsShowIdRouteWithChildren
   '/newsletter/': typeof NewsletterIndexRoute
@@ -88,6 +95,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/login': typeof LoginRoute
   '/segments': typeof SegmentsRoute
+  '/voicemails': typeof VoicemailsRoute
   '/newsletter/$issueId': typeof NewsletterIssueIdRoute
   '/shows/$showId': typeof ShowsShowIdRouteWithChildren
   '/newsletter': typeof NewsletterIndexRoute
@@ -101,6 +109,7 @@ export interface FileRoutesById {
   '/login': typeof LoginRoute
   '/newsletter': typeof NewsletterRouteWithChildren
   '/segments': typeof SegmentsRoute
+  '/voicemails': typeof VoicemailsRoute
   '/newsletter/$issueId': typeof NewsletterIssueIdRoute
   '/shows/$showId': typeof ShowsShowIdRouteWithChildren
   '/newsletter/': typeof NewsletterIndexRoute
@@ -115,6 +124,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/newsletter'
     | '/segments'
+    | '/voicemails'
     | '/newsletter/$issueId'
     | '/shows/$showId'
     | '/newsletter/'
@@ -126,6 +136,7 @@ export interface FileRouteTypes {
     | '/'
     | '/login'
     | '/segments'
+    | '/voicemails'
     | '/newsletter/$issueId'
     | '/shows/$showId'
     | '/newsletter'
@@ -138,6 +149,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/newsletter'
     | '/segments'
+    | '/voicemails'
     | '/newsletter/$issueId'
     | '/shows/$showId'
     | '/newsletter/'
@@ -151,12 +163,20 @@ export interface RootRouteChildren {
   LoginRoute: typeof LoginRoute
   NewsletterRoute: typeof NewsletterRouteWithChildren
   SegmentsRoute: typeof SegmentsRoute
+  VoicemailsRoute: typeof VoicemailsRoute
   ShowsShowIdRoute: typeof ShowsShowIdRouteWithChildren
   ShowsIndexRoute: typeof ShowsIndexRoute
 }
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
+    '/voicemails': {
+      id: '/voicemails'
+      path: '/voicemails'
+      fullPath: '/voicemails'
+      preLoaderRoute: typeof VoicemailsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/segments': {
       id: '/segments'
       path: '/segments'
@@ -272,6 +292,7 @@ const rootRouteChildren: RootRouteChildren = {
   LoginRoute: LoginRoute,
   NewsletterRoute: NewsletterRouteWithChildren,
   SegmentsRoute: SegmentsRoute,
+  VoicemailsRoute: VoicemailsRoute,
   ShowsShowIdRoute: ShowsShowIdRouteWithChildren,
   ShowsIndexRoute: ShowsIndexRoute,
 }

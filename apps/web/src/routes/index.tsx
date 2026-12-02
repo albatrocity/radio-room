@@ -11,7 +11,7 @@ export const Route = createFileRoute("/")({
 
 function IndexPage() {
   return (
-    <PublicPageLayout>
+    <PublicPageLayout scroll={false}>
       <AppToasts />
       <Lobby />
     </PublicPageLayout>
