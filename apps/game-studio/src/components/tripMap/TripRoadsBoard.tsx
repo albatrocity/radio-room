@@ -467,7 +467,7 @@ export function TripRoadsBoard({
       ro?.disconnect()
       window.removeEventListener("resize", alignRails)
     }
-  }, [activeRoute, draft])
+  }, [activeRoute, rows.length, draft.sites.length, draft.events?.length])
 
   const fuelEvents = (draft.events ?? []).filter((e) => eventTrigger(e) === "fuel")
 
@@ -578,6 +578,8 @@ export function TripRoadsBoard({
                 {alt ? (
                   <Collapsible.Root
                     className="tb-collapsible"
+                    lazyMount
+                    unmountOnExit
                     open={routeSettingsOpen}
                     onOpenChange={(d) => setRouteSettingsOpen(d.open)}
                     style={{ marginBottom: 12 }}
@@ -797,6 +799,21 @@ export function TripRoadsBoard({
                       })
                     })()
                   )}
+
+                  {/* Tail road segment to route end */}
+                  {(() => {
+                    const lastMile = entries.length > 0 ? entries[entries.length - 1]!.mile : 0
+                    const tailDelta = Math.max(0, row.length - lastMile)
+                    if (entries.length === 0 || tailDelta <= 0.05) return null
+                    return (
+                      <div
+                        className="tb-segment"
+                        style={{ height: `${segmentHeightPx(tailDelta, mainLength)}px` }}
+                      >
+                        <span className="tb-road-delta">+{round1(tailDelta)} mi</span>
+                      </div>
+                    )
+                  })()}
 
                   {/* End cap */}
                   {alt ? (

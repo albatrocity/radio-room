@@ -15,7 +15,7 @@ import {
   Text,
   Textarea,
 } from "@chakra-ui/react"
-import { useState, type ReactNode } from "react"
+import { memo, useState, type ReactNode } from "react"
 import {
   isDestination,
   NARRATIVE_CASES_MAX,
@@ -334,7 +334,7 @@ function NarrativeMomentBlock({
   )
 }
 
-export function TripSiteCard({
+export const TripSiteCard = memo(function TripSiteCard({
   site,
   draft,
   resolved,
@@ -872,6 +872,8 @@ export function TripSiteCard({
       {presence.lore ? (
         <Collapsible.Root
           className="tb-collapsible"
+          lazyMount
+          unmountOnExit
           open={openSection === "lore"}
           onOpenChange={(d) => setOpenSection(d.open ? "lore" : null)}
         >
@@ -902,6 +904,8 @@ export function TripSiteCard({
       {showLook ? (
         <Collapsible.Root
           className="tb-collapsible"
+          lazyMount
+          unmountOnExit
           open={openSection === "look"}
           onOpenChange={(d) => setOpenSection(d.open ? "look" : null)}
         >
@@ -927,6 +931,8 @@ export function TripSiteCard({
       {showAudio ? (
         <Collapsible.Root
           className="tb-collapsible"
+          lazyMount
+          unmountOnExit
           open={openSection === "audio"}
           onOpenChange={(d) => setOpenSection(d.open ? "audio" : null)}
         >
@@ -962,6 +968,8 @@ export function TripSiteCard({
       {presence.shop ? (
         <Collapsible.Root
           className="tb-collapsible"
+          lazyMount
+          unmountOnExit
           open={openSection === "shop"}
           onOpenChange={(d) => setOpenSection(d.open ? "shop" : null)}
         >
@@ -1070,6 +1078,8 @@ export function TripSiteCard({
       {!dest && presence.services ? (
         <Collapsible.Root
           className="tb-collapsible"
+          lazyMount
+          unmountOnExit
           open={openSection === "services"}
           onOpenChange={(d) => setOpenSection(d.open ? "services" : null)}
         >
@@ -1145,4 +1155,4 @@ export function TripSiteCard({
       ) : null}
     </article>
   )
-}
+})

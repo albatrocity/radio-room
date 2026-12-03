@@ -15,7 +15,7 @@ import {
   Text,
   Textarea,
 } from "@chakra-ui/react"
-import { useState, type ReactNode } from "react"
+import { memo, useState, type ReactNode } from "react"
 import {
   EVENT_FAMILIES,
   EVENT_FAMILY_LABELS,
@@ -385,7 +385,7 @@ function ResolutionEntry({
   )
 }
 
-export function TripEventCard({
+export const TripEventCard = memo(function TripEventCard({
   event,
   draft,
   selected,
@@ -664,6 +664,8 @@ export function TripEventCard({
       {presence.effect ? (
         <Collapsible.Root
           className="tb-collapsible"
+          lazyMount
+          unmountOnExit
           open={openSection === "effect"}
           onOpenChange={(d) => setOpenSection(d.open ? "effect" : null)}
         >
@@ -757,6 +759,8 @@ export function TripEventCard({
       {presence.resolution ? (
         <Collapsible.Root
           className="tb-collapsible"
+          lazyMount
+          unmountOnExit
           open={openSection === "resolution"}
           onOpenChange={(d) => setOpenSection(d.open ? "resolution" : null)}
         >
@@ -817,6 +821,8 @@ export function TripEventCard({
       {presence.beats ? (
         <Collapsible.Root
           className="tb-collapsible"
+          lazyMount
+          unmountOnExit
           open={openSection === "beats"}
           onOpenChange={(d) => setOpenSection(d.open ? "beats" : null)}
         >
@@ -889,6 +895,8 @@ export function TripEventCard({
       {presence.clearedNarrative ? (
         <Collapsible.Root
           className="tb-collapsible"
+          lazyMount
+          unmountOnExit
           open={openSection === "cleared"}
           onOpenChange={(d) => setOpenSection(d.open ? "cleared" : null)}
         >
@@ -918,4 +926,4 @@ export function TripEventCard({
       ) : null}
     </article>
   )
-}
+})

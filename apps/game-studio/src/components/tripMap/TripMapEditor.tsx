@@ -238,12 +238,15 @@ export function TripMapEditor() {
   }, [])
 
   const miles = draftRouteMiles(draft)
-  const resolved = useMemo(() => resolvedMap(draft), [draft])
+  const resolved = useMemo(() => resolvedMap(settledDraft), [settledDraft])
   const parsed = useMemo(
     () => parseDraft(settledDraft, departAt, roomType),
     [settledDraft, departAt, roomType],
   )
-  const projection = resolved ? projectTrip(resolved, departAt) : null
+  const projection = useMemo(
+    () => (resolved ? projectTrip(resolved, departAt) : null),
+    [resolved, departAt],
+  )
   const arrivals = useMemo(
     () => (resolved ? siteArrivalEstimates(resolved, departAt) : null),
     [resolved, departAt],
