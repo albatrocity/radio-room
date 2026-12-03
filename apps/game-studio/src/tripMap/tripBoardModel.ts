@@ -59,8 +59,8 @@ export function boardEntriesForLane<TMap extends TripMap | TripMapInput>(
 /** Proportional vertical spacer height in pixels for a mile gap on the spine. */
 export function segmentHeightPx(deltaMiles: number, mainLength: number): number {
   const safeMain = Math.max(1, mainLength)
-  const pxPerMile = Math.max(4, Math.min(22, 520 / safeMain))
-  return Math.round(Math.max(60, Math.min(400, Math.max(0, deltaMiles) * pxPerMile)))
+  const pxPerMile = Math.max(6, Math.min(28, 900 / safeMain))
+  return Math.round(Math.max(28, Math.min(420, Math.max(0, deltaMiles) * pxPerMile)))
 }
 
 /** Global mile coordinate where an alternate route rejoins its target, or null if it has its own destination. */
@@ -142,8 +142,8 @@ export function siteSectionPresence(
     audio: Boolean(
       (site.narrativeSounds && site.narrativeSounds.length > 0) || opts?.hasPendingSounds,
     ),
-    shop: Boolean(site.shop),
-    services: hasGas || hasMechanic || hasRecords,
+    shop: Boolean(site.shop || hasRecords),
+    services: hasGas || hasMechanic,
   }
 }
 

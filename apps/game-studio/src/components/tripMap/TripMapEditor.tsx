@@ -3,6 +3,7 @@ import {
   Box,
   Button,
   Checkbox,
+  Collapsible,
   Field,
   HStack,
   Heading,
@@ -110,6 +111,48 @@ function numberOr(value: string): number | undefined {
   if (value.trim() === "") return undefined
   const n = Number(value)
   return Number.isFinite(n) ? n : undefined
+}
+
+function SidebarSection({
+  title,
+  defaultOpen = false,
+  headerRight,
+  children,
+}: {
+  title: string
+  defaultOpen?: boolean
+  headerRight?: React.ReactNode
+  children: React.ReactNode
+}) {
+  const [open, setOpen] = useState(defaultOpen)
+  return (
+    <Box borderWidth="1px" borderRadius="md" overflow="hidden">
+      <Collapsible.Root lazyMount open={open} onOpenChange={(d) => setOpen(d.open)}>
+        <HStack justify="space-between" px="3" py="2" bg="bg.subtle">
+          <Collapsible.Trigger asChild>
+            <Button
+              variant="plain"
+              size="xs"
+              p="0"
+              h="auto"
+              flex="1"
+              justifyContent="flex-start"
+              fontSize="sm"
+              fontWeight="semibold"
+            >
+              {open ? "▾" : "▸"} {title}
+            </Button>
+          </Collapsible.Trigger>
+          {headerRight}
+        </HStack>
+        <Collapsible.Content>
+          <Box p="3" borderTopWidth="1px">
+            {children}
+          </Box>
+        </Collapsible.Content>
+      </Collapsible.Root>
+    </Box>
+  )
 }
 
 /**
@@ -261,6 +304,15 @@ export function TripMapEditor() {
   )
   const outline = useMemo(() => (resolved ? describeTripFlow(resolved) : null), [resolved])
   const [scrollNonce, setScrollNonce] = useState(0)
+  const [hiddenLayers, setHiddenLayers] = useState<Set<string>>(() => new Set())
+  const toggleLayerVisibility = (layerId: string) => {
+    setHiddenLayers((prev) => {
+      const next = new Set(prev)
+      if (next.has(layerId)) next.delete(layerId)
+      else next.add(layerId)
+      return next
+    })
+  }
   const selectedEventId = selection?.kind === "event" ? selection.id : null
   const fuelEvents = (draft.events ?? []).filter((e) => eventTrigger(e) === "fuel")
   const selectedLayer =
@@ -784,6 +836,7 @@ export function TripMapEditor() {
             draft={draft}
             resolved={resolved}
             selection={selection}
+            hiddenLayers={hiddenLayers}
             onSelect={selectAndScroll}
             onMoveSite={(siteId, mile) => setDraft((d) => moveSite(d, siteId, mile))}
             onMoveEvent={(eventId, mile) => setDraft((d) => moveEvent(d, eventId, mile))}
@@ -801,6 +854,7 @@ export function TripMapEditor() {
             resolved={resolved}
             outline={outline}
             selection={selection}
+            hiddenLayers={hiddenLayers}
             scrollNonce={scrollNonce}
             arrivals={arrivals}
             eventArrivals={eventArrivals}
@@ -854,7 +908,88 @@ export function TripMapEditor() {
           />
         </Box>
 
-        <Stack gap="4">
+        <Stack
+          gap="3"
+          position={{ lg: "sticky" }}
+          top={{ lg: "16px" }}
+          maxH={{ lg: "calc(100vh - 32px)" }}
+          overflowY={{ lg: "auto" }}
+        >
+          {(draft.layers?.length ?? 0) > 0 ? (
+            <SidebarSection
+              title={`Layers (${draft.layers?.length ?? 0})`}
+              defaultOpen
+              headerRight={
+                (draft.layers?.length ?? 0) > 1 ? (
+                  <Button
+                    size="2xs"
+                    variant="ghost"
+                    onClick={() => {
+                      const allLayers = draft.layers ?? []
+                      const allHidden = allLayers.every((l) => hiddenLayers.has(l.id))
+                      setHiddenLayers(
+                        allHidden ? new Set() : new Set(allLayers.map((l) => l.id)),
+                      )
+                    }}
+                  >
+                    {(draft.layers ?? []).every((l) => hiddenLayers.has(l.id))
+                      ? "Show all"
+                      : "Hide all"}
+                  </Button>
+                ) : null
+              }
+            >
+              <Stack gap="1">
+                {(draft.layers ?? []).map((layer) => {
+                  const isHidden = hiddenLayers.has(layer.id)
+                  const isSelected =
+                    selection?.kind === "layer" && selection.id === layer.id
+                  const count =
+                    draft.sites.filter((s) => s.layer === layer.id).length +
+                    (draft.events ?? []).filter((e) => e.layer === layer.id).length
+                  return (
+                    <HStack
+                      key={layer.id}
+                      gap="2"
+                      px="1.5"
+                      py="1"
+                      borderRadius="sm"
+                      bg={isSelected ? "purple.subtle" : undefined}
+                      opacity={isHidden ? 0.55 : 1}
+                    >
+                      <Button
+                        size="2xs"
+                        variant={isHidden ? "ghost" : "subtle"}
+                        w="26px"
+                        minW="26px"
+                        px="0"
+                        title={isHidden ? `Show ${layer.name}` : `Hide ${layer.name}`}
+                        aria-label={isHidden ? `Show ${layer.name}` : `Hide ${layer.name}`}
+                        onClick={() => toggleLayerVisibility(layer.id)}
+                      >
+                        {isHidden ? "◌" : "👁"}
+                      </Button>
+                      <Text
+                        fontSize="xs"
+                        fontWeight={isSelected ? "semibold" : "medium"}
+                        flex="1"
+                        truncate
+                        cursor="pointer"
+                        color="purple.fg"
+                        onClick={() => setSelection({ kind: "layer", id: layer.id })}
+                      >
+                        {layer.icon} {layer.name}
+                      </Text>
+                      <Text fontSize="2xs" color="fg.muted">
+                        {count}
+                      </Text>
+                    </HStack>
+                  )
+                })}
+              </Stack>
+            </SidebarSection>
+          ) : null}
+
           {selectedLayer ? (
             <Box borderWidth="1px" borderRadius="md" p="3">
               <TripLayerInspector
@@ -894,10 +1029,7 @@ export function TripMapEditor() {
             </Box>
           ) : null}
 
-          <Box borderWidth="1px" borderRadius="md" p="3">
-            <Text fontSize="sm" fontWeight="semibold" mb="2">
-              Flow
-            </Text>
+          <SidebarSection title="Flow">
             <TripFlowPanel
               outline={outline}
               onSelectRoute={(id) => setSelection({ kind: "route", id })}
@@ -905,12 +1037,9 @@ export function TripMapEditor() {
               onSelectMap={(id) => setSelection({ kind: "map", id })}
               onSelectKey={(id) => setSelection({ kind: "key", id })}
             />
-          </Box>
+          </SidebarSection>
 
-          <Box borderWidth="1px" borderRadius="md" p="3">
-            <Text fontSize="sm" fontWeight="semibold" mb="2">
-              Projections (main road)
-            </Text>
+          <SidebarSection title="Projections (main road)">
             {projection ? (
               <Stack gap="1" fontSize="sm">
                 <Text>
@@ -935,13 +1064,10 @@ export function TripMapEditor() {
                 Fix schema errors to see projections.
               </Text>
             )}
-          </Box>
+          </SidebarSection>
 
           {fuel ? (
-            <Box borderWidth="1px" borderRadius="md" p="3">
-              <Text fontSize="sm" fontWeight="semibold" mb="2">
-                Gas if nobody votes
-              </Text>
+            <SidebarSection title="Gas if nobody votes">
               {fuel.stops.length === 0 ? (
                 <Text fontSize="sm" color="fg.muted">
                   No gas sites on the route.
@@ -969,13 +1095,13 @@ export function TripMapEditor() {
                   </Text>
                 </Stack>
               )}
-            </Box>
+            </SidebarSection>
           ) : null}
 
-          <Box borderWidth="1px" borderRadius="md" p="3">
-            <Text fontSize="sm" fontWeight="semibold" mb="2">
-              Lint
-            </Text>
+          <SidebarSection
+            title={issues.length > 0 ? `Lint (${issues.length})` : "Lint"}
+            defaultOpen={issues.length > 0}
+          >
             {issues.length === 0 ? (
               <Text fontSize="sm" color="green.fg">
                 No issues. Ready to load.
@@ -995,12 +1121,9 @@ export function TripMapEditor() {
                 ))}
               </Stack>
             )}
-          </Box>
+          </SidebarSection>
 
-          <Box borderWidth="1px" borderRadius="md" p="3">
-            <Text fontSize="sm" fontWeight="semibold" mb="2">
-              Files
-            </Text>
+          <SidebarSection title="Files">
             {savedIds.length > 0 ? (
               <NativeSelect.Root size="sm" mb="2">
                 <NativeSelect.Field
@@ -1037,7 +1160,7 @@ export function TripMapEditor() {
             >
               Import
             </Button>
-          </Box>
+          </SidebarSection>
         </Stack>
       </SimpleGrid>
     </Stack>

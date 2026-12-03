@@ -32,12 +32,16 @@ describe("tripBoardModel", () => {
     expect(entries.some((e) => e.kind === "site")).toBe(true)
   })
 
-  it("clamps segment height between 60 and 400 px", () => {
-    expect(segmentHeightPx(0, 100)).toBe(60)
-    expect(segmentHeightPx(1000, 100)).toBe(400)
-    const mid = segmentHeightPx(20, 100)
-    expect(mid).toBeGreaterThan(60)
-    expect(mid).toBeLessThan(400)
+  it("clamps segment height between 28 and 420 px", () => {
+    expect(segmentHeightPx(0, 100)).toBe(28)
+    expect(segmentHeightPx(1000, 100)).toBe(420)
+    const short = segmentHeightPx(5, 100)
+    const medium = segmentHeightPx(12, 100)
+    const long = segmentHeightPx(25, 100)
+    expect(short).toBeGreaterThan(28)
+    expect(medium).toBeGreaterThan(short)
+    expect(long).toBeGreaterThan(medium)
+    expect(long).toBeLessThan(420)
   })
 
   it("computes rejoin mile for rejoining alt routes", () => {

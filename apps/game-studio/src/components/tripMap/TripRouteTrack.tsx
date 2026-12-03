@@ -25,6 +25,7 @@ type Props = {
   /** Resolved map for reveal ticks; null while the draft doesn't parse. */
   resolved: TripMap | null
   selection: TrackSelection
+  hiddenLayers?: ReadonlySet<string>
   onSelect: (selection: TrackSelection) => void
   /** Miles are local to the pin's own route. */
   onMoveSite: (siteId: string, mile: number) => void
@@ -166,6 +167,7 @@ export function TripRouteTrack({
   draft,
   resolved,
   selection,
+  hiddenLayers,
   onSelect,
   onMoveSite,
   onMoveEvent,
@@ -173,7 +175,6 @@ export function TripRouteTrack({
   onMoveEnd,
 }: Props) {
   const trackRef = useRef<HTMLDivElement>(null)
-  const [dragging, setDragging] = useState<string | null>(null)
   const [pinDrag, setPinDrag] = useState<{
     key: string
     startX: number
@@ -181,7 +182,13 @@ export function TripRouteTrack({
     mile: number
     moved: boolean
   } | null>(null)
-  const [hidden, setHidden] = useState<Set<string>>(() => new Set())
+  const [handleDrag, setHandleDrag] = useState<{
+    key: string
+    startX: number
+    startY: number
+    x: number
+    moved: boolean
+  } | null>(null)
   const { rows, scale } = useMemo(() => trackLayout(draft), [draft])
   const events = (draft.events ?? []).filter(
     (event) => eventTrigger(event) === "mile" && event.mile !== undefined,
@@ -221,22 +228,8 @@ export function TripRouteTrack({
     selection.kind === select.kind &&
     selection.id === select.id
 
-  const drag = (key: string, onMove: (clientX: number) => void) => ({
-    onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
-      e.currentTarget.setPointerCapture(e.pointerId)
-      setDragging(key)
-    },
-    onPointerUp: (e: React.PointerEvent<HTMLElement>) => {
-      e.currentTarget.releasePointerCapture(e.pointerId)
-      setDragging(null)
-    },
-    onPointerMove: (e: React.PointerEvent<HTMLElement>) => {
-      if (dragging === key) onMove(e.clientX)
-    },
-  })
-
   const pinsFor = (band: Band): Pin[] => {
-    if (band.layer && hidden.has(band.layer)) return []
+    if (band.layer && hiddenLayers?.has(band.layer)) return []
     const route = band.row.route
     const sites = draft.sites
       .filter((site) => routeOf(site) === route && (site.layer ?? undefined) === band.layer)
@@ -277,32 +270,76 @@ export function TripRouteTrack({
     y: number,
     title: string,
     select: TrackSelection,
-    onMove?: (clientX: number) => void,
-  ) => (
-    <Box
-      key={key}
-      position="absolute"
-      top={`${y}px`}
-      left={`${pct(x)}%`}
-      transform="translate(-50%, -50%)"
-      cursor={onMove ? "grab" : "pointer"}
-      userSelect="none"
-      touchAction="none"
-      title={title}
-      zIndex={2}
-      fontSize="sm"
-      lineHeight="1"
-      px="1"
-      borderRadius="sm"
-      bg="bg"
-      borderWidth={isSelected(select) ? "2px" : "1px"}
-      borderColor={isSelected(select) ? "blue.solid" : "border.emphasized"}
-      onClick={() => onSelect(select)}
-      {...(onMove ? drag(key, onMove) : {})}
-    >
-      {children}
-    </Box>
-  )
+    onCommitX?: (sharedX: number) => void,
+  ) => {
+    const active = handleDrag?.key === key ? handleDrag : null
+    const displayX = active ? active.x : x
+    return (
+      <Box
+        key={key}
+        position="absolute"
+        top={`${y}px`}
+        left={`${pct(displayX)}%`}
+        transform="translate(-50%, -50%)"
+        cursor={active?.moved ? "grabbing" : onCommitX ? "grab" : "pointer"}
+        userSelect="none"
+        touchAction="none"
+        title={title}
+        zIndex={active ? 4 : 2}
+        fontSize="sm"
+        lineHeight="1"
+        px="1"
+        borderRadius="sm"
+        bg="bg"
+        borderWidth={isSelected(select) ? "2px" : "1px"}
+        borderColor={isSelected(select) ? "blue.solid" : "border.emphasized"}
+        onPointerDown={(e) => {
+          if (!onCommitX) {
+            onSelect(select)
+            return
+          }
+          e.currentTarget.setPointerCapture(e.pointerId)
+          setHandleDrag({
+            key,
+            startX: e.clientX,
+            startY: e.clientY,
+            x,
+            moved: false,
+          })
+        }}
+        onPointerMove={(e) => {
+          if (handleDrag?.key !== key) return
+          const moved =
+            handleDrag.moved ||
+            Math.hypot(e.clientX - handleDrag.startX, e.clientY - handleDrag.startY) >= 4
+          if (!moved) return
+          const nextX = Math.min(scale, Math.max(0, sharedAt(e.clientX)))
+          setHandleDrag({ ...handleDrag, moved: true, x: nextX })
+        }}
+        onPointerUp={(e) => {
+          if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+            e.currentTarget.releasePointerCapture(e.pointerId)
+          }
+          if (handleDrag?.key === key) {
+            if (handleDrag.moved && onCommitX) {
+              onCommitX(handleDrag.x)
+            } else {
+              onSelect(select)
+            }
+            setHandleDrag(null)
+          }
+        }}
+        onPointerCancel={(e) => {
+          if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+            e.currentTarget.releasePointerCapture(e.pointerId)
+          }
+          if (handleDrag?.key === key) setHandleDrag(null)
+        }}
+      >
+        {children}
+      </Box>
+    )
+  }
 
   return (
     <Box>
@@ -369,8 +406,9 @@ export function TripRouteTrack({
             : band.row.route === MAIN_ROUTE_ID
               ? null
               : { kind: "route", id: band.row.route }
+          const isHiddenLayer = Boolean(layer && hiddenLayers?.has(layer.id))
           return (
-            <Box key={`line-${band.key}`}>
+            <Box key={`line-${band.key}`} opacity={isHiddenLayer ? 0.5 : 1}>
               <Box
                 position="absolute"
                 top={`${band.top + LINE_Y}px`}
@@ -398,24 +436,6 @@ export function TripRouteTrack({
                 >
                   {layer ? `${layer.icon} ${layer.name}` : routeLabel(draft, band.row.route)}
                 </Text>
-                {layer ? (
-                  <Button
-                    size="2xs"
-                    variant="ghost"
-                    h="4"
-                    px="1"
-                    onClick={() =>
-                      setHidden((h) => {
-                        const next = new Set(h)
-                        if (next.has(layer.id)) next.delete(layer.id)
-                        else next.add(layer.id)
-                        return next
-                      })
-                    }
-                  >
-                    {hidden.has(layer.id) ? "show" : "hide"}
-                  </Button>
-                ) : null}
               </HStack>
               {!layer && resolved
                 ? resolved.sites
@@ -556,7 +576,7 @@ export function TripRouteTrack({
                 parent.top + LINE_Y,
                 `${route.name} forks here (drag)`,
                 select,
-                (clientX) => onMoveFork(route.id, sharedAt(clientX) - parentRow.x),
+                (sharedX) => onMoveFork(route.id, sharedX - parentRow.x),
               ),
             )
           }
@@ -573,7 +593,7 @@ export function TripRouteTrack({
                   target.top + LINE_Y,
                   `${route.name} rejoins here (drag)`,
                   select,
-                  (clientX) => onMoveEnd(route.id, sharedAt(clientX) - targetRow.x),
+                  (sharedX) => onMoveEnd(route.id, sharedX - targetRow.x),
                 ),
               )
             }

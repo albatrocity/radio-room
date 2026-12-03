@@ -63,6 +63,7 @@ type Props = {
   resolved: TripMap | null
   outline: TripFlowOutline | null
   selection: TrackSelection
+  hiddenLayers: ReadonlySet<string>
   scrollNonce: number
   arrivals: ReadonlyMap<string, number> | null
   eventArrivals: ReadonlyMap<string, number | null> | null
@@ -105,6 +106,8 @@ function GapInsertControl({
   routeId,
   prevMile,
   nextMile,
+  alwaysVisible,
+  buttonLabel,
   onInsertBlankSite,
   onInsertSitePreset,
   onInsertBlankEvent,
@@ -114,6 +117,8 @@ function GapInsertControl({
   routeId: string
   prevMile: number
   nextMile: number
+  alwaysVisible?: boolean
+  buttonLabel?: string
   onInsertBlankSite: (
     input: { name: string; slug: string },
     placement: InsertPlacement,
@@ -141,7 +146,10 @@ function GapInsertControl({
   }
 
   return (
-    <div className="tb-gap-insert" data-open={open ? "true" : "false"}>
+    <div
+      className={alwaysVisible ? undefined : "tb-gap-insert"}
+      data-open={open ? "true" : "false"}
+    >
       <Popover.Root
         open={open}
         onOpenChange={(d) => {
@@ -152,7 +160,7 @@ function GapInsertControl({
       >
         <Popover.Trigger asChild>
           <Button size="2xs" variant="outline">
-            + Insert at mi {round1(info.mile)}
+            {buttonLabel ?? `+ Insert at mi ${round1(info.mile)}`}
           </Button>
         </Popover.Trigger>
         <Portal>
@@ -301,6 +309,7 @@ export function TripRoadsBoard({
   resolved,
   outline,
   selection,
+  hiddenLayers,
   scrollNonce,
   arrivals,
   eventArrivals,
@@ -374,6 +383,38 @@ export function TripRoadsBoard({
     const board = boardRef.current
     if (!board) return
 
+    const measureSpine = (spine: HTMLElement) => {
+      const spineRect = spine.getBoundingClientRect()
+      const boardRect = board.getBoundingClientRect()
+      const spineTop = spineRect.top - boardRect.top
+      const spineHeight = spine.offsetHeight
+      const anchors: { mile: number; y: number }[] = []
+      spine.querySelectorAll<HTMLElement>("[data-mile]").forEach((el) => {
+        const m = parseFloat(el.getAttribute("data-mile") ?? "")
+        if (!Number.isFinite(m)) return
+        const r = el.getBoundingClientRect()
+        anchors.push({ mile: m, y: r.top - spineRect.top + r.height / 2 })
+      })
+      anchors.sort((a, b) => a.mile - b.mile)
+
+      const yForMile = (mile: number): number => {
+        if (anchors.length === 0) return 0
+        if (mile <= anchors[0]!.mile) return anchors[0]!.y
+        for (let i = 1; i < anchors.length; i++) {
+          const a = anchors[i - 1]!
+          const b = anchors[i]!
+          if (mile <= b.mile) {
+            const span = b.mile - a.mile
+            const t = span > 0 ? (mile - a.mile) / span : 0
+            return a.y + t * (b.y - a.y)
+          }
+        }
+        return anchors[anchors.length - 1]!.y
+      }
+
+      return { spineTop, spineHeight, yForMile }
+    }
+
     const alignRails = () => {
       const mainLane = board.querySelector<HTMLElement>(`[data-road-lane="${MAIN_ROUTE_ID}"]`)
       const mainSpine = board.querySelector<HTMLElement>(`[data-road-spine="${MAIN_ROUTE_ID}"]`)
@@ -401,6 +442,29 @@ export function TripRoadsBoard({
             expanded.style.marginTop = ""
           }
         })
+
+        // Align any child routes that fork off the currently focused alternate route
+        const activeSpine = board.querySelector<HTMLElement>(`[data-road-spine="${activeRoute}"]`)
+        if (activeSpine && activeSpine.offsetHeight > 0) {
+          const { spineTop, spineHeight, yForMile } = measureSpine(activeSpine)
+          board.querySelectorAll<HTMLElement>(".tb-lane-rail[data-focus-route]").forEach((rail) => {
+            const routeId = rail.getAttribute("data-focus-route")
+            if (!routeId) return
+            const childAlt = altById.get(routeId)
+            if (!childAlt || (childAlt.from.route ?? MAIN_ROUTE_ID) !== activeRoute) return
+            const topY = Math.max(0, Math.round(spineTop + yForMile(childAlt.from.mile)))
+            const rejoinsActive =
+              childAlt.end.kind === "rejoin" &&
+              (childAlt.end.route ?? childAlt.from.route ?? MAIN_ROUTE_ID) === activeRoute
+            const endY = rejoinsActive && childAlt.end.kind === "rejoin"
+              ? spineTop + yForMile(childAlt.end.mile)
+              : spineTop + spineHeight
+            const h = Math.max(110, Math.round(endY - topY))
+            cachedForkOffsetsRef.current[routeId] = topY
+            rail.style.top = `${topY}px`
+            rail.style.height = `${h}px`
+          })
+        }
         return
       }
 
@@ -410,36 +474,9 @@ export function TripRoadsBoard({
       })
       if (mainRail) mainRail.style.height = ""
 
-      const spineRect = mainSpine.getBoundingClientRect()
-      const boardRect = board.getBoundingClientRect()
-      const spineTop = spineRect.top - boardRect.top
-      const spineHeight = mainSpine.offsetHeight
-      if (spineHeight <= 0) return
+      if (mainSpine.offsetHeight <= 0) return
       cachedMainHeightRef.current = Math.round(mainLane.getBoundingClientRect().height)
-
-      const anchors: { mile: number; y: number }[] = []
-      mainSpine.querySelectorAll<HTMLElement>("[data-mile]").forEach((el) => {
-        const m = parseFloat(el.getAttribute("data-mile") ?? "")
-        if (!Number.isFinite(m)) return
-        const r = el.getBoundingClientRect()
-        anchors.push({ mile: m, y: r.top - spineRect.top + r.height / 2 })
-      })
-      anchors.sort((a, b) => a.mile - b.mile)
-
-      const yForMile = (mile: number): number => {
-        if (anchors.length === 0) return 0
-        if (mile <= anchors[0]!.mile) return anchors[0]!.y
-        for (let i = 1; i < anchors.length; i++) {
-          const a = anchors[i - 1]!
-          const b = anchors[i]!
-          if (mile <= b.mile) {
-            const span = b.mile - a.mile
-            const t = span > 0 ? (mile - a.mile) / span : 0
-            return a.y + t * (b.y - a.y)
-          }
-        }
-        return anchors[anchors.length - 1]!.y
-      }
+      const { spineTop, spineHeight, yForMile } = measureSpine(mainSpine)
 
       board.querySelectorAll<HTMLElement>(".tb-lane-rail[data-fork-mile]").forEach((rail) => {
         const routeId = rail.getAttribute("data-focus-route")
@@ -459,9 +496,9 @@ export function TripRoadsBoard({
     }
 
     alignRails()
-    const mainSpine = board.querySelector<HTMLElement>(`[data-road-spine="${MAIN_ROUTE_ID}"]`)
-    const ro = mainSpine ? new ResizeObserver(alignRails) : null
-    if (mainSpine && ro) ro.observe(mainSpine)
+    const observedSpine = board.querySelector<HTMLElement>(`[data-road-spine="${activeRoute}"]`)
+    const ro = observedSpine ? new ResizeObserver(alignRails) : null
+    if (observedSpine && ro) ro.observe(observedSpine)
     window.addEventListener("resize", alignRails)
     return () => {
       ro?.disconnect()
@@ -531,6 +568,9 @@ export function TripRoadsBoard({
                         : 50
                     const dotClass =
                       entry.kind === "event" ? "tb-rail-dot tb-rail-dot-event" : "tb-rail-dot"
+                    const entryLayerId =
+                      entry.kind === "site" ? entry.site.layer : entry.event.layer
+                    const dotHidden = Boolean(entryLayerId && hiddenLayers.has(entryLayerId))
                     const tip =
                       entry.kind === "site"
                         ? `${entry.site.icon} ${entry.site.name} (mi ${round1(entry.mile)})`
@@ -539,7 +579,7 @@ export function TripRoadsBoard({
                       <span
                         key={idx}
                         className={dotClass}
-                        style={{ top: `${pct.toFixed(1)}%` }}
+                        style={{ top: `${pct.toFixed(1)}%`, opacity: dotHidden ? 0.35 : undefined }}
                         title={tip}
                       />
                     )
@@ -611,9 +651,23 @@ export function TripRoadsBoard({
                   </div>
 
                   {entries.length === 0 ? (
-                    <Text fontSize="sm" color="fg.muted" my="4" ml="100px">
-                      No sites or events on this road yet.
-                    </Text>
+                    <HStack gap="3" my="4" ml="100px" flexWrap="wrap">
+                      <Text fontSize="sm" color="fg.muted">
+                        No sites or events on this road yet.
+                      </Text>
+                      <GapInsertControl
+                        draft={draft}
+                        routeId={row.route}
+                        prevMile={0}
+                        nextMile={row.length}
+                        alwaysVisible
+                        buttonLabel="+ Add site or event"
+                        onInsertBlankSite={onInsertBlankSite}
+                        onInsertSitePreset={onInsertSitePreset}
+                        onInsertBlankEvent={onInsertBlankEvent}
+                        onInsertEventPreset={onInsertEventPreset}
+                      />
+                    </HStack>
                   ) : (
                     (() => {
                       let prevMile = 0
@@ -651,6 +705,8 @@ export function TripRoadsBoard({
                               ? `event-${entry.event.id}`
                               : `fork-${entry.route.id}-${idx}`
 
+                        const isHiddenEntry = Boolean(entryLayer && hiddenLayers.has(entryLayer))
+
                         return (
                           <div key={key}>
                             <div className="tb-segment" style={{ height: `${h}px` }}>
@@ -671,7 +727,9 @@ export function TripRoadsBoard({
                               ) : null}
                             </div>
 
-                            <div className="tb-timeline-row">
+                            <div
+                              className={`tb-timeline-row${isHiddenEntry ? " tb-timeline-row-hidden" : ""}`}
+                            >
                               <div className="tb-gutter">
                                 {etaText ? (
                                   <>
@@ -692,6 +750,31 @@ export function TripRoadsBoard({
 
                               <div className="tb-content">
                                 {entry.kind === "site" ? (
+                                  entry.site.layer && hiddenLayers.has(entry.site.layer) ? (
+                                    <article
+                                      id={`site-${entry.site.id}`}
+                                      className="tb-card tb-site-card tb-card-gated tb-card-hidden-layer"
+                                      data-mile={entry.site.mile}
+                                      data-selected={
+                                        selection?.kind === "site" && selection.id === entry.site.id
+                                          ? "true"
+                                          : "false"
+                                      }
+                                      onClick={() => onSelect({ kind: "site", id: entry.site.id })}
+                                    >
+                                      <HStack gap="2" minW="0">
+                                        <Text fontSize="sm" fontWeight="semibold" truncate>
+                                          {entry.site.icon} {entry.site.name}
+                                        </Text>
+                                        <Text fontSize="xs" color="fg.muted">
+                                          mi {round1(entry.site.mile)}
+                                        </Text>
+                                      </HStack>
+                                      <span className="tb-badge tb-badge-layer tb-badge-static">
+                                        {layerName} (hidden)
+                                      </span>
+                                    </article>
+                                  ) : (
                                   <TripSiteCard
                                     site={entry.site}
                                     draft={draft}
@@ -735,7 +818,36 @@ export function TripRoadsBoard({
                                     onChange={(patch) => onUpdateSite(entry.site.id, patch)}
                                     onRemove={() => onRemoveSite(entry.site.id)}
                                   />
+                                  )
                                 ) : entry.kind === "event" ? (
+                                  entry.event.layer && hiddenLayers.has(entry.event.layer) ? (
+                                    <article
+                                      id={`event-${entry.event.id}`}
+                                      className="tb-card tb-event-card tb-card-gated tb-card-hidden-layer"
+                                      data-mile={entry.event.mile ?? 0}
+                                      data-selected={
+                                        selection?.kind === "event" &&
+                                        selection.id === entry.event.id
+                                          ? "true"
+                                          : "false"
+                                      }
+                                      onClick={() =>
+                                        onSelect({ kind: "event", id: entry.event.id })
+                                      }
+                                    >
+                                      <HStack gap="2" minW="0">
+                                        <Text fontSize="sm" fontWeight="semibold" truncate>
+                                          {entry.event.icon} {entry.event.name}
+                                        </Text>
+                                        <Text fontSize="xs" color="fg.muted">
+                                          mi {round1(entry.event.mile ?? 0)}
+                                        </Text>
+                                      </HStack>
+                                      <span className="tb-badge tb-badge-layer tb-badge-static">
+                                        {layerName} (hidden)
+                                      </span>
+                                    </article>
+                                  ) : (
                                   <TripEventCard
                                     event={entry.event}
                                     draft={draft}
@@ -755,6 +867,7 @@ export function TripRoadsBoard({
                                     onChange={(patch) => onUpdateEvent(entry.event.id, patch)}
                                     onRemove={() => onRemoveEvent(entry.event.id)}
                                   />
+                                  )
                                 ) : (
                                   <article
                                     id={`fork-${entry.route.id}`}

@@ -414,9 +414,11 @@ export const TripSiteCard = memo(function TripSiteCard({
     !dest && keyItems.length > 0 && (site.departNarrativeCases?.length ?? 0) < NARRATIVE_CASES_MAX
 
   const shopOfferCount = site.shop?.offers?.length ?? 0
+  const hasRecords = Boolean(site.services?.physicalMedia)
   const shopSummary = [
     site.shop?.title ? `Shop: ${site.shop.title}` : "Shop",
     shopOfferCount > 0 ? `${shopOfferCount} ${shopOfferCount === 1 ? "offer" : "offers"}` : null,
+    hasRecords ? "Records" : null,
   ]
     .filter(Boolean)
     .join(" · ")
@@ -424,7 +426,6 @@ export const TripSiteCard = memo(function TripSiteCard({
   const svcTags = [
     site.services?.gas ? "Gas" : null,
     site.services?.mechanic ? "Mechanic" : null,
-    site.services?.physicalMedia ? "Records" : null,
   ].filter(Boolean)
   const svcSummary = `Services (${svcTags.join(", ")})`
 
@@ -747,16 +748,16 @@ export const TripSiteCard = memo(function TripSiteCard({
                 ) : null}
                 {!dest && !site.services?.physicalMedia ? (
                   <Menu.Item
-                    value="svc-records"
+                    value="shop-records"
                     onClick={() => {
                       updateServices({ physicalMedia: { library: {} } })
-                      setOpenSection("services")
+                      setOpenSection("shop")
                     }}
                   >
-                    Service: Records
+                    Shop: Records
                   </Menu.Item>
                 ) : null}
-                {!presence.shop ? (
+                {!site.shop ? (
                   <Menu.Item
                     value="shop"
                     onClick={() => {
@@ -764,7 +765,7 @@ export const TripSiteCard = memo(function TripSiteCard({
                       setOpenSection("shop")
                     }}
                   >
-                    Shop
+                    Shop: Item offers
                   </Menu.Item>
                 ) : null}
                 {!presence.lore ? (
@@ -991,7 +992,14 @@ export const TripSiteCard = memo(function TripSiteCard({
                     size="2xs"
                     variant="ghost"
                     colorPalette="red"
-                    onClick={() => onChange({ shop: undefined })}
+                    onClick={() => {
+                      const nextServices = { ...(site.services ?? {}) }
+                      delete nextServices.physicalMedia
+                      onChange({
+                        shop: undefined,
+                        services: Object.keys(nextServices).length > 0 ? nextServices : undefined,
+                      })
+                    }}
                   >
                     Remove shop
                   </Button>
@@ -1068,6 +1076,14 @@ export const TripSiteCard = memo(function TripSiteCard({
                     })
                   }
                 />
+                {!dest ? (
+                  <Box pt="2" borderTopWidth="1px">
+                    <TripPhysicalMediaService
+                      stock={site.services?.physicalMedia}
+                      onChange={(physicalMedia) => updateServices({ physicalMedia })}
+                    />
+                  </Box>
+                ) : null}
               </Stack>
             </div>
           </Collapsible.Content>
@@ -1144,10 +1160,6 @@ export const TripSiteCard = memo(function TripSiteCard({
                       : "drives past"}
                   </Text>
                 ) : null}
-                <TripPhysicalMediaService
-                  stock={site.services?.physicalMedia}
-                  onChange={(physicalMedia) => updateServices({ physicalMedia })}
-                />
               </Stack>
             </div>
           </Collapsible.Content>

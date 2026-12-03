@@ -270,6 +270,19 @@
   gap: 12px;
 }
 
+.tb-timeline-row-hidden {
+  align-items: stretch;
+}
+
+.tb-timeline-row-hidden > .tb-gutter {
+  opacity: 0.5;
+}
+
+.tb-timeline-row-hidden > .tb-content {
+  display: flex;
+  flex-direction: column;
+}
+
 .tb-gutter {
   flex: 0 0 96px;
   display: flex;
@@ -338,6 +351,21 @@
 
 .tb-card-gated {
   border-left: 4px solid #7c3aed;
+}
+
+.tb-card-hidden-layer {
+  flex: 1 1 auto;
+  opacity: 0.5;
+  padding: 6px 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.tb-card-hidden-layer:hover {
+  opacity: 0.72;
 }
 
 .tb-road-sign {
