@@ -18,6 +18,7 @@ import {
   type TripSite,
 } from "@repo/road-trip-map"
 import { trackLayout, type TrackRow } from "./branchesDraft"
+import { boardEntriesForLane, rejoinMileForRow, segmentHeightPx } from "./tripBoardModel"
 import {
   eventArrivalEstimates,
   projectFuel,
@@ -881,28 +882,11 @@ function renderRoadsSection(
 ): string {
   const altById = new Map((map.routes ?? []).map((r) => [r.id, r]))
   const mainLength = Math.max(1, rows.find((r) => r.route === MAIN_ROUTE_ID)?.length ?? routeMiles(map.route))
-  const pxPerMile = Math.max(4, Math.min(22, 520 / mainLength))
 
-  const segmentHeight = (deltaMiles: number) =>
-    Math.round(Math.max(60, Math.min(400, deltaMiles * pxPerMile)))
+  const segmentHeight = (deltaMiles: number) => segmentHeightPx(deltaMiles, mainLength)
 
   const lanes = rows.map((row) => {
-    type RoadEntry =
-      | { kind: "site"; mile: number; site: TripSite }
-      | { kind: "event"; mile: number; event: TripEvent }
-      | { kind: "fork"; mile: number; route: NonNullable<TripMap["routes"]>[number] }
-
-    const entries: RoadEntry[] = [
-      ...map.sites
-        .filter((s) => siteRoute(s) === row.route)
-        .map((site) => ({ kind: "site" as const, mile: site.mile, site })),
-      ...(map.events ?? [])
-        .filter((e) => eventTrigger(e) === "mile" && e.mile !== undefined && siteRoute(e) === row.route)
-        .map((event) => ({ kind: "event" as const, mile: event.mile!, event })),
-      ...(map.routes ?? [])
-        .filter((r) => (r.from.route ?? MAIN_ROUTE_ID) === row.route)
-        .map((route) => ({ kind: "fork" as const, mile: route.from.mile, route })),
-    ].sort((a, b) => a.mile - b.mile)
+    const entries = boardEntriesForLane(map, row.route)
 
     const alt = altById.get(row.route)
     const isMain = row.route === MAIN_ROUTE_ID
@@ -974,10 +958,7 @@ function renderRoadsSection(
 
     // Thin vertical rail representation when unfocused (aligned to main road's fork/rejoin miles via script)
     const forkMileAttr = !isMain ? ` data-fork-mile="${row.x}"` : ""
-    const rejoinMile =
-      !isMain && row.end && "route" in row.end
-        ? (rows.find((r) => r.route === row.end!.route)?.x ?? 0) + row.end.mile
-        : null
+    const rejoinMile = rejoinMileForRow(rows, row)
     const rejoinMileAttr = rejoinMile !== null ? ` data-rejoin-mile="${rejoinMile}"` : ""
     const railStyleAttr = !isMain
       ? (() => {

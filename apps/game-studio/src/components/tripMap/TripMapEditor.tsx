@@ -34,7 +34,6 @@ import {
   addSiteFromPreset,
   siteSlugFromName,
   draftRouteMiles,
-  estimateEvent,
   hasFuelEvent,
   liftDraft,
   loadDraft,
@@ -83,7 +82,6 @@ import {
 import {
   fetchSiteAssetStatus,
   pendingAssetIssues,
-  pendingAssetKey,
   pendingSoundIssues,
   type PendingNarrativeSounds,
   type SiteAssetStatus,
@@ -95,11 +93,8 @@ import { TripFlowPanel } from "./TripFlowPanel"
 import { TripLayerInspector } from "./TripLayerInspector"
 import { TripKeyItemInspector } from "./TripKeyItemInspector"
 import { TripMapItemInspector } from "./TripMapItemInspector"
-import { TripRouteInspector } from "./TripRouteInspector"
+import { TripRoadsBoard } from "./TripRoadsBoard"
 import { TripRouteTrack, TripTimelineFrame, type TrackSelection } from "./TripRouteTrack"
-import { TripSiteArt } from "./TripSiteArt"
-import { TripEventInspector } from "./TripEventInspector"
-import { TripSiteInspector } from "./TripSiteInspector"
 import { TripVanPlayback } from "./TripVanPlayback"
 
 function toLocalInput(ms: number): string {
@@ -262,24 +257,24 @@ export function TripMapEditor() {
     [resolved, costScale],
   )
   const outline = useMemo(() => (resolved ? describeTripFlow(resolved) : null), [resolved])
-  const selectedSiteId = selection?.kind === "site" ? selection.id : null
+  const [scrollNonce, setScrollNonce] = useState(0)
   const selectedEventId = selection?.kind === "event" ? selection.id : null
-  const selected = draft.sites.find((s) => s.id === selectedSiteId)
-  const selectedEvent = draft.events?.find((e) => e.id === selectedEventId)
   const fuelEvents = (draft.events ?? []).filter((e) => eventTrigger(e) === "fuel")
-  const selectedRoute =
-    selection?.kind === "route" ? draft.routes?.find((r) => r.id === selection.id) : undefined
   const selectedLayer =
     selection?.kind === "layer" ? draft.layers?.find((l) => l.id === selection.id) : undefined
   const selectedMap =
     selection?.kind === "map" ? draft.maps?.find((m) => m.id === selection.id) : undefined
   const selectedKey =
     selection?.kind === "key" ? draft.keyItems?.find((key) => key.id === selection.id) : undefined
+  const selectAndScroll = (next: TrackSelection) => {
+    setSelection(next)
+    setScrollNonce((n) => n + 1)
+  }
   const selectSite = (siteId: string | null) => {
-    setSelection(siteId ? { kind: "site", id: siteId } : null)
+    selectAndScroll(siteId ? { kind: "site", id: siteId } : null)
   }
   const selectEvent = (eventId: string | null) => {
-    setSelection(eventId ? { kind: "event", id: eventId } : null)
+    selectAndScroll(eventId ? { kind: "event", id: eventId } : null)
   }
   const assetIssues = [
     ...pendingAssetIssues(draft, pendingAssets),
@@ -786,7 +781,7 @@ export function TripMapEditor() {
             draft={draft}
             resolved={resolved}
             selection={selection}
-            onSelect={setSelection}
+            onSelect={selectAndScroll}
             onMoveSite={(siteId, mile) => setDraft((d) => moveSite(d, siteId, mile))}
             onMoveEvent={(eventId, mile) => setDraft((d) => moveEvent(d, eventId, mile))}
             onMoveFork={(routeId, mile) => setDraft((d) => moveRouteFork(d, routeId, mile))}
@@ -797,97 +792,105 @@ export function TripMapEditor() {
       </Box>
 
       <SimpleGrid columns={{ base: 1, lg: 3 }} gap="4" alignItems="start">
-        <Box gridColumn={{ lg: "span 2" }} borderWidth="1px" borderRadius="md" p="3">
-          {selected ? (
-            <TripSiteInspector
-              site={selected}
-              draft={draft}
-              resolved={resolved}
-              gasStop={fuel?.stops.find((s) => s.siteId === selected.id)}
-              arrivalAt={arrivals?.get(selected.id)}
-              art={
-                <TripSiteArt
-                  site={selected}
-                  assetStatus={assetStatus}
-                  pendingImage={pendingAssets[pendingAssetKey(selected.id, "image")]}
-                  pendingModel={pendingAssets[pendingAssetKey(selected.id, "model")]}
-                  onChange={(patch) => setDraft((d) => updateSite(d, selected.id, patch))}
-                  onUpload={(kind, file) => void uploadAsset(selected.id, kind, file)}
-                  onDiscardPending={(kind) => discardPending(selected.id, kind)}
-                />
-              }
-              assetStatus={assetStatus}
-              pendingSounds={pendingSounds}
-              setPendingSounds={setPendingSounds}
-              onChange={(patch) => setDraft((d) => updateSite(d, selected.id, patch))}
-              onRemove={() => {
-                setDraft((d) => removeSite(d, selected.id))
-                setSelection(null)
-              }}
-            />
-          ) : selectedEvent ? (
-            <TripEventInspector
-              event={selectedEvent}
-              draft={draft}
-              estimate={resolved ? estimateEvent(resolved, selectedEvent.id, costScale) : null}
-              arrivalAt={eventArrivals?.get(selectedEvent.id)}
-              walletShare={(cost) => walletShareLabel(cost, walletsTotal)}
-              onChange={(patch) => setDraft((d) => updateEvent(d, selectedEvent.id, patch))}
-              onRemove={() => {
-                setDraft((d) => removeEvent(d, selectedEvent.id))
-                setSelection(null)
-              }}
-            />
-          ) : selectedRoute ? (
-            <TripRouteInspector
-              draft={draft}
-              route={selectedRoute}
-              onChange={(patch) => setDraft((d) => updateAltRoute(d, selectedRoute.id, patch))}
-              onRemove={() => {
-                setDraft((d) => removeAltRoute(d, selectedRoute.id))
-                setSelection(null)
-              }}
-            />
-          ) : selectedLayer ? (
-            <TripLayerInspector
-              layer={selectedLayer}
-              maps={draft.maps ?? []}
-              outline={outline?.layers.find((l) => l.id === selectedLayer.id) ?? null}
-              onChange={(patch) => setDraft((d) => updateLayer(d, selectedLayer.id, patch))}
-              onRemove={() => {
-                setDraft((d) => removeLayer(d, selectedLayer.id))
-                setSelection(null)
-              }}
-            />
-          ) : selectedMap ? (
-            <TripMapItemInspector
-              item={selectedMap}
-              draft={draft}
-              onChange={(patch) => setDraft((d) => updateTripMap(d, selectedMap.id, patch))}
-              onRemove={() => {
-                setDraft((d) => removeTripMap(d, selectedMap.id))
-                setSelection(null)
-              }}
-            />
-          ) : selectedKey ? (
-            <TripKeyItemInspector
-              item={selectedKey}
-              outline={outline?.keyItems.find((key) => key.id === selectedKey.id) ?? null}
-              onChange={(patch) => setDraft((d) => updateKeyItem(d, selectedKey.id, patch))}
-              onRemove={() => {
-                setDraft((d) => removeKeyItem(d, selectedKey.id))
-                setSelection(null)
-              }}
-            />
-          ) : (
-            <Text fontSize="sm" color="fg.muted">
-              Select a pin, route, or layer to edit it. Drag pins to set their mile; the destination
-              stays at the end.
-            </Text>
-          )}
+        <Box gridColumn={{ lg: "span 2" }}>
+          <TripRoadsBoard
+            draft={draft}
+            resolved={resolved}
+            outline={outline}
+            selection={selection}
+            scrollNonce={scrollNonce}
+            arrivals={arrivals}
+            eventArrivals={eventArrivals}
+            fuel={fuel}
+            costScale={costScale}
+            walletShare={(cost) => walletShareLabel(cost, walletsTotal)}
+            assetStatus={assetStatus}
+            pendingAssets={pendingAssets}
+            pendingSounds={pendingSounds}
+            setPendingSounds={setPendingSounds}
+            onUploadAsset={(siteId, kind, file) => void uploadAsset(siteId, kind, file)}
+            onDiscardPendingAsset={(siteId, kind) => discardPending(siteId, kind)}
+            onSelect={setSelection}
+            onUpdateSite={(siteId, patch) => setDraft((d) => updateSite(d, siteId, patch))}
+            onRemoveSite={(siteId) => {
+              setDraft((d) => removeSite(d, siteId))
+              if (selection?.kind === "site" && selection.id === siteId) setSelection(null)
+            }}
+            onUpdateEvent={(eventId, patch) => setDraft((d) => updateEvent(d, eventId, patch))}
+            onRemoveEvent={(eventId) => {
+              setDraft((d) => removeEvent(d, eventId))
+              if (selection?.kind === "event" && selection.id === eventId) setSelection(null)
+            }}
+            onUpdateRoute={(routeId, patch) => setDraft((d) => updateAltRoute(d, routeId, patch))}
+            onRemoveRoute={(routeId) => {
+              setDraft((d) => removeAltRoute(d, routeId))
+              if (selection?.kind === "route" && selection.id === routeId) setSelection(null)
+            }}
+            onInsertBlankSite={(input, placement) => {
+              const res = addBlankSite(draft, input, placement)
+              if (!res.ok) return res.error
+              setDraft(res.draft)
+              selectAndScroll({ kind: "site", id: res.siteId })
+              return null
+            }}
+            onInsertSitePreset={(preset, placement) => {
+              const next = addSiteFromPreset(draft, preset, placement)
+              setDraft(next.draft)
+              selectAndScroll({ kind: "site", id: next.siteId })
+            }}
+            onInsertBlankEvent={(placement) => {
+              const next = addBlankEvent(draft, placement)
+              setDraft(next.draft)
+              selectAndScroll({ kind: "event", id: next.eventId })
+            }}
+            onInsertEventPreset={(presetId, placement) => {
+              const next = addEventFromPreset(draft, presetId, placement)
+              setDraft(next.draft)
+              selectAndScroll({ kind: "event", id: next.eventId })
+            }}
+          />
         </Box>
 
         <Stack gap="4">
+          {selectedLayer ? (
+            <Box borderWidth="1px" borderRadius="md" p="3">
+              <TripLayerInspector
+                layer={selectedLayer}
+                maps={draft.maps ?? []}
+                outline={outline?.layers.find((l) => l.id === selectedLayer.id) ?? null}
+                onChange={(patch) => setDraft((d) => updateLayer(d, selectedLayer.id, patch))}
+                onRemove={() => {
+                  setDraft((d) => removeLayer(d, selectedLayer.id))
+                  setSelection(null)
+                }}
+              />
+            </Box>
+          ) : selectedMap ? (
+            <Box borderWidth="1px" borderRadius="md" p="3">
+              <TripMapItemInspector
+                item={selectedMap}
+                draft={draft}
+                onChange={(patch) => setDraft((d) => updateTripMap(d, selectedMap.id, patch))}
+                onRemove={() => {
+                  setDraft((d) => removeTripMap(d, selectedMap.id))
+                  setSelection(null)
+                }}
+              />
+            </Box>
+          ) : selectedKey ? (
+            <Box borderWidth="1px" borderRadius="md" p="3">
+              <TripKeyItemInspector
+                item={selectedKey}
+                outline={outline?.keyItems.find((key) => key.id === selectedKey.id) ?? null}
+                onChange={(patch) => setDraft((d) => updateKeyItem(d, selectedKey.id, patch))}
+                onRemove={() => {
+                  setDraft((d) => removeKeyItem(d, selectedKey.id))
+                  setSelection(null)
+                }}
+              />
+            </Box>
+          ) : null}
+
           <Box borderWidth="1px" borderRadius="md" p="3">
             <Text fontSize="sm" fontWeight="semibold" mb="2">
               Flow

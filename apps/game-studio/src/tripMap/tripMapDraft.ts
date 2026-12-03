@@ -422,15 +422,31 @@ function mileInWidestGap(draft: TripMapInput): number {
   return roundMile(Math.min(Math.max(0.1, best.at), Math.max(0.1, end - 0.1)))
 }
 
-/** Add a library preset: destinations go at the end, other sites in the widest gap. */
+export type InsertPlacement = {
+  mile?: number
+  route?: string
+}
+
+function normalizeRoute(route: string | undefined): string | undefined {
+  return route && route !== MAIN_ROUTE_ID ? route : undefined
+}
+
+/** Add a library preset: destinations go at the end, other sites in the widest gap (or at `placement`). */
 export function addSiteFromPreset(
   draft: TripMapInput,
   preset: SitePreset,
+  placement?: InsertPlacement,
 ): { draft: TripMapInput; siteId: string } {
-  const end = draftRouteMiles(draft)
+  const route = normalizeRoute(placement?.route)
+  const end = routeLengthOf(draft, route)
   const id = uniqueSiteId(draft, preset.site.name)
-  const mile = isDestination(preset.site) ? roundMile(end) : mileInWidestGap(draft)
-  const site = siteFromPreset(preset, id, mile) as TripSiteDraft
+  const mile = isDestination(preset.site)
+    ? roundMile(end)
+    : placement?.mile !== undefined
+      ? roundMile(Math.min(Math.max(0, placement.mile), end))
+      : mileInWidestGap(draft)
+  const base = siteFromPreset(preset, id, mile) as TripSiteDraft
+  const site: TripSiteDraft = route ? { ...base, route } : base
   return { draft: { ...draft, sites: [...draft.sites, site] }, siteId: id }
 }
 
@@ -445,6 +461,7 @@ export type AddBlankSiteResult =
 export function addBlankSite(
   draft: TripMapInput,
   input: { name: string; slug: string },
+  placement?: InsertPlacement,
 ): AddBlankSiteResult {
   const name = input.name.trim()
   const slug = input.slug.trim()
@@ -456,12 +473,19 @@ export function addBlankSite(
   if (draft.sites.some((site) => site.id === slug)) {
     return { ok: false, error: "A site already uses that slug." }
   }
+  const route = normalizeRoute(placement?.route)
+  const end = routeLengthOf(draft, route)
+  const mile =
+    placement?.mile !== undefined
+      ? roundMile(Math.min(Math.max(0, placement.mile), end))
+      : mileInWidestGap(draft)
   const site: TripSiteDraft = {
     id: slug,
     name,
     description: "A stop along the route.",
     icon: "📍",
-    mile: mileInWidestGap(draft),
+    mile,
+    ...(route ? { route } : {}),
   }
   return { ok: true, draft: { ...draft, sites: [...draft.sites, site] }, siteId: slug }
 }
@@ -548,28 +572,47 @@ export function hasFuelEvent(draft: TripMapInput): boolean {
   return (draft.events ?? []).some((e) => eventTrigger(e) === "fuel")
 }
 
-/** Stamp a preset: mile events land mid-route, the fuel event has no mile. */
+/** Stamp a preset: mile events land mid-route (or at `placement`), the fuel event has no mile. */
 export function addEventFromPreset(
   draft: TripMapInput,
   presetId: IncidentId,
+  placement?: InsertPlacement,
 ): { draft: TripMapInput; eventId: string } {
   const id = uniqueEventId(draft, presetId)
-  const event = eventFromPreset(presetId, id, roundMile(draftRouteMiles(draft) / 2))
+  const route = normalizeRoute(placement?.route)
+  const end = routeLengthOf(draft, route)
+  const mile =
+    placement?.mile !== undefined
+      ? roundMile(Math.min(Math.max(0, placement.mile), end))
+      : roundMile(draftRouteMiles(draft) / 2)
+  const base = eventFromPreset(presetId, id, mile)
+  const event: TripEventDraft =
+    route && eventTrigger(base) === "mile" ? { ...base, route } : base
   return { draft: { ...draft, events: [...(draft.events ?? []), event] }, eventId: id }
 }
 
 /**
- * An event with no preset: narrative only at mid-route. The inspector adds an
+ * An event with no preset: narrative only at mid-route (or at `placement`). The editor adds an
  * effect, resolution, and beats.
  */
-export function addBlankEvent(draft: TripMapInput): { draft: TripMapInput; eventId: string } {
+export function addBlankEvent(
+  draft: TripMapInput,
+  placement?: InsertPlacement,
+): { draft: TripMapInput; eventId: string } {
   const id = uniqueEventId(draft, "event")
+  const route = normalizeRoute(placement?.route)
+  const end = routeLengthOf(draft, route)
+  const mile =
+    placement?.mile !== undefined
+      ? roundMile(Math.min(Math.max(0, placement.mile), end))
+      : roundMile(draftRouteMiles(draft) / 2)
   const event: TripEventDraft = {
     id,
     name: "Roadside event",
     icon: "⚠️",
-    mile: roundMile(draftRouteMiles(draft) / 2),
+    mile,
     narrative: "Something happens on the road.",
+    ...(route ? { route } : {}),
   }
   return { draft: { ...draft, events: [...(draft.events ?? []), event] }, eventId: id }
 }

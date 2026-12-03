@@ -174,6 +174,13 @@ export function TripRouteTrack({
 }: Props) {
   const trackRef = useRef<HTMLDivElement>(null)
   const [dragging, setDragging] = useState<string | null>(null)
+  const [pinDrag, setPinDrag] = useState<{
+    key: string
+    startX: number
+    startY: number
+    mile: number
+    moved: boolean
+  } | null>(null)
   const [hidden, setHidden] = useState<Set<string>>(() => new Set())
   const { rows, scale } = useMemo(() => trackLayout(draft), [draft])
   const events = (draft.events ?? []).filter(
@@ -427,30 +434,65 @@ export function TripRouteTrack({
                       />
                     ))
                 : null}
-              {pinsFor(band).map((pin) => (
+              {pinsFor(band).map((pin) => {
+                const activeDrag = pinDrag?.key === pin.key ? pinDrag : null
+                const displayMile = activeDrag ? activeDrag.mile : pin.mile
+                return (
                 <Box
                   key={pin.key}
                   position="absolute"
                   top={pin.below ? `${band.top + LINE_Y + 4}px` : `${band.top}px`}
-                  left={`${pct(band.row.x + pin.mile)}%`}
+                  left={`${pct(band.row.x + displayMile)}%`}
                   transform="translateX(-50%)"
                   textAlign="center"
-                  cursor={pin.draggable ? "grab" : "pointer"}
+                  cursor={activeDrag?.moved ? "grabbing" : pin.draggable ? "grab" : "pointer"}
                   userSelect="none"
                   touchAction="none"
-                  zIndex={3}
+                  zIndex={activeDrag ? 4 : 3}
                   onPointerDown={(e) => {
-                    onSelect(pin.select)
-                    if (!pin.draggable) return
+                    if (!pin.draggable) {
+                      onSelect(pin.select)
+                      return
+                    }
                     e.currentTarget.setPointerCapture(e.pointerId)
-                    setDragging(pin.key)
-                  }}
-                  onPointerUp={(e) => {
-                    e.currentTarget.releasePointerCapture(e.pointerId)
-                    setDragging(null)
+                    setPinDrag({
+                      key: pin.key,
+                      startX: e.clientX,
+                      startY: e.clientY,
+                      mile: pin.mile,
+                      moved: false,
+                    })
                   }}
                   onPointerMove={(e) => {
-                    if (dragging === pin.key) pin.onMove(sharedAt(e.clientX) - band.row.x)
+                    if (pinDrag?.key !== pin.key) return
+                    const moved =
+                      pinDrag.moved ||
+                      Math.hypot(e.clientX - pinDrag.startX, e.clientY - pinDrag.startY) >= 4
+                    if (!moved) return
+                    const nextMile = Math.min(
+                      band.row.length,
+                      Math.max(0, sharedAt(e.clientX) - band.row.x),
+                    )
+                    setPinDrag({ ...pinDrag, moved: true, mile: nextMile })
+                  }}
+                  onPointerUp={(e) => {
+                    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                      e.currentTarget.releasePointerCapture(e.pointerId)
+                    }
+                    if (pinDrag?.key === pin.key) {
+                      if (pinDrag.moved) {
+                        pin.onMove(pinDrag.mile)
+                      } else {
+                        onSelect(pin.select)
+                      }
+                      setPinDrag(null)
+                    }
+                  }}
+                  onPointerCancel={(e) => {
+                    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                      e.currentTarget.releasePointerCapture(e.pointerId)
+                    }
+                    if (pinDrag?.key === pin.key) setPinDrag(null)
                   }}
                 >
                   {pin.below ? (
@@ -488,10 +530,11 @@ export function TripRouteTrack({
                     color={pin.below ? "orange.fg" : "fg.muted"}
                     whiteSpace="nowrap"
                   >
-                    {pin.label}
+                    {activeDrag?.moved ? displayMile.toFixed(1) : pin.label}
                   </Text>
                 </Box>
-              ))}
+                )
+              })}
             </Box>
           )
         })}
