@@ -117,6 +117,7 @@ export type OfferOption = {
   definitionId: string
   name: string
   icon: string
+  description?: string
   coinValue: number
   plugin: "item-shops" | "road-trip"
   rarity: ItemRarity
@@ -162,6 +163,7 @@ const ITEM_SOURCES: { plugin: OfferOption["plugin"]; items: OfferSourceItem[] }[
         definitionId: `${ITEM_SHOPS_PLUGIN_NAME}:${entry.definition.shortId}`,
         name: entry.definition.name,
         icon: entry.definition.icon ?? "package",
+        ...(entry.definition.description ? { description: entry.definition.description } : {}),
         coinValue: entry.definition.coinValue ?? 0,
         rarity: entry.definition.rarity ?? "common",
         ...(roomTypes && roomTypes.length > 0 ? { roomTypes: [...roomTypes] } : {}),
@@ -177,6 +179,7 @@ const ITEM_SOURCES: { plugin: OfferOption["plugin"]; items: OfferSourceItem[] }[
         definitionId: roadTripItemId(item.shortId),
         name: item.name,
         icon: item.emoji,
+        description: item.description,
         coinValue: item.coinValue,
         rarity: "common" as const,
       })),
@@ -184,6 +187,7 @@ const ITEM_SOURCES: { plugin: OfferOption["plugin"]; items: OfferSourceItem[] }[
         definitionId: roadTripItemId(book.shortId),
         name: book.name,
         icon: book.emoji,
+        description: book.description,
         coinValue: book.coinValue,
         rarity: book.rarity,
       })),
@@ -203,6 +207,7 @@ export function tripMapOffers(draft: Pick<TripMapInput, "maps">): OfferOption[] 
     definitionId: roadTripItemId(tripMapItemShortId(item.id)),
     name: item.name,
     icon: item.icon ?? TRIP_MAP_DEFAULT_ICON,
+    ...(item.description ? { description: item.description } : {}),
     coinValue: item.coinValue ?? TRIP_MAP_DEFAULT_COIN_VALUE,
     plugin: "road-trip",
     rarity: "common",
@@ -215,6 +220,7 @@ export function tripKeyItemOffers(draft: Pick<TripMapInput, "keyItems">): OfferO
     definitionId: tripKeyItemDefinitionId(item.id),
     name: item.name,
     icon: item.icon ?? TRIP_KEY_ITEM_DEFAULT_ICON,
+    ...(item.description ? { description: item.description } : {}),
     coinValue: item.coinValue ?? 0,
     plugin: "road-trip",
     rarity: "common",

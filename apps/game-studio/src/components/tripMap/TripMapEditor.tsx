@@ -41,6 +41,7 @@ import {
   mapJson,
   moveEvent,
   moveSite,
+  offerCatalogFor,
   parseDraft,
   projectFuel,
   projectTrip,
@@ -61,6 +62,7 @@ import {
   walletShareLabel,
 } from "../../tripMap/tripMapDraft"
 import { listSavedTripMaps, loadSavedTripMap, saveTripMapFile } from "../../tripMap/tripMapFiles"
+import { downloadTripOverview, renderTripOverviewHtml } from "../../tripMap/tripOverview"
 import {
   addAltRoute,
   addKeyItem,
@@ -298,6 +300,26 @@ export function TripMapEditor() {
     })
   }
 
+  const exportOverview = () => {
+    if (!resolved) return
+    const offerInfo = new Map(
+      offerCatalogFor(draft).map((o) => [
+        o.definitionId,
+        {
+          name: o.name,
+          icon: o.icon,
+          ...(o.description ? { description: o.description } : {}),
+          coinValue: o.coinValue,
+          ...(o.outsideShopNote ? { note: o.outsideShopNote } : {}),
+        },
+      ]),
+    )
+    const filename = `${draft.id}-overview.html`
+    const html = renderTripOverviewHtml(resolved, offerInfo, warnings)
+    downloadTripOverview(filename, html)
+    toaster.create({ title: `Exported ${filename}`, type: "success" })
+  }
+
   const saveFile = async () => {
     const result = await saveTripMapFile(draft.id, mapJson(draft))
     toaster.create({
@@ -336,6 +358,15 @@ export function TripMapEditor() {
             onClick={() => void copyJson()}
           >
             Copy JSON
+          </Button>
+          <Button
+            size="xs"
+            variant="outline"
+            disabled={!resolved}
+            title={!resolved ? "Fix schema errors to export an overview." : undefined}
+            onClick={exportOverview}
+          >
+            Export overview
           </Button>
           <Button
             size="xs"

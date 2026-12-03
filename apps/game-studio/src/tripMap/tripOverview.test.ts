@@ -1,0 +1,101 @@
+import { describe, expect, it } from "vitest"
+import { parseTripMap, SAMPLE_BRANCH_MAP, SAMPLE_TRIP_MAP, type TripMap } from "@repo/road-trip-map"
+import { renderTripOverviewHtml } from "./tripOverview"
+
+function mustParse(input: unknown): TripMap {
+  const parsed = parseTripMap(input)
+  if (!parsed.ok) {
+    throw new Error(`Expected valid map: ${parsed.issues.map((i) => i.message).join("; ")}`)
+  }
+  return parsed.map
+}
+
+describe("renderTripOverviewHtml", () => {
+  it("renders the branching sample with routes, layers, key items, narrative cases, and escaped HTML", () => {
+    const map = mustParse(SAMPLE_BRANCH_MAP)
+    const offerNames = new Map<string, string>([
+      ["road-trip:map-local", "Local Map"],
+      ["road-trip:trip-guide", "Trip Guide"],
+    ])
+    const html = renderTripOverviewHtml(map, offerNames)
+
+    expect(html).toContain("Branching Run")
+    expect(html).toContain("30 min")
+    expect(html).toContain("Scenic Byway")
+    expect(html).toContain("The room votes; no votes = stay.")
+    expect(html).toContain("Detour")
+    expect(html).toContain("Taken when diverted by Road closed (Take the detour).")
+    expect(html).toContain("Unlock layer 🗺️ Local tips")
+    expect(html).toContain("Trail Pass")
+    expect(html).toContain("Local Map")
+    expect(html).toContain("If van has Trail Pass:")
+  })
+
+  it("escapes HTML characters in authored narratives", () => {
+    const raw = structuredClone(SAMPLE_BRANCH_MAP)
+    raw.sites[0]!.narrative = "Watch out <script>alert(1)</script> & stay safe"
+    const map = mustParse(raw)
+    const html = renderTripOverviewHtml(map, new Map())
+
+    expect(html).not.toContain("<script>alert(1)</script>")
+    expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt; &amp; stay safe")
+  })
+
+  it("renders the sample map with Gas 'n' Go offers, fuel-curve SVG, and omits Checks when clean", () => {
+    const map = mustParse(SAMPLE_TRIP_MAP)
+    const offerNames = new Map<string, string>([
+      ["road-trip:fix-a-flat", "Fix-a-Flat"],
+      ["road-trip:aaa-card", "AAA Card"],
+    ])
+    const html = renderTripOverviewHtml(map, offerNames, [])
+
+    expect(html).toContain("Fix-a-Flat")
+    expect(html).toContain("AAA Card")
+    expect(html).toContain('aria-label="Gas along the main road if nobody votes"')
+    expect(html).toContain("Gas &#39;n&#39; Go")
+    expect(html).toMatch(/Runs dry at mile |Low at mile |Never low/)
+    expect(html).not.toContain("<h2>Checks</h2>")
+    expect(html).toContain('class="road-sign"')
+    expect(html).toContain('data-diagram-action="zoom-in"')
+    expect(html).toContain("ETA ~+")
+  })
+
+  it("consolidates closely spaced markers on long trips into a cluster badge", () => {
+    const raw = structuredClone(SAMPLE_TRIP_MAP)
+    raw.route.driveMinutes = 180
+    raw.route.baseMph = 60
+    raw.events = []
+    raw.sites = [
+      { id: "stop-a", name: "Stop A", description: "First", icon: "📍", mile: 10 },
+      { id: "stop-b", name: "Stop B", description: "Second", icon: "📍", mile: 10.5 },
+      { id: "dest", name: "Finish", description: "End", icon: "🏁", mile: 180, role: "destination" },
+    ]
+    const map = mustParse(raw)
+    const html = renderTripOverviewHtml(map, new Map())
+
+    expect(html).toContain("diagram-cluster")
+    expect(html).toContain("2 stops")
+    expect(html).toContain("Stop A")
+    expect(html).toContain("Stop B")
+  })
+
+  it("renders tappable item chips with embedded descriptions for the item modal", () => {
+    const map = mustParse(SAMPLE_TRIP_MAP)
+    const offerInfo = new Map([
+      [
+        "road-trip:fix-a-flat",
+        {
+          name: "Fix-a-Flat",
+          icon: "🛞",
+          description: "Use during a blown tire to patch it on the spot.",
+          coinValue: 25,
+        },
+      ],
+    ])
+    const html = renderTripOverviewHtml(map, offerInfo, [])
+
+    expect(html).toContain('data-item-id="road-trip:fix-a-flat"')
+    expect(html).toContain('data-item-modal')
+    expect(html).toContain("Use during a blown tire to patch it on the spot.")
+  })
+})
