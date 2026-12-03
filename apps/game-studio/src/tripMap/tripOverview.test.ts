@@ -57,7 +57,7 @@ describe("renderTripOverviewHtml", () => {
     expect(html).not.toContain("<h2>Checks</h2>")
     expect(html).toContain('class="road-sign"')
     expect(html).toContain('data-diagram-action="zoom-in"')
-    expect(html).toContain("ETA ~+")
+    expect(html).toContain('class="eta-pill">~+')
   })
 
   it("consolidates closely spaced markers on long trips into a cluster badge", () => {
@@ -97,5 +97,21 @@ describe("renderTripOverviewHtml", () => {
     expect(html).toContain('data-item-id="road-trip:fix-a-flat"')
     expect(html).toContain('data-item-modal')
     expect(html).toContain("Use during a blown tire to patch it on the spot.")
+  })
+
+  it("lays out roads as a vertical scroll with proportional segments, collapsed details, and focusable alternate rails", () => {
+    const map = mustParse(SAMPLE_BRANCH_MAP)
+    const html = renderTripOverviewHtml(map, new Map())
+
+    expect(html).toContain('class="roads-board"')
+    expect(html).toContain('class="road-segment"')
+    expect(html).toContain('data-road-lane="main" data-focused="true"')
+    expect(html).toContain('data-road-lane="scenic-byway" data-focused="false"')
+    expect(html).toContain('data-focus-route="scenic-byway"')
+    expect(html).toContain('<details class="collapsible"><summary>Shop')
+    expect(html).toContain('<details class="collapsible"><summary>Services (Gas)</summary>')
+    expect(html).toContain('id="fork-scenic-byway"')
+    expect(html).toContain('id="fork-detour"')
+    expect(html).toContain("card-gated")
   })
 })

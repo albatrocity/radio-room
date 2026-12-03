@@ -18,7 +18,12 @@ import {
   type TripSite,
 } from "@repo/road-trip-map"
 import { trackLayout, type TrackRow } from "./branchesDraft"
-import { projectFuel, siteArrivalEstimates, type FuelProjection } from "./tripMapDraft"
+import {
+  eventArrivalEstimates,
+  projectFuel,
+  siteArrivalEstimates,
+  type FuelProjection,
+} from "./tripMapDraft"
 
 export type OverviewItemInfo = {
   name: string
@@ -128,13 +133,13 @@ function describeOutcomeHtml(
   let body: string
   switch (outcome.kind) {
     case "unlock":
-      body = `Unlock layer ${esc(layerDisplayName(map, outcome.layer))}`
+      body = `<span class="outcome-pill outcome-layer">Unlock layer ${esc(layerDisplayName(map, outcome.layer))}</span>`
       break
     case "lock":
-      body = `Lock layer ${esc(layerDisplayName(map, outcome.layer))}`
+      body = `<span class="outcome-pill outcome-layer">Lock layer ${esc(layerDisplayName(map, outcome.layer))}</span>`
       break
     case "divert":
-      body = `Divert to ${esc(routeDisplayName(map, outcome.route))}`
+      body = `<span class="outcome-pill outcome-divert">Divert to ${esc(routeDisplayName(map, outcome.route))}</span>`
       break
     case "give-key": {
       const chip = renderItemChip(tripKeyItemDefinitionId(outcome.key), dir, keyDisplayName(map, outcome.key))
@@ -197,14 +202,18 @@ function renderRouteDiagram(
   rows: TrackRow[],
   scale: number,
   arrivals: ReadonlyMap<string, number>,
+  fuel: FuelProjection,
 ): string {
   const padLeft = 155
   const padRight = 44
   const padTop = 34
   const rowHeight = 76
+  const fuelGap = 16
+  const fuelBandH = 54
   const trackWidth = Math.max(760, Math.min(2400, Math.round(scale * 14)))
   const width = padLeft + trackWidth + padRight
-  const height = padTop + rows.length * rowHeight + 24
+  const fuelTop = padTop + rows.length * rowHeight + fuelGap
+  const height = fuelTop + fuelBandH + 22
 
   const xOf = (mile: number) => padLeft + (mile / scale) * trackWidth
   const yOf = (rowIndex: number) => padTop + rowIndex * rowHeight + 26
@@ -335,6 +344,35 @@ function renderRouteDiagram(
     })
   })
 
+  const mainMiles = routeMiles(map.route)
+  const fuelW = Math.max(1, xOf(mainMiles) - padLeft)
+  const fuelY = (gallons: number) =>
+    fuelTop + (fuel.tankGallons > 0 ? fuelBandH - (gallons / fuel.tankGallons) * fuelBandH : fuelBandH)
+  const lowY = fuelTop + fuelBandH - fuel.lowPct * fuelBandH
+  const fuelPoints = fuel.points
+    .map((p) => `${xOf(p.mile).toFixed(1)},${fuelY(p.gallons).toFixed(1)}`)
+    .join(" ")
+  const fuelStopMarks = fuel.stops
+    .map((stop) => {
+      const sx = xOf(stop.mile).toFixed(1)
+      const label = stop.stops ? `⛽ ${stop.name}` : `· ${stop.name}`
+      const fill = stop.stops ? "#111827" : "#6b7280"
+      return `<line x1="${sx}" y1="${fuelTop}" x2="${sx}" y2="${fuelTop + fuelBandH}" stroke="#d1d5db" stroke-width="1" stroke-dasharray="2 2" />
+        <text x="${sx}" y="${fuelTop + fuelBandH + 13}" text-anchor="middle" font-size="9.5" fill="${fill}">${esc(label)}</text>`
+    })
+    .join("\n        ")
+  const dryLine =
+    fuel.emptyAtMile !== null
+      ? `<line x1="${xOf(fuel.emptyAtMile).toFixed(1)}" y1="${fuelTop}" x2="${xOf(fuel.emptyAtMile).toFixed(1)}" y2="${fuelTop + fuelBandH}" stroke="#dc2626" stroke-width="2" stroke-dasharray="4 3" />`
+      : ""
+  const fuelStatusText =
+    fuel.emptyAtMile !== null
+      ? `Runs dry at mile ${fuel.emptyAtMile.toFixed(1)}`
+      : fuel.lowAtMile !== null
+        ? `Low at mile ${fuel.lowAtMile.toFixed(1)}`
+        : "Never low"
+  const fuelStatusClass = fuel.emptyAtMile !== null ? "status-danger" : "status-muted"
+
   return `<figure class="diagram">
   <div class="diagram-toolbar" aria-label="Diagram zoom and pan controls">
     <button type="button" data-diagram-action="zoom-out" title="Zoom out">−</button>
@@ -345,10 +383,19 @@ function renderRouteDiagram(
   </div>
   <div class="diagram-viewport" data-diagram-viewport>
     <div class="diagram-stage" data-diagram-stage>
-      <svg viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="img" aria-label="Trip route diagram">
+      <svg viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="img" aria-label="Trip route and fuel diagram">
         ${connectors.join("\n        ")}
         ${roads.join("\n        ")}
         ${pins.join("\n        ")}
+        <g aria-label="Gas along the main road if nobody votes">
+          <text x="8" y="${(fuelTop + 18).toFixed(1)}" font-size="11.5" font-weight="600" fill="#111827">Fuel (main)</text>
+          <text x="8" y="${(fuelTop + 32).toFixed(1)}" font-size="9.5" fill="#6b7280">if nobody votes</text>
+          <rect x="${padLeft}" y="${fuelTop}" width="${fuelW.toFixed(1)}" height="${fuelBandH}" fill="#f9fafb" stroke="#e5e7eb" />
+          <rect x="${padLeft}" y="${lowY.toFixed(1)}" width="${fuelW.toFixed(1)}" height="${(fuelTop + fuelBandH - lowY).toFixed(1)}" fill="#ffedd5" />
+          ${fuelStopMarks}
+          <polyline points="${fuelPoints}" fill="none" stroke="#16a34a" stroke-width="2.5" />
+          ${dryLine}
+        </g>
       </svg>
     </div>
   </div>
@@ -359,60 +406,7 @@ function renderRouteDiagram(
     <span><i class="swatch swatch-layer"></i> Layer-gated</span>
     <span>▲ Mile event</span>
     <span><span class="legend-cluster">N</span> Consolidated stops</span>
-  </figcaption>
-</figure>`
-}
-
-function renderFuelCurve(map: TripMap, fuel: FuelProjection): string {
-  const miles = routeMiles(map.route)
-  const chartW = 800
-  const chartH = 90
-  const padX = 16
-  const padTop = 22
-  const padBottom = 14
-  const plotW = chartW - padX * 2
-  const plotH = chartH - padTop - padBottom
-
-  const x = (mile: number) => padX + (miles > 0 ? (mile / miles) * plotW : 0)
-  const y = (gallons: number) =>
-    padTop + (fuel.tankGallons > 0 ? plotH - (gallons / fuel.tankGallons) * plotH : plotH)
-  const lowY = padTop + plotH - fuel.lowPct * plotH
-  const points = fuel.points.map((p) => `${x(p.mile).toFixed(1)},${y(p.gallons).toFixed(1)}`).join(" ")
-
-  const stopMarks = fuel.stops
-    .map((stop) => {
-      const sx = x(stop.mile).toFixed(1)
-      const label = stop.stops ? `⛽ ${stop.name}` : `· ${stop.name}`
-      const fill = stop.stops ? "#111827" : "#6b7280"
-      return `<line x1="${sx}" y1="${padTop}" x2="${sx}" y2="${padTop + plotH}" stroke="#d1d5db" stroke-width="1" stroke-dasharray="2 2" />
-    <text x="${sx}" y="14" text-anchor="middle" font-size="10" fill="${fill}">${esc(label)}</text>`
-    })
-    .join("\n    ")
-
-  const dryLine =
-    fuel.emptyAtMile !== null
-      ? `<line x1="${x(fuel.emptyAtMile).toFixed(1)}" y1="${padTop}" x2="${x(fuel.emptyAtMile).toFixed(1)}" y2="${padTop + plotH}" stroke="#dc2626" stroke-width="2" stroke-dasharray="4 3" />`
-      : ""
-
-  const statusText =
-    fuel.emptyAtMile !== null
-      ? `Runs dry at mile ${fuel.emptyAtMile.toFixed(1)}`
-      : fuel.lowAtMile !== null
-        ? `Low at mile ${fuel.lowAtMile.toFixed(1)}`
-        : "Never low"
-  const statusClass = fuel.emptyAtMile !== null ? "status-danger" : "status-muted"
-
-  return `<figure class="fuel-chart">
-  <svg viewBox="0 0 ${chartW} ${chartH}" width="100%" role="img" aria-label="Gas along the main road if nobody votes">
-    <rect x="${padX}" y="${padTop}" width="${plotW}" height="${plotH}" fill="#f9fafb" stroke="#e5e7eb" />
-    <rect x="${padX}" y="${lowY.toFixed(1)}" width="${plotW}" height="${(padTop + plotH - lowY).toFixed(1)}" fill="#ffedd5" />
-    ${stopMarks}
-    <polyline points="${points}" fill="none" stroke="#16a34a" stroke-width="2.5" />
-    ${dryLine}
-  </svg>
-  <figcaption class="fuel-caption">
-    <span>Gas on the main road if nobody votes (nothing unlocked)</span>
-    <span class="${statusClass}">${esc(statusText)}</span>
+    <span class="legend-fuel ${fuelStatusClass}">⛽ ${esc(fuelStatusText)}</span>
   </figcaption>
 </figure>`
 }
@@ -520,20 +514,15 @@ function renderSiteCard(
   map: TripMap,
   site: TripSite,
   dir: ItemDirectory,
-  arrivalMs: number | undefined,
 ): string {
   const keyName = (id: string) => keyDisplayName(map, id)
   const badges: string[] = []
   badges.push(`mile ${round1(site.mile)}`)
-  if (arrivalMs !== undefined) {
-    badges.push(`ETA ${formatArrivalMinutes(arrivalMs)}`)
-  }
   badges.push(routeDisplayName(map, siteRoute(site)))
   if (site.role === "destination") badges.push("Destination")
   else if (site.mandatory) badges.push("Mandatory")
   else badges.push("Optional")
   if (site.secret === false) badges.push("Visible ahead (?)")
-  if (site.layer) badges.push(`Layer: ${layerDisplayName(map, site.layer)}`)
 
   const parkMinutes = site.parkMinutes ?? map.tuning.parkMinutes
   badges.push(`Park ${round1(parkMinutes)} min`)
@@ -550,7 +539,10 @@ function renderSiteCard(
     </div>
   </div>`)
 
-  parts.push(`<div class="badges">${badges.map((b) => `<span class="badge">${esc(b)}</span>`).join("")}</div>`)
+  const badgeHtml = badges
+    .map((b) => `<span class="badge${b.startsWith("Layer:") ? " badge-layer" : ""}">${esc(b)}</span>`)
+    .join("")
+  parts.push(`<div class="badges">${badgeHtml}</div>`)
 
   if (isHttpsUrl(site.imageUrl)) {
     parts.push(`<img class="site-img" src="${esc(site.imageUrl)}" alt="${esc(site.name)}" />`)
@@ -607,29 +599,32 @@ function renderSiteCard(
   }
 
   if (site.lore) {
-    parts.push(`<div class="sub"><h5>Lore</h5><p class="prose">${esc(site.lore)}</p></div>`)
+    parts.push(
+      `<details class="collapsible"><summary>Lore</summary><div class="collapsible-body"><p class="prose">${esc(site.lore)}</p></div></details>`,
+    )
   }
 
-  // Shop
-  if (site.shop) {
+  // Shop (offers + physical media records)
+  const pm = site.services?.physicalMedia
+  if (site.shop || pm) {
     const shopMeta: string[] = []
-    if (site.shop.title) shopMeta.push(`Title: ${site.shop.title}`)
-    if (site.shop.buybackRate !== undefined) {
+    if (site.shop?.title) shopMeta.push(`Title: ${site.shop.title}`)
+    if (site.shop?.buybackRate !== undefined) {
       shopMeta.push(`Buyback: ${Math.round(site.shop.buybackRate * 100)}%`)
     }
-    if (site.shop.sample) {
+    if (site.shop?.sample) {
       shopMeta.push(`Sample: ${site.shop.sample.count} picks (${site.shop.sample.weights} weights)`)
-    } else if (site.shop.offers && site.shop.offers.length > 0) {
+    } else if (site.shop?.offers && site.shop.offers.length > 0) {
       shopMeta.push("Shelf: all offers shown")
     }
     const shopParts: string[] = []
     if (shopMeta.length > 0) {
       shopParts.push(`<div class="muted">${esc(shopMeta.join(" · "))}</div>`)
     }
-    if (site.shop.openingMessage) {
+    if (site.shop?.openingMessage) {
       shopParts.push(`<p class="prose"><em>"${esc(site.shop.openingMessage)}"</em></p>`)
     }
-    if (site.shop.offers && site.shop.offers.length > 0) {
+    if (site.shop?.offers && site.shop.offers.length > 0) {
       const offerItems = site.shop.offers
         .map((offer) => {
           const chip = renderItemChip(offer.definitionId, dir)
@@ -641,24 +636,12 @@ function renderSiteCard(
         .join("")
       shopParts.push(`<ul>${offerItems}</ul>`)
     }
-    parts.push(`<div class="sub"><h5>Shop</h5>${shopParts.join("")}</div>`)
-  }
-
-  // Services
-  if (site.services) {
-    const svcLines: string[] = []
-    if (site.services.gas) {
-      svcLines.push(`<li><strong>Gas:</strong> ${site.services.gas.pricePerGallon} coins/gal (base)</li>`)
-    }
-    if (site.services.mechanic) {
-      svcLines.push(`<li><strong>Mechanic:</strong> tow destination for engine repairs</li>`)
-    }
-    if (site.services.physicalMedia) {
-      const pm = site.services.physicalMedia
+    if (pm) {
+      const recLines: string[] = []
       if (pm.library) {
         const fmts = pm.library.formats?.join(", ") || "all formats"
         const genres = pm.library.genres?.join(", ") || "all genres"
-        svcLines.push(`<li><strong>Record library:</strong> ${esc(fmts)} · ${esc(genres)}</li>`)
+        recLines.push(`<li><strong>Record library:</strong> ${esc(fmts)} · ${esc(genres)}</li>`)
       }
       if ("picks" in pm && pm.picks && pm.picks.length > 0) {
         const pickItems = pm.picks
@@ -668,11 +651,42 @@ function renderSiteCard(
             return `<li>${esc(p.artist)} — <em>${esc(p.title)}</em>${meta ? ` (${esc(meta)})` : ""}${esc(lore)}</li>`
           })
           .join("")
-        svcLines.push(`<li><strong>Record picks:</strong><ul>${pickItems}</ul></li>`)
+        recLines.push(`<li><strong>Record picks:</strong><ul>${pickItems}</ul></li>`)
+      }
+      if (recLines.length > 0) {
+        shopParts.push(`<ul>${recLines.join("")}</ul>`)
       }
     }
+    const offerCount = site.shop?.offers?.length ?? 0
+    const shopSummary = [
+      site.shop?.title ? `Shop: ${site.shop.title}` : "Shop",
+      offerCount > 0 ? `${offerCount} ${offerCount === 1 ? "offer" : "offers"}` : null,
+      pm ? "Records" : null,
+    ]
+      .filter(Boolean)
+      .join(" · ")
+    parts.push(
+      `<details class="collapsible"><summary>${esc(shopSummary)}</summary><div class="collapsible-body">${shopParts.join("")}</div></details>`,
+    )
+  }
+
+  // Services (gas, mechanic)
+  if (site.services) {
+    const svcLines: string[] = []
+    const svcTags: string[] = []
+    if (site.services.gas) {
+      svcTags.push("Gas")
+      svcLines.push(`<li><strong>Gas:</strong> ${site.services.gas.pricePerGallon} coins/gal (base)</li>`)
+    }
+    if (site.services.mechanic) {
+      svcTags.push("Mechanic")
+      svcLines.push(`<li><strong>Mechanic:</strong> tow destination for engine repairs</li>`)
+    }
     if (svcLines.length > 0) {
-      parts.push(`<div class="sub"><h5>Services</h5><ul>${svcLines.join("")}</ul></div>`)
+      const svcSummary = `Services (${svcTags.join(", ")})`
+      parts.push(
+        `<details class="collapsible"><summary>${esc(svcSummary)}</summary><div class="collapsible-body"><ul>${svcLines.join("")}</ul></div></details>`,
+      )
     }
   }
 
@@ -690,7 +704,8 @@ function renderSiteCard(
     parts.push(`<div class="sub"><h5>On departure</h5><ul>${items}</ul></div>`)
   }
 
-  return `<article id="site-${esc(site.id)}" class="card site-card">${parts.join("\n")}</article>`
+  const gatedClass = site.layer ? " card-gated" : ""
+  return `<article id="site-${esc(site.id)}" class="card site-card${gatedClass}" data-mile="${site.mile}">${parts.join("\n")}</article>`
 }
 
 function renderResolutionStep(
@@ -773,12 +788,11 @@ function renderEventCard(
   } else {
     badges.push("Effect: narrative only")
   }
-  if (event.layer) badges.push(`Layer: ${layerDisplayName(map, event.layer)}`)
 
   const parts: string[] = []
   parts.push(`<div class="card-header">
     <h4>${esc(event.icon)} ${esc(event.name)} <span class="id-tag">${esc(event.id)}</span></h4>
-    <div class="badges">${badges.map((b) => `<span class="badge">${esc(b)}</span>`).join("")}</div>
+    <div class="badges">${badges.map((b) => `<span class="badge${b.startsWith("Layer:") ? " badge-layer" : ""}">${esc(b)}</span>`).join("")}</div>
   </div>`)
 
   if (event.narrative) {
@@ -804,7 +818,57 @@ function renderEventCard(
     parts.push(`<div class="sub"><h5>Resolution</h5><ol>${items}</ol></div>`)
   }
 
-  return `<article id="event-${esc(event.id)}" class="card event-card">${parts.join("\n")}</article>`
+  const mileAttr = event.mile !== undefined ? ` data-mile="${event.mile}"` : ""
+  const gatedClass = event.layer ? " card-gated" : ""
+  return `<article id="event-${esc(event.id)}" class="card event-card${gatedClass}"${mileAttr}>${parts.join("\n")}</article>`
+}
+
+function renderForkCard(
+  map: TripMap,
+  alt: NonNullable<TripMap["routes"]>[number],
+  outline: TripFlowOutline,
+): string {
+  const flowRoute = outline.routes.find((r) => r.id === alt.id)
+  const isOutcome = alt.entry.kind === "outcome"
+  const badges: string[] = [
+    `mile ${round1(alt.from.mile)}`,
+    isOutcome ? "Outcome / divert fork" : "Vote fork",
+    `${round1(alt.driveMinutes)} min`,
+  ]
+
+  let detailHtml: string
+  if (alt.entry.kind === "vote") {
+    const q = alt.entry.question ? `"${alt.entry.question}"` : `Take ${alt.name}?`
+    const lead = alt.entry.leadMinutes ?? map.tuning.skipPoll.leadMinutes
+    const bits = [
+      `lead ${round1(lead)} min`,
+      `default: ${alt.entry.default === "take" ? "take it" : "stay"}`,
+      alt.entry.mystery ? "mystery" : null,
+    ].filter(Boolean)
+    detailHtml = `<p class="prose"><strong>Fork poll:</strong> ${esc(q)}</p><div class="muted">${esc(bits.join(" · "))}</div>`
+  } else {
+    const diverted = flowRoute?.divertedBy ?? []
+    const text =
+      diverted.length > 0
+        ? `Taken when diverted by ${diverted.join(", ")}.`
+        : "Taken only when diverted by an outcome (nothing diverts to it yet)."
+    detailHtml = `<p class="prose">${esc(text)}</p>`
+  }
+
+  const gatedClass = alt.layer ? " card-gated" : ""
+  const kindClass = isOutcome ? " fork-card-outcome" : " fork-card-vote"
+  const badgeHtml = badges
+    .map((b) => `<span class="badge${b.startsWith("Layer:") ? " badge-layer" : ""}">${esc(b)}</span>`)
+    .join("")
+
+  return `<article id="fork-${esc(alt.id)}" class="card fork-card${kindClass}${gatedClass}" data-mile="${alt.from.mile}">
+    <div class="card-header">
+      <h4>${esc(alt.icon ?? "🛣️")} Fork: ${esc(alt.name)}</h4>
+      <button type="button" class="lane-back-btn" data-focus-route="${esc(alt.id)}">Focus route →</button>
+    </div>
+    <div class="badges">${badgeHtml}</div>
+    ${detailHtml}
+  </article>`
 }
 
 function renderRoadsSection(
@@ -812,13 +876,21 @@ function renderRoadsSection(
   rows: TrackRow[],
   dir: ItemDirectory,
   arrivals: ReadonlyMap<string, number>,
+  eventArrivals: ReadonlyMap<string, number | null>,
+  outline: TripFlowOutline,
 ): string {
-  const sections: string[] = []
+  const altById = new Map((map.routes ?? []).map((r) => [r.id, r]))
+  const mainLength = Math.max(1, rows.find((r) => r.route === MAIN_ROUTE_ID)?.length ?? routeMiles(map.route))
+  const pxPerMile = Math.max(4, Math.min(22, 520 / mainLength))
 
-  for (const row of rows) {
+  const segmentHeight = (deltaMiles: number) =>
+    Math.round(Math.max(60, Math.min(400, deltaMiles * pxPerMile)))
+
+  const lanes = rows.map((row) => {
     type RoadEntry =
       | { kind: "site"; mile: number; site: TripSite }
       | { kind: "event"; mile: number; event: TripEvent }
+      | { kind: "fork"; mile: number; route: NonNullable<TripMap["routes"]>[number] }
 
     const entries: RoadEntry[] = [
       ...map.sites
@@ -827,34 +899,155 @@ function renderRoadsSection(
       ...(map.events ?? [])
         .filter((e) => eventTrigger(e) === "mile" && e.mile !== undefined && siteRoute(e) === row.route)
         .map((event) => ({ kind: "event" as const, mile: event.mile!, event })),
+      ...(map.routes ?? [])
+        .filter((r) => (r.from.route ?? MAIN_ROUTE_ID) === row.route)
+        .map((route) => ({ kind: "fork" as const, mile: route.from.mile, route })),
     ].sort((a, b) => a.mile - b.mile)
 
-    const cards =
+    const alt = altById.get(row.route)
+    const isMain = row.route === MAIN_ROUTE_ID
+    const forkKind = isMain ? "main" : alt?.entry.kind === "outcome" ? "outcome" : "vote"
+    const isLayerGated = Boolean(alt?.layer)
+    const routeName = routeDisplayName(map, row.route)
+
+    let forkSummary = `${round1(row.length)} mi`
+    if (alt) {
+      const parentName = routeDisplayName(map, alt.from.route ?? MAIN_ROUTE_ID)
+      const endText =
+        alt.end.kind === "rejoin"
+          ? `rejoins ${routeDisplayName(map, alt.end.route ?? alt.from.route ?? MAIN_ROUTE_ID)} at mi ${round1(alt.end.mile)}`
+          : "own destination"
+      forkSummary = `Forks off ${parentName} at mi ${round1(alt.from.mile)} · ${round1(row.length)} mi · ${endText}`
+    }
+
+    // Vertical spine of cards spaced by relative mile distance
+    const spineParts: string[] = []
+    let prevMile = 0
+    for (const entry of entries) {
+      const delta = Math.max(0, entry.mile - prevMile)
+      const h = segmentHeight(delta)
+      const deltaLabel = delta > 0.05 ? `+${round1(delta)} mi` : ""
+      spineParts.push(
+        `<div class="road-segment" style="height:${h}px">${deltaLabel ? `<span class="road-delta">${esc(deltaLabel)}</span>` : ""}</div>`,
+      )
+      let etaMs: number | undefined
+      let entryLayer: string | undefined
+      if (entry.kind === "site") {
+        etaMs = arrivals.get(entry.site.id)
+        entryLayer = entry.site.layer
+      } else if (entry.kind === "event") {
+        const evEta = eventArrivals.get(entry.event.id)
+        if (evEta !== null && evEta !== undefined) etaMs = evEta
+        entryLayer = entry.event.layer
+      } else {
+        entryLayer = entry.route.layer
+      }
+      const cardHtml =
+        entry.kind === "site"
+          ? renderSiteCard(map, entry.site, dir)
+          : entry.kind === "event"
+            ? renderEventCard(map, entry.event, dir)
+            : renderForkCard(map, entry.route, outline)
+      const etaPill =
+        etaMs !== undefined
+          ? `<span class="eta-pill">${esc(formatArrivalMinutes(etaMs))}</span>`
+          : `<span class="eta-pill eta-pill-muted">mi ${round1(entry.mile)}</span>`
+      const mileSub = etaMs !== undefined ? `<span class="eta-mile">mi ${round1(entry.mile)}</span>` : ""
+      const layerPill = entryLayer
+        ? `<span class="badge badge-layer timeline-layer" title="Layer: ${esc(layerDisplayName(map, entryLayer))}">${esc(layerDisplayName(map, entryLayer))}</span>`
+        : ""
+      spineParts.push(
+        `<div class="timeline-row"><div class="timeline-gutter"><div class="timeline-time">${etaPill}${mileSub}</div>${layerPill}</div><div class="timeline-content">${cardHtml}</div></div>`,
+      )
+      prevMile = entry.mile
+    }
+    const tailDelta = Math.max(0, row.length - prevMile)
+    if (tailDelta > 0.05) {
+      spineParts.push(
+        `<div class="road-segment road-segment-tail" style="height:${segmentHeight(tailDelta)}px"><span class="road-delta">+${round1(tailDelta)} mi</span></div>`,
+      )
+    }
+    const spineHtml =
       entries.length > 0
-        ? entries
-            .map((entry) =>
-              entry.kind === "site"
-                ? renderSiteCard(map, entry.site, dir, arrivals.get(entry.site.id))
-                : renderEventCard(map, entry.event, dir),
-            )
-            .join("\n")
+        ? spineParts.join("\n")
         : `<p class="muted">No sites or events on this road.</p>`
 
-    sections.push(`<div class="road-group">
-      <h3>${esc(routeDisplayName(map, row.route))} <span class="muted">(${round1(row.length)} mi)</span></h3>
-      ${cards}
-    </div>`)
-  }
+    // Thin vertical rail representation when unfocused (aligned to main road's fork/rejoin miles via script)
+    const forkMileAttr = !isMain ? ` data-fork-mile="${row.x}"` : ""
+    const rejoinMile =
+      !isMain && row.end && "route" in row.end
+        ? (rows.find((r) => r.route === row.end!.route)?.x ?? 0) + row.end.mile
+        : null
+    const rejoinMileAttr = rejoinMile !== null ? ` data-rejoin-mile="${rejoinMile}"` : ""
+    const railStyleAttr = !isMain
+      ? (() => {
+          const startPct = Math.max(0, Math.min(92, (row.x / mainLength) * 100))
+          const endMile = rejoinMile !== null ? rejoinMile : mainLength
+          const spanPct = Math.max(4, Math.min(100 - startPct, ((endMile - row.x) / mainLength) * 100))
+          return ` style="top:${startPct.toFixed(2)}%;height:${spanPct.toFixed(2)}%"`
+        })()
+      : ""
+    const railEntries = entries.filter((e) => e.kind !== "fork")
+    const railDots = railEntries
+      .map((entry) => {
+        const pct = row.length > 0 ? Math.max(4, Math.min(96, (entry.mile / row.length) * 100)) : 50
+        const dotClass = entry.kind === "event" ? "rail-dot rail-dot-event" : "rail-dot"
+        const tip =
+          entry.kind === "site"
+            ? `${entry.site.icon} ${entry.site.name} (mi ${round1(entry.mile)})`
+            : `${entry.event.icon} ${entry.event.name} (mi ${round1(entry.mile)})`
+        return `<span class="${dotClass}" style="top:${pct.toFixed(1)}%" title="${esc(tip)}"></span>`
+      })
+      .join("")
+
+    let endCapHtml = `<div class="road-end-cap" data-mile="${row.length}"></div>`
+    if (alt) {
+      if (alt.end.kind === "rejoin") {
+        const targetId = alt.end.route ?? alt.from.route ?? MAIN_ROUTE_ID
+        const targetName = routeDisplayName(map, targetId)
+        endCapHtml = `<button type="button" class="road-rejoin-cap" data-focus-route="${esc(targetId)}" data-mile="${row.length}">← Rejoins ${esc(targetName)} at mi ${round1(alt.end.mile)}</button>`
+      } else {
+        endCapHtml = `<div class="road-start-cap" data-mile="${row.length}">Ends at own destination</div>`
+      }
+    }
+
+    return `<div class="road-lane lane-${forkKind}${isLayerGated ? " lane-gated" : ""}" data-road-lane="${esc(row.route)}" data-focused="${isMain ? "true" : "false"}">
+      <button type="button" class="lane-rail" data-focus-route="${esc(row.route)}"${forkMileAttr}${rejoinMileAttr}${railStyleAttr} title="Click to focus ${esc(routeName)} (${esc(forkSummary)})">
+        <span class="rail-header">${esc(routeName)}</span>
+        <span class="rail-meta">${esc(isMain ? `${round1(row.length)} mi` : `mi ${round1(row.x)}`)}</span>
+        <span class="rail-line">${railDots}</span>
+        <span class="rail-count">${railEntries.length} ${railEntries.length === 1 ? "stop" : "stops"}</span>
+      </button>
+      <div class="lane-expanded">
+        <div class="lane-head">
+          <div>
+            <h3>${esc(routeName)}</h3>
+            <div class="muted">${esc(forkSummary)}</div>
+          </div>
+          ${!isMain ? `<button type="button" class="lane-back-btn" data-focus-route="${MAIN_ROUTE_ID}">Back to Main road</button>` : ""}
+        </div>
+        <div class="road-spine" data-road-spine="${esc(row.route)}">
+          <div class="road-start-cap" data-mile="0">Start · mi 0</div>
+          ${spineHtml}
+          ${endCapHtml}
+        </div>
+      </div>
+    </div>`
+  })
 
   const fuelEvents = (map.events ?? []).filter((e) => eventTrigger(e) === "fuel")
-  if (fuelEvents.length > 0) {
-    sections.push(`<div class="road-group">
-      <h3>Fuel events</h3>
-      ${fuelEvents.map((e) => renderEventCard(map, e, dir)).join("\n")}
-    </div>`)
-  }
+  const fuelSection =
+    fuelEvents.length > 0
+      ? `<div class="road-group">
+          <h3>Fuel events</h3>
+          ${fuelEvents.map((e) => renderEventCard(map, e, dir)).join("\n")}
+        </div>`
+      : ""
 
-  return sections.join("\n")
+  return `<div class="roads-board" data-roads-board>
+    ${lanes.join("\n")}
+  </div>
+  ${fuelSection}`
 }
 
 const STYLES = `
@@ -879,7 +1072,8 @@ ul, ol { margin: 4px 0 8px; padding-left: 20px; }
 .muted { color: #6b7280; font-size: 13px; }
 .masthead { border-bottom: 2px solid #111827; padding-bottom: 14px; margin-bottom: 20px; }
 .stats { display: flex; flex-wrap: wrap; gap: 10px 18px; font-size: 13px; color: #374151; margin-top: 8px; }
-.diagram, .fuel-chart { margin: 0; padding: 12px; border: 1px solid #e5e7eb; border-radius: 6px; background: #ffffff; }
+.diagram { margin: 0; padding: 12px; border: 1px solid #e5e7eb; border-radius: 6px; background: #ffffff; }
+.fuel-chart { margin: 12px 0 0; padding: 12px; border: 1px solid #e5e7eb; border-radius: 6px; background: #ffffff; }
 .diagram-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 8px; font-size: 12px; }
 .diagram-toolbar button { border: 1px solid #d1d5db; background: #f9fafb; color: #111827; border-radius: 4px; padding: 2px 8px; cursor: pointer; font-size: 12px; }
 .diagram-toolbar button:hover { background: #e5e7eb; }
@@ -897,6 +1091,7 @@ ul, ol { margin: 4px 0 8px; padding-left: 20px; }
 .swatch-outcome { border-top: 2px dashed #b45309; height: 0; }
 .swatch-layer { border-top: 2px dashed #7c3aed; height: 0; }
 .legend-cluster { display: inline-block; background: #1f6f43; color: #ffffff; border-radius: 999px; padding: 0 6px; font-size: 10px; font-weight: 700; margin-right: 4px; }
+.legend-fuel { margin-left: auto; }
 .status-danger { color: #dc2626; font-weight: 600; }
 .status-muted { color: #4b5563; }
 .flow-group { margin-bottom: 14px; }
@@ -910,6 +1105,13 @@ th { background: #f9fafb; font-weight: 600; }
 .card { border: 1px solid #d1d5db; border-radius: 6px; padding: 14px 16px; margin-bottom: 14px; break-inside: avoid; }
 .event-card { border-left: 4px solid #dc2626; }
 .site-card { border-left: 4px solid #1f6f43; }
+.fork-card-vote { border-left: 4px solid #2563eb; background: #eff6ff; }
+.fork-card-outcome { border-left: 4px dashed #b45309; background: #fffbeb; }
+.card-gated { border-left: 4px solid #7c3aed; }
+.badge-layer { background: #ede9fe; color: #5b21b6; border: 1.5px solid #7c3aed; font-weight: 600; }
+.outcome-pill { display: inline-block; font-size: 12px; font-weight: 600; padding: 1px 7px; border-radius: 4px; }
+.outcome-layer { background: #ede9fe; color: #5b21b6; border: 1px solid #7c3aed; }
+.outcome-divert { background: #fffbeb; color: #92400e; border: 1px solid #d97706; }
 .road-sign {
   background: #1f6f43;
   color: #ffffff;
@@ -963,9 +1165,83 @@ th { background: #f9fafb; font-weight: 600; }
 .item-modal-meta { font-size: 12px; color: #6b7280; margin-bottom: 10px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .item-modal-desc { font-size: 14px; color: #111827; margin: 0 0 8px; white-space: pre-wrap; }
 .item-modal-note { font-size: 12.5px; color: #4b5563; margin: 0; font-style: italic; }
+.collapsible { margin-top: 8px; border: 1px solid #e5e7eb; border-radius: 5px; background: #f9fafb; }
+.collapsible summary { padding: 5px 10px; font-size: 12.5px; font-weight: 600; color: #374151; cursor: pointer; user-select: none; }
+.collapsible[open] summary { border-bottom: 1px solid #e5e7eb; }
+.collapsible-body { padding: 8px 10px; background: #ffffff; border-radius: 0 0 5px 5px; }
+.route-switcher { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 12px; }
+.route-tab { border: 1px solid #d1d5db; background: #f9fafb; color: #374151; border-radius: 999px; padding: 3px 10px; font-size: 12px; cursor: pointer; }
+.route-tab[data-active="true"] { background: #1f6f43; border-color: #1f6f43; color: #ffffff; font-weight: 600; }
+.roads-section { margin-top: 28px; }
+.roads-board { display: flex; align-items: stretch; gap: 14px; }
+.road-lane[data-focused="true"] { flex: 1 1 0; min-width: 0; }
+.road-lane[data-focused="true"] > .lane-rail { display: none; }
+.road-lane[data-focused="false"] { position: relative; flex: 0 0 42px; display: flex; flex-direction: column; align-items: center; }
+.road-lane[data-focused="false"] > .lane-expanded { display: none; }
+.lane-rail {
+  width: 38px;
+  min-height: 110px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 2px;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  background: #f9fafb;
+  color: #374151;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+.road-lane[data-focused="false"] > .lane-rail[data-fork-mile] { position: absolute; left: 2px; top: 0; }
+.road-lane[data-road-lane="main"] > .lane-rail { height: 100%; min-height: 220px; }
+.lane-rail:hover { background: #ecfdf5; border-color: #6ee7b7; }
+.rail-header { font-size: 11px; font-weight: 600; line-height: 1.1; writing-mode: vertical-rl; text-orientation: mixed; white-space: nowrap; }
+.rail-meta { font-size: 10px; color: #6b7280; writing-mode: vertical-rl; text-orientation: mixed; white-space: nowrap; }
+.rail-count { font-size: 9.5px; color: #6b7280; writing-mode: vertical-rl; text-orientation: mixed; white-space: nowrap; }
+.rail-line { position: relative; flex: 1 1 180px; width: 4px; border-radius: 2px; background: #9ca3af; margin: 4px 0; }
+.lane-vote .rail-line { background: #2563eb; }
+.lane-outcome .rail-line { background: repeating-linear-gradient(to bottom, #b45309 0 6px, transparent 6px 10px); }
+.lane-gated .rail-line { background: repeating-linear-gradient(to bottom, #7c3aed 0 6px, transparent 6px 10px); }
+.rail-dot { position: absolute; left: 50%; transform: translate(-50%, -50%); width: 10px; height: 10px; border-radius: 50%; background: #ffffff; border: 2px solid #1f6f43; }
+.rail-dot-event { border-color: #dc2626; background: #fef2f2; }
+.lane-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; }
+.lane-head h3 { margin: 0; }
+.lane-back-btn { border: 1px solid #d1d5db; background: #f9fafb; color: #111827; border-radius: 5px; padding: 4px 10px; font-size: 12px; cursor: pointer; }
+.lane-back-btn:hover { background: #e5e7eb; }
+.road-spine { display: flex; flex-direction: column; align-items: stretch; }
+.road-start-cap { align-self: center; margin-left: 108px; font-size: 11px; font-weight: 600; color: #4b5563; background: #f3f4f6; border: 1px solid #d1d5db; border-radius: 999px; padding: 2px 10px; }
+.road-rejoin-cap { align-self: center; margin-left: 108px; font-size: 11.5px; font-weight: 600; color: #1d4ed8; background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 999px; padding: 3px 12px; cursor: pointer; }
+.road-rejoin-cap:hover { background: #dbeafe; }
+.road-segment { position: relative; margin-left: 108px; display: flex; align-items: center; justify-content: center; }
+.road-segment::before { content: ""; position: absolute; top: 0; bottom: 0; left: 50%; width: 3px; transform: translateX(-50%); background: #9ca3af; }
+.lane-vote .road-segment::before { background: #2563eb; }
+.lane-outcome .road-segment::before { background: repeating-linear-gradient(to bottom, #b45309 0 8px, transparent 8px 13px); }
+.road-delta { position: relative; z-index: 1; font-size: 11px; color: #4b5563; background: #ffffff; border: 1px solid #e5e7eb; border-radius: 999px; padding: 1px 8px; }
+.timeline-row { display: flex; align-items: flex-start; gap: 12px; }
+.timeline-gutter { flex: 0 0 96px; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; padding-top: 10px; text-align: right; }
+.timeline-time { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.timeline-layer { writing-mode: vertical-lr; text-orientation: mixed; padding: 6px 3px; max-height: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.eta-pill { display: inline-block; font-size: 11.5px; font-weight: 600; font-variant-numeric: tabular-nums; color: #1f2937; white-space: nowrap; }
+.eta-pill-muted { color: #6b7280; font-weight: 500; }
+.eta-mile { font-size: 10.5px; color: #6b7280; font-variant-numeric: tabular-nums; }
+.timeline-content { flex: 1 1 0; min-width: 0; }
+.road-spine .card { margin-bottom: 0; }
+@media (max-width: 640px) {
+  .timeline-row { gap: 6px; align-items: stretch; }
+  .timeline-gutter { flex: 0 0 28px; align-items: center; justify-content: flex-start; gap: 1em; padding: 6px 0; text-align: left; }
+  .timeline-time { align-items: center; gap: 4px; }
+  .eta-pill, .eta-mile { writing-mode: vertical-rl; text-orientation: mixed; }
+  .timeline-layer { writing-mode: vertical-rl; text-orientation: mixed; padding: 6px 2px; max-height: 120px; }
+  .road-start-cap, .road-rejoin-cap, .road-segment { margin-left: 34px; }
+}
 @media print {
   body { padding: 0; }
-  .diagram-toolbar { display: none; }
+  .diagram-toolbar, .route-switcher, .lane-back-btn { display: none; }
+  .roads-board { display: block; }
+  .road-lane[data-focused="false"] { display: block; }
+  .road-lane[data-focused="false"] > .lane-rail { display: none; }
+  .road-lane[data-focused="false"] > .lane-expanded { display: block; margin-top: 20px; }
   .item-chip { background: transparent; border: none; padding: 0; color: inherit; }
   .diagram-viewport { overflow: visible; border: none; background: transparent; }
   .diagram-stage { transform: none !important; width: 100%; }
@@ -1086,6 +1362,126 @@ const DIAGRAM_SCRIPT = `
     if (e.target === modal) modal.close ? modal.close() : modal.removeAttribute('open');
   });
 })();
+
+(function () {
+  var cachedMainHeight = 0;
+  var cachedForkOffsets = {};
+
+  function alignRails() {
+    var board = document.querySelector('[data-roads-board]');
+    var mainLane = document.querySelector('[data-road-lane="main"]');
+    if (!board || !mainLane) return;
+    var mainFocused = mainLane.getAttribute('data-focused') === 'true';
+    var rails = document.querySelectorAll('.lane-rail[data-fork-mile]');
+    var mainRail = mainLane.querySelector('.lane-rail');
+
+    if (!mainFocused) {
+      if (cachedMainHeight > 0) {
+        board.style.minHeight = cachedMainHeight + 'px';
+      }
+      if (mainRail && cachedMainHeight > 0) {
+        mainRail.style.height = cachedMainHeight + 'px';
+        mainRail.style.marginTop = '0px';
+      }
+      document.querySelectorAll('[data-road-lane]').forEach(function (lane) {
+        var id = lane.getAttribute('data-road-lane');
+        var expanded = lane.querySelector('.lane-expanded');
+        if (!expanded || id === 'main') return;
+        if (lane.getAttribute('data-focused') === 'true' && typeof cachedForkOffsets[id] === 'number') {
+          expanded.style.marginTop = Math.max(0, cachedForkOffsets[id] - 48) + 'px';
+        } else {
+          expanded.style.marginTop = '';
+        }
+      });
+      return;
+    }
+
+    board.style.minHeight = '';
+    document.querySelectorAll('.lane-expanded').forEach(function (el) { el.style.marginTop = ''; });
+    if (mainRail) mainRail.style.height = '';
+
+    var spine = mainLane.querySelector('[data-road-spine="main"]');
+    if (!spine) return;
+    cachedMainHeight = Math.round(mainLane.getBoundingClientRect().height);
+    var boardTop = board.getBoundingClientRect().top;
+    var anchors = Array.prototype.slice.call(spine.querySelectorAll('[data-mile]')).map(function (el) {
+      var rect = el.getBoundingClientRect();
+      return {
+        mile: Number(el.getAttribute('data-mile')),
+        y: rect.top - boardTop + rect.height / 2
+      };
+    }).sort(function (a, b) { return a.mile - b.mile; });
+    if (anchors.length < 2) return;
+
+    function yForMile(mile) {
+      if (mile <= anchors[0].mile) return anchors[0].y;
+      var last = anchors[anchors.length - 1];
+      if (mile >= last.mile) return last.y;
+      for (var i = 0; i < anchors.length - 1; i++) {
+        var a = anchors[i];
+        var b = anchors[i + 1];
+        if (mile >= a.mile && mile <= b.mile) {
+          var span = b.mile - a.mile;
+          var t = span > 0 ? (mile - a.mile) / span : 0;
+          return a.y + (b.y - a.y) * t;
+        }
+      }
+      return last.y;
+    }
+
+    var bottomY = anchors[anchors.length - 1].y;
+    rails.forEach(function (rail) {
+      var routeId = rail.getAttribute('data-focus-route');
+      var startMile = Number(rail.getAttribute('data-fork-mile'));
+      var rejoinAttr = rail.getAttribute('data-rejoin-mile');
+      var startY = yForMile(startMile);
+      var endY = rejoinAttr !== null ? yForMile(Number(rejoinAttr)) : bottomY;
+      var offset = Math.max(0, Math.round(startY));
+      if (routeId) cachedForkOffsets[routeId] = offset;
+      rail.style.top = offset + 'px';
+      rail.style.height = Math.max(110, Math.round(endY - startY)) + 'px';
+    });
+  }
+
+  function focusRoute(routeId) {
+    if (cachedMainHeight === 0) alignRails();
+    document.querySelectorAll('[data-road-lane]').forEach(function (lane) {
+      lane.setAttribute('data-focused', lane.getAttribute('data-road-lane') === routeId ? 'true' : 'false');
+    });
+    document.querySelectorAll('.route-tab[data-focus-route]').forEach(function (tab) {
+      tab.setAttribute('data-active', tab.getAttribute('data-focus-route') === routeId ? 'true' : 'false');
+    });
+    alignRails();
+  }
+
+  document.addEventListener('click', function (e) {
+    var target = e.target && e.target.closest ? e.target.closest('[data-focus-route]') : null;
+    if (target) {
+      focusRoute(target.getAttribute('data-focus-route'));
+      return;
+    }
+    var pin = e.target && e.target.closest ? e.target.closest('a.diagram-pin') : null;
+    if (pin) {
+      var href = pin.getAttribute('href');
+      if (href && href.charAt(0) === '#') {
+        var card = document.getElementById(href.slice(1));
+        var lane = card && card.closest ? card.closest('[data-road-lane]') : null;
+        if (lane) focusRoute(lane.getAttribute('data-road-lane'));
+      }
+    }
+  });
+
+  document.querySelectorAll('details.collapsible').forEach(function (el) {
+    el.addEventListener('toggle', function () { requestAnimationFrame(alignRails); });
+  });
+  var mainSpine = document.querySelector('[data-road-spine="main"]');
+  if (mainSpine && typeof ResizeObserver !== 'undefined') {
+    new ResizeObserver(function () { alignRails(); }).observe(mainSpine);
+  }
+  window.addEventListener('resize', alignRails);
+  window.addEventListener('load', alignRails);
+  requestAnimationFrame(alignRails);
+})();
 `
 
 export function renderTripOverviewHtml(
@@ -1097,6 +1493,7 @@ export function renderTripOverviewHtml(
   const outline = describeTripFlow(map)
   const fuel = projectFuel(map, 1)
   const arrivals = siteArrivalEstimates(map, 0)
+  const eventArrivals = eventArrivalEstimates(map, 0)
   const dir = buildItemDirectory(map, offerNames)
   const warningList = (warnings ?? lintTripMap(map)).filter((i) => i.severity === "warning")
   const catalogObj = Object.fromEntries(dir.entries())
@@ -1135,12 +1532,7 @@ export function renderTripOverviewHtml(
 
     <section>
       <h2>Route diagram</h2>
-      ${renderRouteDiagram(map, rows, scale, arrivals)}
-    </section>
-
-    <section>
-      <h2>Fuel curve</h2>
-      ${renderFuelCurve(map, fuel)}
+      ${renderRouteDiagram(map, rows, scale, arrivals, fuel)}
     </section>
 
     <section>
@@ -1148,9 +1540,8 @@ export function renderTripOverviewHtml(
       ${renderFlowSection(outline, dir)}
     </section>
 
-    <section>
-      <h2>Roads</h2>
-      ${renderRoadsSection(map, rows, dir, arrivals)}
+    <section class="roads-section">
+      ${renderRoadsSection(map, rows, dir, arrivals, eventArrivals, outline)}
     </section>
 
     ${checksSection}
