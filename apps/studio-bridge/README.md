@@ -6,7 +6,7 @@ Local **Socket.IO + HTTP** server used to drive the real **web** Room UI (`apps/
 - Game Studio POSTs serialized sandbox state to **`POST /sync`**.
 - The web app points `VITE_API_URL` at this server and joins room **`studio-room`** (see `STUDIO_ROOM_ID` in Game Studio).
 
-Started automatically via **`make game-studio`** alongside the Game Studio Vite dev server.
+Started automatically via **`make game-studio`**, together with the Game Studio Vite dev server (port 8005) and the room preview (port 8000). First-time install, including Node 22.16+ and Windows without `make`, is in [`apps/game-studio/README.md`](../game-studio/README.md).
 
 ## Road trip preview
 

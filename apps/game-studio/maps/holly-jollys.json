@@ -35,7 +35,7 @@
       "id": "concert",
       "presetId": "destination-venue",
       "name": "The Concert",
-      "description": "Lights, sound check, and a crowd waiting.",
+      "description": "Some stupid thing happens here",
       "icon": "🎸",
       "mile": 120,
       "role": "destination"
@@ -79,7 +79,7 @@
         }
       },
       "shop": {
-        "title": "Quiktrip",
+        "title": "Harmony Convenience Counter",
         "offers": [
           {
             "definitionId": "road-trip:fix-a-flat"

@@ -90,21 +90,17 @@ listening-room/
 
 ## Game Devs
 
-**Game Studio** is a self-contained Vite app for testing items, shops, and game rules in the browser—**no Docker or API** required. All current item and shop content used in the studio lives in **`packages/plugin-item-shops/`**; edit there and run the studio to see changes with hot reload.
+**Game Studio** is a local sandbox for items, shops, and road-trip maps. It does **not** need Docker or the main API. Item and shop content lives in **`packages/plugin-item-shops/`**; edit there and the studio hot-reloads.
 
-- **Full setup and platform notes (macOS / Windows):** [apps/game-studio/README.md](apps/game-studio/README.md)
+- **First-time setup (Node 22.16+, GitHub Desktop, macOS / Windows):** [apps/game-studio/README.md](apps/game-studio/README.md)
 
-From the **repository root**, start the dev server (http://localhost:8005):
+From the **repository root**, after `npm install`:
 
 ```bash
 make game-studio
 ```
 
-**Windows:** If `make` is not available, use:
-
-```bash
-npm run dev -w game-studio
-```
+That starts Game Studio at **http://localhost:8005** and the room preview at **http://localhost:8000/rooms/studio-room**, and tries to open both. On Windows without `make`, follow the three-command block in that same guide. `npm run dev -w game-studio` starts the editor only.
 
 ---
 
