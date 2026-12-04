@@ -267,3 +267,52 @@ export function interfaceModifierBackdropStyle(
     transition: "backdrop-filter 0.35s ease-out, -webkit-backdrop-filter 0.35s ease-out",
   }
 }
+
+// ============================================================================
+// Interface groove (whole-app slow scale + rotate sway — `INTERFACE_GROOVE_FLAG`)
+// ============================================================================
+
+/** Visual stack cap for `INTERFACE_GROOVE_FLAG`. */
+export const INTERFACE_GROOVE_MAX_STACKS = 5
+
+export type InterfaceGrooveParams = {
+  /** Fractional scale delta (e.g. `0.008` => `0.992`..`1.008`). */
+  scaleAmplitude: number
+  /** Rotation amplitude in degrees (e.g. `0.3` => `-0.3deg`..`+0.3deg`). */
+  rotateDeg: number
+  /** Scale loop duration in seconds. */
+  scaleDurationSec: number
+  /** Rotation loop duration in seconds (coprime-ish with scale so they drift). */
+  rotateDurationSec: number
+}
+
+const GROOVE_MIN_SCALE = 0.008
+const GROOVE_MAX_SCALE = 0.07
+const GROOVE_MIN_ROTATE_DEG = 0.3
+const GROOVE_MAX_ROTATE_DEG = 3.2
+const GROOVE_MAX_SCALE_DURATION_SEC = 16
+const GROOVE_MIN_SCALE_DURATION_SEC = 8
+const GROOVE_MAX_ROTATE_DURATION_SEC = 11
+const GROOVE_MIN_ROTATE_DURATION_SEC = 6
+
+/**
+ * Maps `INTERFACE_GROOVE_FLAG` stack count to whole-app sway parameters.
+ * Quadratic ramp from stack 1 (barely there) to stack 5 (uncomfortable) so
+ * intermediate stacks stay mild. Returns `null` when inactive.
+ */
+export function interfaceGrooveParams(stackCount: number): InterfaceGrooveParams | null {
+  if (stackCount <= 0) return null
+  const clamped = Math.min(stackCount, INTERFACE_GROOVE_MAX_STACKS)
+  const t = (clamped - 1) / (INTERFACE_GROOVE_MAX_STACKS - 1)
+  const q = t * t
+  return {
+    scaleAmplitude: GROOVE_MIN_SCALE + q * (GROOVE_MAX_SCALE - GROOVE_MIN_SCALE),
+    rotateDeg: GROOVE_MIN_ROTATE_DEG + q * (GROOVE_MAX_ROTATE_DEG - GROOVE_MIN_ROTATE_DEG),
+    scaleDurationSec:
+      GROOVE_MAX_SCALE_DURATION_SEC -
+      q * (GROOVE_MAX_SCALE_DURATION_SEC - GROOVE_MIN_SCALE_DURATION_SEC),
+    rotateDurationSec:
+      GROOVE_MAX_ROTATE_DURATION_SEC -
+      q * (GROOVE_MAX_ROTATE_DURATION_SEC - GROOVE_MIN_ROTATE_DURATION_SEC),
+  }
+}

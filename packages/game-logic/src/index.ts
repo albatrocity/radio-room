@@ -33,9 +33,13 @@ export {
 } from "./presentedIdentity"
 export {
   INTERFACE_BLUR_FLAG,
+  INTERFACE_DARK_FLAG,
+  INTERFACE_GROOVE_FLAG,
   INTERFACE_SATURATE_FLAG,
   countInterfaceBlurStacks,
+  countInterfaceGrooveStacks,
   countInterfaceSaturateStacks,
+  hasInterfaceDarkMode,
 } from "./interfaceModifierStacks"
 export {
   CHAT_BUFFER_FLAG,

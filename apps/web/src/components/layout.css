@@ -106,3 +106,30 @@ button,
 [data-keyboard-inset="open"] .game-state-keyboard-hide {
   display: none;
 }
+
+@keyframes interface-groove-scale {
+  0%,
+  100% {
+    scale: var(--groove-scale-min, 0.992);
+  }
+  50% {
+    scale: var(--groove-scale-max, 1.008);
+  }
+}
+
+@keyframes interface-groove-rotate {
+  0%,
+  100% {
+    rotate: var(--groove-rotate-min, -0.3deg);
+  }
+  50% {
+    rotate: var(--groove-rotate-max, 0.3deg);
+  }
+}
+
+html[data-interface-groove] {
+  transform-origin: center center;
+  animation:
+    interface-groove-scale var(--groove-scale-duration, 16s) ease-in-out infinite,
+    interface-groove-rotate var(--groove-rotate-duration, 11s) ease-in-out infinite;
+}

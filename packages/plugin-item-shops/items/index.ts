@@ -74,6 +74,9 @@ import { beefJerky } from "./beef-jerky"
 import { potatoChips } from "./potato-chips"
 import { pizzaSlice } from "./pizza-slice"
 import { antacid } from "./antacid"
+import { preroll } from "./preroll"
+import { caviarJoint } from "./caviar-joint"
+import { indicaGummies } from "./indica-gummies"
 
 /**
  * All registered items. Import from here in shops: `import { items } from "../items"` or
@@ -150,6 +153,9 @@ export const items = {
   potatoChips,
   pizzaSlice,
   antacid,
+  preroll,
+  caviarJoint,
+  indicaGummies,
 } as const
 
 /**
