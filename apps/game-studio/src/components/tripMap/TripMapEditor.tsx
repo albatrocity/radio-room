@@ -3,23 +3,27 @@ import {
   Box,
   Button,
   Checkbox,
+  CloseButton,
   Collapsible,
+  Dialog,
   Field,
   HStack,
   Heading,
+  Icon,
   Input,
+  Menu,
   NativeSelect,
   Popover,
+  Portal,
   SimpleGrid,
   Stack,
   Text,
   Textarea,
 } from "@chakra-ui/react"
+import { ChevronDown, GitBranch, MapPin, Zap } from "lucide-react"
 import { useEffect, useMemo, useRef, useState } from "react"
 import {
   GENERIC_SITE_PRESETS,
-  SAMPLE_BRANCH_MAP,
-  SAMPLE_TRIP_MAP,
   describeTripFlow,
   eventTrigger,
   type TripMapInput,
@@ -116,15 +120,21 @@ function numberOr(value: string): number | undefined {
 function SidebarSection({
   title,
   defaultOpen = false,
+  open: openProp,
+  onOpenChange,
   headerRight,
   children,
 }: {
   title: string
   defaultOpen?: boolean
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
   headerRight?: React.ReactNode
   children: React.ReactNode
 }) {
-  const [open, setOpen] = useState(defaultOpen)
+  const [internalOpen, setInternalOpen] = useState(defaultOpen)
+  const open = openProp ?? internalOpen
+  const setOpen = onOpenChange ?? setInternalOpen
   return (
     <Box borderWidth="1px" borderRadius="md" overflow="hidden">
       <Collapsible.Root lazyMount open={open} onOpenChange={(d) => setOpen(d.open)}>
@@ -165,8 +175,17 @@ function SidebarSection({
 const LINT_DEBOUNCE_MS = 250
 
 /** A site with no preset. Name and slug are typed here; the inspector fills in the rest. */
-function BlankSiteButton({ onAdd }: { onAdd: (name: string, slug: string) => string | null }) {
-  const [open, setOpen] = useState(false)
+function BlankSitePopover({
+  open,
+  onOpenChange,
+  onAdd,
+  children,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  onAdd: (name: string, slug: string) => string | null
+  children: React.ReactNode
+}) {
   const [name, setName] = useState("")
   const [slug, setSlug] = useState("")
   const [slugTouched, setSlugTouched] = useState(false)
@@ -185,7 +204,7 @@ function BlankSiteButton({ onAdd }: { onAdd: (name: string, slug: string) => str
       setError(message)
       return
     }
-    setOpen(false)
+    onOpenChange(false)
     reset()
   }
 
@@ -193,16 +212,12 @@ function BlankSiteButton({ onAdd }: { onAdd: (name: string, slug: string) => str
     <Popover.Root
       open={open}
       onOpenChange={(details) => {
-        setOpen(details.open)
+        onOpenChange(details.open)
         if (details.open) reset()
       }}
       positioning={{ placement: "bottom-start" }}
     >
-      <Popover.Trigger asChild>
-        <Button size="xs" variant="outline">
-          📍 Blank site
-        </Button>
-      </Popover.Trigger>
+      <Popover.Anchor asChild>{children}</Popover.Anchor>
       <Popover.Positioner>
         <Popover.Content p="3" minW="240px">
           <Stack gap="2">
@@ -305,6 +320,8 @@ export function TripMapEditor() {
   const outline = useMemo(() => (resolved ? describeTripFlow(resolved) : null), [resolved])
   const [scrollNonce, setScrollNonce] = useState(0)
   const [hiddenLayers, setHiddenLayers] = useState<Set<string>>(() => new Set())
+  const [blankSiteOpen, setBlankSiteOpen] = useState(false)
+  const [referenceOpen, setReferenceOpen] = useState(false)
   const toggleLayerVisibility = (layerId: string) => {
     setHiddenLayers((prev) => {
       const next = new Set(prev)
@@ -429,39 +446,42 @@ export function TripMapEditor() {
           </Button>
           <Button
             size="xs"
-            variant="ghost"
-            onClick={() => {
-              if (window.confirm("Replace the draft with the sample map?")) {
-                setDraft(structuredClone(SAMPLE_TRIP_MAP))
-                setSelection(null)
-              }
-            }}
-          >
-            Reset to sample
-          </Button>
-          <Button
-            size="xs"
-            variant="ghost"
+            variant="outline"
+            colorPalette="red"
             onClick={() => {
               if (
-                window.confirm(
-                  "Replace the draft with the branching sample (routes, a layer, a choice)?",
+                !window.confirm(
+                  "Clear every site, event, route, layer, map, and key item? Trip and van settings stay.",
                 )
               ) {
-                setDraft(structuredClone(SAMPLE_BRANCH_MAP))
-                setSelection(null)
+                return
               }
+              setDraft((current) => ({
+                ...current,
+                sites: [],
+                events: undefined,
+                routes: undefined,
+                layers: undefined,
+                maps: undefined,
+                keyItems: undefined,
+              }))
+              setSelection(null)
+              setHiddenLayers(new Set())
             }}
           >
-            Branching sample
+            Reset map
           </Button>
         </HStack>
       </HStack>
 
-      <Box borderWidth="1px" borderRadius="md" p="3">
-        <Text fontSize="sm" fontWeight="semibold" mb="2">
-          Trip
-        </Text>
+      <SidebarSection
+        title="Trip"
+        headerRight={
+          <Text fontSize="xs" color="fg.muted">
+            {draft.title || draft.id} · {draft.route.driveMinutes} min
+          </Text>
+        }
+      >
         <SimpleGrid columns={{ base: 2, md: 6 }} gap="3">
           <Field.Root>
             <Field.Label fontSize="xs">Map id</Field.Label>
@@ -638,12 +658,16 @@ export function TripMapEditor() {
             onChange={(narrativeSounds) => setDraft((d) => ({ ...d, narrativeSounds }))}
           />
         </Box>
-      </Box>
+      </SidebarSection>
 
-      <Box borderWidth="1px" borderRadius="md" p="3">
-        <Text fontSize="sm" fontWeight="semibold" mb="2">
-          Van
-        </Text>
+      <SidebarSection
+        title="Van"
+        headerRight={
+          <Text fontSize="xs" color="fg.muted">
+            {draft.route.baseMph ?? 55} mph · {draft.route.tanksPerTrip ?? 1.8} tanks
+          </Text>
+        }
+      >
         <Stack gap="3">
           <SimpleGrid columns={{ base: 2, md: 6 }} gap="3">
             <Field.Root>
@@ -702,133 +726,172 @@ export function TripMapEditor() {
           </SimpleGrid>
           <TripVanPlayback draft={draft} onChange={setDraft} />
         </Stack>
-      </Box>
+      </SidebarSection>
 
-      <Stack gap="2">
-        <HStack gap="2" flexWrap="wrap">
-          <Text fontSize="xs" color="fg.muted" minW="72px">
-            Add site:
-          </Text>
-          <BlankSiteButton
-            onAdd={(name, slug) => {
-              const result = addBlankSite(draft, { name, slug })
-              if (!result.ok) return result.error
-              setDraft(result.draft)
-              selectSite(result.siteId)
-              return null
-            }}
-          />
-          {GENERIC_SITE_PRESETS.map((preset) => (
-            <Button
-              key={preset.id}
-              size="xs"
-              variant="subtle"
-              onClick={() => {
-                const next = addSiteFromPreset(draft, preset)
-                setDraft(next.draft)
-                selectSite(next.siteId)
-              }}
-            >
-              {preset.site.icon} {preset.label}
-            </Button>
-          ))}
-        </HStack>
+      <HStack gap="2" flexWrap="wrap">
+        <BlankSitePopover
+          open={blankSiteOpen}
+          onOpenChange={setBlankSiteOpen}
+          onAdd={(name, slug) => {
+            const result = addBlankSite(draft, { name, slug })
+            if (!result.ok) return result.error
+            setDraft(result.draft)
+            selectSite(result.siteId)
+            return null
+          }}
+        >
+          <Box display="inline-block">
+            <Menu.Root>
+              <Menu.Trigger asChild>
+                <Button size="sm" variant="subtle" colorPalette="blue">
+                  <Icon as={MapPin} boxSize="4" />
+                  Add site
+                  <Icon as={ChevronDown} boxSize="3.5" />
+                </Button>
+              </Menu.Trigger>
+              <Portal>
+                <Menu.Positioner>
+                  <Menu.Content minW="200px">
+                    <Menu.Item value="blank-site" onClick={() => setBlankSiteOpen(true)}>
+                      📍 Blank site…
+                    </Menu.Item>
+                    <Menu.Separator />
+                    <Menu.ItemGroup>
+                      <Menu.ItemGroupLabel>Presets</Menu.ItemGroupLabel>
+                      {GENERIC_SITE_PRESETS.map((preset) => (
+                        <Menu.Item
+                          key={preset.id}
+                          value={`preset:${preset.id}`}
+                          onClick={() => {
+                            const next = addSiteFromPreset(draft, preset)
+                            setDraft(next.draft)
+                            selectSite(next.siteId)
+                          }}
+                        >
+                          {preset.site.icon} {preset.label}
+                        </Menu.Item>
+                      ))}
+                    </Menu.ItemGroup>
+                  </Menu.Content>
+                </Menu.Positioner>
+              </Portal>
+            </Menu.Root>
+          </Box>
+        </BlankSitePopover>
 
-        <HStack gap="2" flexWrap="wrap">
-          <Text fontSize="xs" color="fg.muted" minW="72px">
-            Add branch:
-          </Text>
-          <Button
-            size="xs"
-            variant="outline"
-            onClick={() => {
-              const next = addAltRoute(draft)
-              setDraft(next.draft)
-              setSelection({ kind: "route", id: next.routeId })
-            }}
-          >
-            🛣️ Route
-          </Button>
-          <Button
-            size="xs"
-            variant="outline"
-            onClick={() => {
-              const next = addLayer(draft)
-              setDraft(next.draft)
-              setSelection({ kind: "layer", id: next.layerId })
-            }}
-          >
-            🗺️ Layer
-          </Button>
-          <Button
-            size="xs"
-            variant="outline"
-            onClick={() => {
-              const next = addTripMap(draft)
-              setDraft(next.draft)
-              setSelection({ kind: "map", id: next.mapId })
-            }}
-          >
-            🧭 Map
-          </Button>
-          <Button
-            size="xs"
-            variant="outline"
-            disabled={(draft.keyItems?.length ?? 0) >= 16}
-            onClick={() => {
-              const next = addKeyItem(draft)
-              setDraft(next.draft)
-              setSelection({ kind: "key", id: next.keyId })
-            }}
-          >
-            🔑 Key
-          </Button>
-        </HStack>
+        <Menu.Root>
+          <Menu.Trigger asChild>
+            <Button size="sm" variant="subtle">
+              <Icon as={GitBranch} boxSize="4" />
+              Add branch
+              <Icon as={ChevronDown} boxSize="3.5" />
+            </Button>
+          </Menu.Trigger>
+          <Portal>
+            <Menu.Positioner>
+              <Menu.Content minW="170px">
+                <Menu.Item
+                  value="route"
+                  onClick={() => {
+                    const next = addAltRoute(draft)
+                    setDraft(next.draft)
+                    setSelection({ kind: "route", id: next.routeId })
+                  }}
+                >
+                  🛣️ Route
+                </Menu.Item>
+                <Menu.Item
+                  value="layer"
+                  onClick={() => {
+                    const next = addLayer(draft)
+                    setDraft(next.draft)
+                    setSelection({ kind: "layer", id: next.layerId })
+                  }}
+                >
+                  🗺️ Layer
+                </Menu.Item>
+                <Menu.Item
+                  value="map"
+                  onClick={() => {
+                    const next = addTripMap(draft)
+                    setDraft(next.draft)
+                    setSelection({ kind: "map", id: next.mapId })
+                  }}
+                >
+                  🧭 Map
+                </Menu.Item>
+                <Menu.Item
+                  value="key"
+                  disabled={(draft.keyItems?.length ?? 0) >= 16}
+                  onClick={() => {
+                    const next = addKeyItem(draft)
+                    setDraft(next.draft)
+                    setSelection({ kind: "key", id: next.keyId })
+                  }}
+                >
+                  🔑 Key
+                </Menu.Item>
+              </Menu.Content>
+            </Menu.Positioner>
+          </Portal>
+        </Menu.Root>
 
-        <HStack gap="2" flexWrap="wrap">
-          <Text fontSize="xs" color="fg.muted" minW="72px">
-            Add event:
-          </Text>
+        <Menu.Root>
+          <Menu.Trigger asChild>
+            <Button size="sm" variant="subtle">
+              <Icon as={Zap} boxSize="4" />
+              Add event
+              <Icon as={ChevronDown} boxSize="3.5" />
+            </Button>
+          </Menu.Trigger>
+          <Portal>
+            <Menu.Positioner>
+              <Menu.Content minW="200px">
+                <Menu.Item
+                  value="blank-event"
+                  onClick={() => {
+                    const next = addBlankEvent(draft)
+                    setDraft(next.draft)
+                    selectEvent(next.eventId)
+                  }}
+                >
+                  ⚡ Blank event
+                </Menu.Item>
+                <Menu.Separator />
+                <Menu.ItemGroup>
+                  <Menu.ItemGroupLabel>Presets</Menu.ItemGroupLabel>
+                  {EVENT_PRESET_BUTTONS.map((preset) => (
+                    <Menu.Item
+                      key={preset.id}
+                      value={`event-preset:${preset.id}`}
+                      disabled={preset.fuel && hasFuelEvent(draft)}
+                      onClick={() => {
+                        const next = addEventFromPreset(draft, preset.id)
+                        setDraft(next.draft)
+                        selectEvent(next.eventId)
+                      }}
+                    >
+                      {preset.icon} {preset.name}
+                    </Menu.Item>
+                  ))}
+                </Menu.ItemGroup>
+              </Menu.Content>
+            </Menu.Positioner>
+          </Portal>
+        </Menu.Root>
+
+        {fuelEvents.map((event) => (
           <Button
+            key={event.id}
             size="xs"
-            variant="outline"
-            onClick={() => {
-              const next = addBlankEvent(draft)
-              setDraft(next.draft)
-              selectEvent(next.eventId)
-            }}
+            variant={event.id === selectedEventId ? "solid" : "ghost"}
+            title="Fires when the tank runs dry, so it isn't on the track"
+            onClick={() => selectEvent(event.id)}
           >
-            + Blank
+            ⛽ Edit {event.icon} {event.name}
           </Button>
-          {EVENT_PRESET_BUTTONS.map((preset) => (
-            <Button
-              key={preset.id}
-              size="xs"
-              variant="subtle"
-              disabled={preset.fuel && hasFuelEvent(draft)}
-              title={preset.fuel ? "Replaces Out of Gas; a map has one" : undefined}
-              onClick={() => {
-                const next = addEventFromPreset(draft, preset.id)
-                setDraft(next.draft)
-                selectEvent(next.eventId)
-              }}
-            >
-              {preset.icon} {preset.name}
-            </Button>
-          ))}
-          {fuelEvents.map((event) => (
-            <Button
-              key={event.id}
-              size="xs"
-              variant={event.id === selectedEventId ? "solid" : "ghost"}
-              title="Fires when the tank runs dry, so it isn't on the track"
-              onClick={() => selectEvent(event.id)}
-            >
-              ⛽ Edit {event.icon} {event.name}
-            </Button>
-          ))}
-        </HStack>
-      </Stack>
+        ))}
+      </HStack>
 
       <Box borderWidth="1px" borderRadius="md" p="3">
         <TripTimelineFrame>
@@ -842,6 +905,22 @@ export function TripMapEditor() {
             onMoveEvent={(eventId, mile) => setDraft((d) => moveEvent(d, eventId, mile))}
             onMoveFork={(routeId, mile) => setDraft((d) => moveRouteFork(d, routeId, mile))}
             onMoveEnd={(routeId, mile) => setDraft((d) => moveRouteEnd(d, routeId, mile))}
+            onInsertAt={(routeId, mile, kind) => {
+              const placement = { mile, route: routeId }
+              if (kind === "site") {
+                const next = addSiteFromPreset(draft, GENERIC_SITE_PRESETS[0]!, placement)
+                setDraft(next.draft)
+                selectAndScroll({ kind: "site", id: next.siteId })
+              } else if (kind === "event") {
+                const next = addBlankEvent(draft, placement)
+                setDraft(next.draft)
+                selectAndScroll({ kind: "event", id: next.eventId })
+              } else {
+                const next = addAltRoute(draft, mile)
+                setDraft(next.draft)
+                selectAndScroll({ kind: "route", id: next.routeId })
+              }
+            }}
           />
           {fuel ? <TripFuelCurve fuel={fuel} routeMiles={miles} /> : null}
         </TripTimelineFrame>
@@ -908,39 +987,57 @@ export function TripMapEditor() {
           />
         </Box>
 
-        <Stack
-          gap="3"
+        <Box
           position={{ lg: "sticky" }}
           top={{ lg: "16px" }}
           maxH={{ lg: "calc(100vh - 32px)" }}
           overflowY={{ lg: "auto" }}
+          pr={{ lg: "1" }}
+          minH="0"
         >
-          {(draft.layers?.length ?? 0) > 0 ? (
-            <SidebarSection
-              title={`Layers (${draft.layers?.length ?? 0})`}
-              defaultOpen
-              headerRight={
-                (draft.layers?.length ?? 0) > 1 ? (
+          <Stack gap="3">
+          <SidebarSection
+            title={`Layers (${draft.layers?.length ?? 0})`}
+            defaultOpen={(draft.layers?.length ?? 0) > 0}
+            headerRight={
+                <HStack gap="1">
+                  {(draft.layers?.length ?? 0) > 1 ? (
+                    <Button
+                      size="2xs"
+                      variant="ghost"
+                      onClick={() => {
+                        const allLayers = draft.layers ?? []
+                        const allHidden = allLayers.every((l) => hiddenLayers.has(l.id))
+                        setHiddenLayers(allHidden ? new Set() : new Set(allLayers.map((l) => l.id)))
+                      }}
+                    >
+                      {(draft.layers ?? []).every((l) => hiddenLayers.has(l.id))
+                        ? "Show all"
+                        : "Hide all"}
+                    </Button>
+                  ) : null}
                   <Button
                     size="2xs"
                     variant="ghost"
                     onClick={() => {
-                      const allLayers = draft.layers ?? []
-                      const allHidden = allLayers.every((l) => hiddenLayers.has(l.id))
-                      setHiddenLayers(
-                        allHidden ? new Set() : new Set(allLayers.map((l) => l.id)),
-                      )
+                      const next = addLayer(draft)
+                      setDraft(next.draft)
+                      setSelection({ kind: "layer", id: next.layerId })
                     }}
                   >
-                    {(draft.layers ?? []).every((l) => hiddenLayers.has(l.id))
-                      ? "Show all"
-                      : "Hide all"}
+                    + Add
                   </Button>
-                ) : null
+                </HStack>
               }
             >
-              <Stack gap="1">
-                {(draft.layers ?? []).map((layer) => {
+              {(draft.layers?.length ?? 0) === 0 ? (
+                <Text fontSize="xs" color="fg.muted">
+                  A layer hides a group of stops and events until something unlocks it. Stops the van
+                  has already passed when it unlocks are missed.
+                </Text>
+              ) : (
+                <Stack gap="1">
+                  {(draft.layers ?? []).map((layer) => {
                   const isHidden = hiddenLayers.has(layer.id)
                   const isSelected =
                     selection?.kind === "layer" && selection.id === layer.id
@@ -986,60 +1083,118 @@ export function TripMapEditor() {
                     </HStack>
                   )
                 })}
-              </Stack>
+                </Stack>
+              )}
             </SidebarSection>
-          ) : null}
 
-          {selectedLayer ? (
-            <Box borderWidth="1px" borderRadius="md" p="3">
-              <TripLayerInspector
-                layer={selectedLayer}
-                maps={draft.maps ?? []}
-                outline={outline?.layers.find((l) => l.id === selectedLayer.id) ?? null}
-                onChange={(patch) => setDraft((d) => updateLayer(d, selectedLayer.id, patch))}
-                onRemove={() => {
-                  setDraft((d) => removeLayer(d, selectedLayer.id))
-                  setSelection(null)
+          <SidebarSection
+            title={`Maps (${draft.maps?.length ?? 0})`}
+            defaultOpen={(draft.maps?.length ?? 0) > 0}
+            headerRight={
+              <Button
+                size="2xs"
+                variant="ghost"
+                onClick={() => {
+                  const next = addTripMap(draft)
+                  setDraft(next.draft)
+                  setSelection({ kind: "map", id: next.mapId })
                 }}
-              />
-            </Box>
-          ) : selectedMap ? (
-            <Box borderWidth="1px" borderRadius="md" p="3">
-              <TripMapItemInspector
-                item={selectedMap}
-                draft={draft}
-                onChange={(patch) => setDraft((d) => updateTripMap(d, selectedMap.id, patch))}
-                onRemove={() => {
-                  setDraft((d) => removeTripMap(d, selectedMap.id))
-                  setSelection(null)
-                }}
-              />
-            </Box>
-          ) : selectedKey ? (
-            <Box borderWidth="1px" borderRadius="md" p="3">
-              <TripKeyItemInspector
-                item={selectedKey}
-                outline={outline?.keyItems.find((key) => key.id === selectedKey.id) ?? null}
-                onChange={(patch) => setDraft((d) => updateKeyItem(d, selectedKey.id, patch))}
-                onRemove={() => {
-                  setDraft((d) => removeKeyItem(d, selectedKey.id))
-                  setSelection(null)
-                }}
-              />
-            </Box>
-          ) : null}
-
-          <SidebarSection title="Flow">
-            <TripFlowPanel
-              outline={outline}
-              onSelectRoute={(id) => setSelection({ kind: "route", id })}
-              onSelectLayer={(id) => setSelection({ kind: "layer", id })}
-              onSelectMap={(id) => setSelection({ kind: "map", id })}
-              onSelectKey={(id) => setSelection({ kind: "key", id })}
-            />
+              >
+                + Add
+              </Button>
+            }
+          >
+            {(draft.maps?.length ?? 0) === 0 ? (
+              <Text fontSize="xs" color="fg.muted">
+                A map is an item a shop can sell. Using one unlocks every layer that opts into it.
+              </Text>
+            ) : (
+              <Stack gap="1">
+                {(draft.maps ?? []).map((item) => (
+                  <Button
+                    key={item.id}
+                    size="xs"
+                    variant="ghost"
+                    justifyContent="flex-start"
+                    px="1.5"
+                    onClick={() => setSelection({ kind: "map", id: item.id })}
+                  >
+                    <Text truncate>
+                      {item.icon} {item.name}
+                    </Text>
+                  </Button>
+                ))}
+              </Stack>
+            )}
           </SidebarSection>
 
-          <SidebarSection title="Projections (main road)">
+          <SidebarSection
+            title={`Key items (${draft.keyItems?.length ?? 0})`}
+            defaultOpen={(draft.keyItems?.length ?? 0) > 0}
+            headerRight={
+              <Button
+                size="2xs"
+                variant="ghost"
+                disabled={(draft.keyItems?.length ?? 0) >= 16}
+                onClick={() => {
+                  const next = addKeyItem(draft)
+                  setDraft(next.draft)
+                  setSelection({ kind: "key", id: next.keyId })
+                }}
+              >
+                + Add
+              </Button>
+            }
+          >
+            {(draft.keyItems?.length ?? 0) === 0 ? (
+              <Text fontSize="xs" color="fg.muted">
+                A key item rides in the van and is checked by conditions on stops, shops, and
+                outcomes. The van holds each one once.
+              </Text>
+            ) : (
+              <Stack gap="1">
+                {(draft.keyItems ?? []).map((item) => (
+                  <Button
+                    key={item.id}
+                    size="xs"
+                    variant="ghost"
+                    justifyContent="flex-start"
+                    px="1.5"
+                    onClick={() => setSelection({ kind: "key", id: item.id })}
+                  >
+                    <Text truncate>
+                      {item.icon} {item.name}
+                    </Text>
+                  </Button>
+                ))}
+              </Stack>
+            )}
+          </SidebarSection>
+
+          <SidebarSection
+            title="Reference"
+            open={referenceOpen}
+            onOpenChange={setReferenceOpen}
+            headerRight={
+              issues.length > 0 ? (
+                <Badge size="sm" colorPalette="orange">
+                  {issues.length} lint
+                </Badge>
+              ) : null
+            }
+          >
+            <Stack gap="3">
+              <SidebarSection title="Flow" defaultOpen>
+                <TripFlowPanel
+                  outline={outline}
+                  onSelectRoute={(id) => setSelection({ kind: "route", id })}
+                  onSelectLayer={(id) => setSelection({ kind: "layer", id })}
+                  onSelectMap={(id) => setSelection({ kind: "map", id })}
+                  onSelectKey={(id) => setSelection({ kind: "key", id })}
+                />
+              </SidebarSection>
+
+              <SidebarSection title="Projections (main road)">
             {projection ? (
               <Stack gap="1" fontSize="sm">
                 <Text>
@@ -1161,8 +1316,123 @@ export function TripMapEditor() {
               Import
             </Button>
           </SidebarSection>
+            </Stack>
+          </SidebarSection>
         </Stack>
+        </Box>
       </SimpleGrid>
+
+      <Dialog.Root
+        open={selectedLayer != null}
+        onOpenChange={(details) => {
+          if (!details.open) setSelection(null)
+        }}
+        size="md"
+      >
+        <Portal>
+          <Dialog.Backdrop />
+          <Dialog.Positioner>
+            <Dialog.Content>
+              <Dialog.Header>
+                <Dialog.Title>
+                  {selectedLayer ? `${selectedLayer.icon} ${selectedLayer.name}` : "Layer"}
+                </Dialog.Title>
+                <Dialog.CloseTrigger asChild>
+                  <CloseButton size="sm" />
+                </Dialog.CloseTrigger>
+              </Dialog.Header>
+              <Dialog.Body pb="5">
+                {selectedLayer ? (
+                  <TripLayerInspector
+                    layer={selectedLayer}
+                    maps={draft.maps ?? []}
+                    outline={outline?.layers.find((l) => l.id === selectedLayer.id) ?? null}
+                    onChange={(patch) => setDraft((d) => updateLayer(d, selectedLayer.id, patch))}
+                    onRemove={() => {
+                      setDraft((d) => removeLayer(d, selectedLayer.id))
+                      setSelection(null)
+                    }}
+                  />
+                ) : null}
+              </Dialog.Body>
+            </Dialog.Content>
+          </Dialog.Positioner>
+        </Portal>
+      </Dialog.Root>
+
+      <Dialog.Root
+        open={selectedMap != null}
+        onOpenChange={(details) => {
+          if (!details.open) setSelection(null)
+        }}
+        size="md"
+      >
+        <Portal>
+          <Dialog.Backdrop />
+          <Dialog.Positioner>
+            <Dialog.Content>
+              <Dialog.Header>
+                <Dialog.Title>
+                  {selectedMap ? `${selectedMap.icon} ${selectedMap.name}` : "Map"}
+                </Dialog.Title>
+                <Dialog.CloseTrigger asChild>
+                  <CloseButton size="sm" />
+                </Dialog.CloseTrigger>
+              </Dialog.Header>
+              <Dialog.Body pb="5">
+                {selectedMap ? (
+                  <TripMapItemInspector
+                    item={selectedMap}
+                    draft={draft}
+                    onChange={(patch) => setDraft((d) => updateTripMap(d, selectedMap.id, patch))}
+                    onRemove={() => {
+                      setDraft((d) => removeTripMap(d, selectedMap.id))
+                      setSelection(null)
+                    }}
+                  />
+                ) : null}
+              </Dialog.Body>
+            </Dialog.Content>
+          </Dialog.Positioner>
+        </Portal>
+      </Dialog.Root>
+
+      <Dialog.Root
+        open={selectedKey != null}
+        onOpenChange={(details) => {
+          if (!details.open) setSelection(null)
+        }}
+        size="md"
+      >
+        <Portal>
+          <Dialog.Backdrop />
+          <Dialog.Positioner>
+            <Dialog.Content>
+              <Dialog.Header>
+                <Dialog.Title>
+                  {selectedKey ? `${selectedKey.icon} ${selectedKey.name}` : "Key item"}
+                </Dialog.Title>
+                <Dialog.CloseTrigger asChild>
+                  <CloseButton size="sm" />
+                </Dialog.CloseTrigger>
+              </Dialog.Header>
+              <Dialog.Body pb="5">
+                {selectedKey ? (
+                  <TripKeyItemInspector
+                    item={selectedKey}
+                    outline={outline?.keyItems.find((key) => key.id === selectedKey.id) ?? null}
+                    onChange={(patch) => setDraft((d) => updateKeyItem(d, selectedKey.id, patch))}
+                    onRemove={() => {
+                      setDraft((d) => removeKeyItem(d, selectedKey.id))
+                      setSelection(null)
+                    }}
+                  />
+                ) : null}
+              </Dialog.Body>
+            </Dialog.Content>
+          </Dialog.Positioner>
+        </Portal>
+      </Dialog.Root>
     </Stack>
   )
 }

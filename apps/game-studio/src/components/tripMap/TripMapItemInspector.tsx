@@ -85,10 +85,6 @@ export function TripMapItemInspector({ item, draft, onChange, onRemove }: Props)
         <Text>Reveals: {list(layers.map((l) => l.name), "no layers yet")}</Text>
         <Text>Sold at: {list(sellers.map((s) => s.name), "no sites yet")}</Text>
       </Stack>
-      <Text fontSize="xs" color="fg.muted">
-        Opt layers into this map from their inspectors, and sell it from a site's shop. Using it
-        unlocks every opted-in layer that's still locked; stops the van already passed stay missed.
-      </Text>
     </Stack>
   )
 }

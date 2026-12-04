@@ -352,6 +352,7 @@ export function TripRoadsBoard({
     if (!selection) return
     if (selection.kind === "route") {
       setFocusedRoute(selection.id)
+      setRouteSettingsOpen(true)
     } else if (selection.kind === "site") {
       const site = draft.sites.find((s) => s.id === selection.id)
       if (site) setFocusedRoute(siteRoute(site))

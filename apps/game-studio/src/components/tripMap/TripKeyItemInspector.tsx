@@ -96,11 +96,6 @@ export function TripKeyItemInspector({ item, outline, onChange, onRemove }: Prop
         <Text>Sold at: {list(outline?.soldAt, "no site yet")}</Text>
         <Text>Read by: {list(outline?.readBy, "no condition yet")}</Text>
       </Stack>
-      <Text fontSize="xs" color="fg.muted">
-        The van holds this once. Giving it again does nothing. A condition is checked when its
-        behavior fires, against the van as it is then — a key given in the same outcome list doesn't
-        count yet.
-      </Text>
     </Stack>
   )
 }

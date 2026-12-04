@@ -254,7 +254,10 @@ function NarrativeMomentBlock({
           maxLength={2000}
           onCommit={(next) => {
             const trimmed = next.trim()
-            onChangeNarrative(trimmed ? next : undefined, trimmed ? variant : undefined)
+            onChangeNarrative(
+              trimmed ? next : undefined,
+              trimmed ? (variant ?? (text ? undefined : "site")) : undefined,
+            )
           }}
         />
       </div>
@@ -675,7 +678,9 @@ export const TripSiteCard = memo(function TripSiteCard({
                 {!presence.arrivalNarrative ? (
                   <Menu.Item
                     value="arrival-narrative"
-                    onClick={() => onChange({ narrative: "You pull up to the stop." })}
+                    onClick={() =>
+                      onChange({ narrative: "You pull up to the stop.", narrativeVariant: "site" })
+                    }
                   >
                     Arrival narrative
                   </Menu.Item>
@@ -683,7 +688,12 @@ export const TripSiteCard = memo(function TripSiteCard({
                 {!dest && !presence.departureNarrative ? (
                   <Menu.Item
                     value="departure-narrative"
-                    onClick={() => onChange({ departNarrative: "Back on the highway." })}
+                    onClick={() =>
+                      onChange({
+                        departNarrative: "Back on the highway.",
+                        departNarrativeVariant: "site",
+                      })
+                    }
                   >
                     Departure narrative
                   </Menu.Item>

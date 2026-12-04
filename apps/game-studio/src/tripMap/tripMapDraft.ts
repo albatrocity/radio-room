@@ -446,7 +446,14 @@ export function addSiteFromPreset(
       ? roundMile(Math.min(Math.max(0, placement.mile), end))
       : mileInWidestGap(draft)
   const base = siteFromPreset(preset, id, mile) as TripSiteDraft
-  const site: TripSiteDraft = route ? { ...base, route } : base
+  const withDefaults: TripSiteDraft = {
+    ...base,
+    ...(base.narrative && !base.narrativeVariant ? { narrativeVariant: "site" } : {}),
+    ...(base.departNarrative && !base.departNarrativeVariant
+      ? { departNarrativeVariant: "site" }
+      : {}),
+  }
+  const site: TripSiteDraft = route ? { ...withDefaults, route } : withDefaults
   return { draft: { ...draft, sites: [...draft.sites, site] }, siteId: id }
 }
 

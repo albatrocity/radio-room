@@ -55,10 +55,13 @@ function uniqueId(taken: Iterable<string>, base: string): string {
 }
 
 /** A shortcut off the main road: forks a third of the way, rejoins 8 miles on, 5 minutes long. */
-export function addAltRoute(draft: TripMapInput): { draft: TripMapInput; routeId: string } {
+export function addAltRoute(
+  draft: TripMapInput,
+  forkAt?: number,
+): { draft: TripMapInput; routeId: string } {
   const main = draftRouteMiles(draft)
   const id = uniqueId([MAIN_ROUTE_ID, ...(draft.routes ?? []).map((r) => r.id)], "shortcut")
-  const fork = roundMile(main / 3)
+  const fork = roundMile(forkAt !== undefined ? Math.min(Math.max(0, forkAt), main) : main / 3)
   const route: TripRouteDraft = {
     id,
     name: "Shortcut",

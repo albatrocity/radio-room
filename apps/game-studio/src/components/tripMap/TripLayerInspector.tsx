@@ -113,10 +113,6 @@ export function TripLayerInspector({ layer, maps, outline, onChange, onRemove }:
           ) : null}
         </Stack>
       ) : null}
-      <Text fontSize="xs" color="fg.muted">
-        Put stops and events in this layer from their inspectors. Anything the van has already
-        passed when the layer unlocks is missed; a stop the room already chose survives a lock.
-      </Text>
     </Stack>
   )
 }

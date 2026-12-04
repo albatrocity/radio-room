@@ -1,4 +1,4 @@
-import { Box, Button, HStack, Text } from "@chakra-ui/react"
+import { Box, Button, HStack, Menu, Portal, Text, Tooltip } from "@chakra-ui/react"
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { LuCornerRightUp } from "react-icons/lu"
 import {
@@ -33,6 +33,8 @@ type Props = {
   /** Fork mile on the parent route, rejoin mile on the target route. */
   onMoveFork: (routeId: string, mile: number) => void
   onMoveEnd: (routeId: string, mile: number) => void
+  /** Click on an empty stretch of a route line: mile is local to that route. */
+  onInsertAt?: (routeId: string, mile: number, kind: "site" | "branch" | "event") => void
 }
 
 const ROW_HEIGHT = 84
@@ -149,6 +151,8 @@ type Pin = {
   key: string
   select: TrackSelection
   icon: string
+  /** Site name, shown on hover. */
+  name?: string
   mile: number
   label: string
   below: boolean
@@ -173,6 +177,7 @@ export function TripRouteTrack({
   onMoveEvent,
   onMoveFork,
   onMoveEnd,
+  onInsertAt,
 }: Props) {
   const trackRef = useRef<HTMLDivElement>(null)
   const [pinDrag, setPinDrag] = useState<{
@@ -217,6 +222,13 @@ export function TripRouteTrack({
   const height = bands.length * ROW_HEIGHT
 
   const pct = (shared: number) => Math.min(100, Math.max(0, (shared / scale) * 100))
+  const [insertMenu, setInsertMenu] = useState<{
+    routeId: string
+    mile: number
+    x: number
+    y: number
+  } | null>(null)
+
   const sharedAt = (clientX: number) => {
     const rect = trackRef.current?.getBoundingClientRect()
     if (!rect || rect.width === 0) return 0
@@ -238,6 +250,7 @@ export function TripRouteTrack({
           key: `site:${site.id}`,
           select: { kind: "site", id: site.id },
           icon: site.icon || "📍",
+          name: site.name,
           mile: site.mile,
           label: site.mile.toFixed(1),
           below: false,
@@ -411,6 +424,26 @@ export function TripRouteTrack({
             <Box key={`line-${band.key}`} opacity={isHiddenLayer ? 0.5 : 1}>
               <Box
                 position="absolute"
+                top={`${band.top + LINE_Y - 10}px`}
+                left={`${pct(band.row.x)}%`}
+                width={`${pct(band.row.length)}%`}
+                h="20px"
+                cursor={onInsertAt && !layer ? "copy" : undefined}
+                zIndex={1}
+                onClick={(e) => {
+                  if (!onInsertAt || layer) return
+                  const shared = sharedAt(e.clientX)
+                  const local = Math.min(band.row.length, Math.max(0, shared - band.row.x))
+                  setInsertMenu({
+                    routeId: band.row.route,
+                    mile: Math.round(local * 10) / 10,
+                    x: e.clientX,
+                    y: e.clientY,
+                  })
+                }}
+              />
+              <Box
+                position="absolute"
                 top={`${band.top + LINE_Y}px`}
                 left={`${pct(band.row.x)}%`}
                 width={`${pct(band.row.length)}%`}
@@ -419,6 +452,7 @@ export function TripRouteTrack({
                 borderColor={
                   isSelected(select) ? "blue.solid" : layer ? "purple.muted" : "fg.muted"
                 }
+                pointerEvents="none"
               />
               <HStack
                 position="absolute"
@@ -450,6 +484,7 @@ export function TripRouteTrack({
                         borderLeftWidth="1px"
                         borderColor="fg.subtle"
                         opacity={0.6}
+                        pointerEvents="none"
                         title={`${site.name} reveals here`}
                       />
                     ))
@@ -457,7 +492,7 @@ export function TripRouteTrack({
               {pinsFor(band).map((pin) => {
                 const activeDrag = pinDrag?.key === pin.key ? pinDrag : null
                 const displayMile = activeDrag ? activeDrag.mile : pin.mile
-                return (
+                const pinBox = (
                 <Box
                   key={pin.key}
                   position="absolute"
@@ -554,6 +589,17 @@ export function TripRouteTrack({
                   </Text>
                 </Box>
                 )
+                if (!pin.name) return pinBox
+                return (
+                  <Tooltip.Root key={pin.key} openDelay={200} positioning={{ placement: "top" }}>
+                    <Tooltip.Trigger asChild>{pinBox}</Tooltip.Trigger>
+                    <Portal>
+                      <Tooltip.Positioner>
+                        <Tooltip.Content fontSize="xs">{pin.name}</Tooltip.Content>
+                      </Tooltip.Positioner>
+                    </Portal>
+                  </Tooltip.Root>
+                )
               })}
             </Box>
           )
@@ -616,6 +662,52 @@ export function TripRouteTrack({
         <Text>0 mi · depart</Text>
         <Text>{scale.toFixed(1)} mi</Text>
       </HStack>
+      {insertMenu && onInsertAt ? (
+        <Menu.Root
+          open
+          onOpenChange={(details) => {
+            if (!details.open) setInsertMenu(null)
+          }}
+          positioning={{ placement: "bottom-start" }}
+        >
+          <Menu.Trigger asChild>
+            <Box
+              position="fixed"
+              left={`${insertMenu.x}px`}
+              top={`${insertMenu.y}px`}
+              w="1px"
+              h="1px"
+            />
+          </Menu.Trigger>
+          <Portal>
+            <Menu.Positioner>
+              <Menu.Content minW="180px">
+                <Text px="2" py="1" fontSize="2xs" color="fg.muted">
+                  Mile {insertMenu.mile.toFixed(1)}
+                </Text>
+                <Menu.Item
+                  value="site"
+                  onClick={() => onInsertAt(insertMenu.routeId, insertMenu.mile, "site")}
+                >
+                  📍 Site
+                </Menu.Item>
+                <Menu.Item
+                  value="branch"
+                  onClick={() => onInsertAt(insertMenu.routeId, insertMenu.mile, "branch")}
+                >
+                  🛣️ Branch
+                </Menu.Item>
+                <Menu.Item
+                  value="event"
+                  onClick={() => onInsertAt(insertMenu.routeId, insertMenu.mile, "event")}
+                >
+                  ⚡ Event
+                </Menu.Item>
+              </Menu.Content>
+            </Menu.Positioner>
+          </Portal>
+        </Menu.Root>
+      ) : null}
     </Box>
   )
 }
