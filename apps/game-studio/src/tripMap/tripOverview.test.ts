@@ -150,4 +150,19 @@ describe("renderTripOverviewHtml", () => {
     expect(html).toContain("random library record [LP]")
     expect(html).toContain("(distinct per person)")
   })
+
+  it("renders apply-effect outcomes (ADR 0247)", () => {
+    const raw = structuredClone(SAMPLE_BRANCH_MAP)
+    raw.sites[0]!.beats = [
+      {
+        at: "arrival",
+        outcomes: [
+          { kind: "apply-effect", effect: "interface-blur", minutes: 3, stacks: 4, to: "everyone" },
+        ],
+      },
+    ]
+    const html = renderTripOverviewHtml(mustParse(raw), new Map())
+    expect(html).toContain("Interface blur ×4 (3 min)")
+    expect(html).toContain("to everyone online")
+  })
 })

@@ -86,6 +86,15 @@ export type TripFlowEvent =
       qty: number
       by: OutcomeSource
     }
+  /** Apply a timed ambient UI effect to every online traveler, or one at random (ADR 0247). */
+  | {
+      type: "USER_EFFECT"
+      effect: import("@repo/road-trip-map").UserEffectKind
+      minutes: number
+      stacks: number
+      to: "everyone" | "random"
+      by: OutcomeSource
+    }
   // Votes (target-agnostic)
   | { type: "VOTE_OPENED"; target: VoteTarget; pollId: string; optionIds: string[] }
   | { type: "VOTE_DEFERRED"; target: VoteTarget; retryAt: number }
@@ -148,6 +157,8 @@ export const FLOW_EVENT_DOCS: Record<TripFlowEventType, string> = {
   KEY_TAKE: "A take-key outcome: the key leaves the van.",
   ITEMS_GIVE:
     "A give-item outcome: the plugin hands the item to every online traveler, or one at random.",
+  USER_EFFECT:
+    "An apply-effect outcome: the plugin applies an ambient timed UI effect to every online traveler, or one at random.",
   VOTE_OPENED: "The plugin opened the room poll.",
   VOTE_DEFERRED: "Another poll holds the room; retry later.",
   VOTE_CLOSED: "The vote closes with a tally, or with no poll (the default wins).",

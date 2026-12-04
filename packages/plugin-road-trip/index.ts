@@ -20,6 +20,7 @@ import {
   siteOpenRoomShopRequest,
   siteShopRequest,
   triggerableIncidentIdSchema,
+  USER_EFFECT_CATALOG,
   tripKeyIdForDefinition,
   tripKeyItemDefinitions,
   tripMapItemDefinitions,
@@ -103,6 +104,7 @@ import {
   pickPhysicalMediaForRecipients,
   narrateMessageMeta,
   tripNarrative,
+  userEffectSign,
 } from "./trip/helpers"
 import { TripFundHost } from "./trip/fundHost"
 import { formatTripTimelineMarkdown } from "./export/formatTripTimelineMarkdown"
@@ -520,11 +522,54 @@ export class RoadTripPlugin extends BasePlugin<RoadTripConfig> {
           case "give-items":
             await this.giveItems(effect, state)
             break
+          case "apply-user-effect":
+            await this.applyUserEffect(effect, state)
+            break
         }
       } catch (error) {
         console.error(`[road-trip] effect ${effect.type} failed in ${roomId}:`, error)
       }
     }
+  }
+
+  /**
+   * An `apply-effect` outcome (ADR 0247): apply equal-length ambient modifier
+   * stacks to every online traveler (or one at random), then post a road sign.
+   */
+  private async applyUserEffect(
+    effect: Extract<TripEffect, { type: "apply-user-effect" }>,
+    state: TripState,
+  ): Promise<void> {
+    if (!this.context) return
+    const { api, roomId } = this.context
+    const recipients = giveItemsRecipients(effect, await api.getOnlineUserIds(roomId), state.seed)
+    if (recipients.length === 0) return
+
+    const durationMs = Math.round(effect.minutes * 60_000)
+    const info = USER_EFFECT_CATALOG[effect.effect]
+    // Same flag the matching item sets; a `trip-` name keeps it from evicting item stacks.
+    const modifier = {
+      name: `trip-${effect.effect}`,
+      effects: [
+        {
+          type: "flag" as const,
+          name: info.flag,
+          value: true,
+          intent: info.intent,
+        },
+      ],
+      stackBehavior: "stack" as const,
+    }
+
+    await Promise.all(
+      recipients.map((userId) =>
+        this.game.applyAmbientModifier(userId, durationMs, modifier, { count: effect.stacks }),
+      ),
+    )
+
+    const names = effect.to === "everyone" ? recipients : [((await this.usernames(recipients)).get(recipients[0]!) ?? "Someone")]
+    const sign = userEffectSign(effect, names)
+    if (sign) await this.tripAnnounce(sign.variant, sign.title, sign.body, sign.icon)
   }
 
   /**

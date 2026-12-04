@@ -44,6 +44,7 @@ Ownership rules (enforced by `trip/flow/architecture.test.ts`):
 | `KEY_GIVE` | key machine | A give-key outcome (or a bought key): it lands in the van with its found narrative; a held key stays put. |
 | `KEY_TAKE` | key machine | A take-key outcome: the key leaves the van. |
 | `ITEMS_GIVE` | handler | A give-item outcome: the plugin hands the item to every online traveler, or one at random. |
+| `USER_EFFECT` | handler | An apply-effect outcome: the plugin applies an ambient timed UI effect to every online traveler, or one at random. |
 | `VOTE_OPENED` | vote machine | The plugin opened the room poll. |
 | `VOTE_DEFERRED` | vote machine | Another poll holds the room; retry later. |
 | `VOTE_CLOSED` | vote machine | The vote closes with a tally, or with no poll (the default wins). |

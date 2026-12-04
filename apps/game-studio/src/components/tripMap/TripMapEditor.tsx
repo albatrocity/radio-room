@@ -21,7 +21,10 @@ import {
   Textarea,
 } from "@chakra-ui/react"
 import { ChevronDown, GitBranch, MapPin, Zap } from "lucide-react"
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useStableCallback } from "../../tripMap/stableProps"
+import type { SiteAssetKind } from "../../tripMap/siteAssets"
+import type { TripEventDraft, TripSiteDraft } from "../../tripMap/tripMapDraft"
 import {
   GENERIC_SITE_PRESETS,
   describeTripFlow,
@@ -287,6 +290,36 @@ export function TripMapEditor() {
   const [assetStatus, setAssetStatus] = useState<SiteAssetStatus | null>(null)
   const [pendingSounds, setPendingSounds] = useState<PendingNarrativeSounds>({})
   const { pendingAssets, uploadAsset, discardPending } = useSiteAssetUpload(setDraft)
+
+  // Stable board callbacks: the board's site and event cards are memoized (see stableProps).
+  const walletShare = useCallback(
+    (cost: number) => walletShareLabel(cost, walletsTotal),
+    [walletsTotal],
+  )
+  const onUploadAsset = useStableCallback((siteId: string, kind: SiteAssetKind, file: File) => {
+    void uploadAsset(siteId, kind, file)
+  })
+  const onDiscardPendingAsset = useStableCallback((siteId: string, kind: SiteAssetKind) =>
+    discardPending(siteId, kind),
+  )
+  const onUpdateSite = useCallback(
+    (siteId: string, patch: Partial<TripSiteDraft>) =>
+      setDraft((d) => updateSite(d, siteId, patch)),
+    [],
+  )
+  const onRemoveSite = useCallback((siteId: string) => {
+    setDraft((d) => removeSite(d, siteId))
+    setSelection((s) => (s?.kind === "site" && s.id === siteId ? null : s))
+  }, [])
+  const onUpdateEvent = useCallback(
+    (eventId: string, patch: Partial<TripEventDraft>) =>
+      setDraft((d) => updateEvent(d, eventId, patch)),
+    [],
+  )
+  const onRemoveEvent = useCallback((eventId: string) => {
+    setDraft((d) => removeEvent(d, eventId))
+    setSelection((s) => (s?.kind === "event" && s.id === eventId ? null : s))
+  }, [])
 
   // Full parse (schema + lint + hash) and the localStorage write wait for typing to pause.
   const settledDraft = useDebouncedValue(draft, LINT_DEBOUNCE_MS)
@@ -940,24 +973,18 @@ export function TripMapEditor() {
             eventArrivals={eventArrivals}
             fuel={fuel}
             costScale={costScale}
-            walletShare={(cost) => walletShareLabel(cost, walletsTotal)}
+            walletShare={walletShare}
             assetStatus={assetStatus}
             pendingAssets={pendingAssets}
             pendingSounds={pendingSounds}
             setPendingSounds={setPendingSounds}
-            onUploadAsset={(siteId, kind, file) => void uploadAsset(siteId, kind, file)}
-            onDiscardPendingAsset={(siteId, kind) => discardPending(siteId, kind)}
+            onUploadAsset={onUploadAsset}
+            onDiscardPendingAsset={onDiscardPendingAsset}
             onSelect={setSelection}
-            onUpdateSite={(siteId, patch) => setDraft((d) => updateSite(d, siteId, patch))}
-            onRemoveSite={(siteId) => {
-              setDraft((d) => removeSite(d, siteId))
-              if (selection?.kind === "site" && selection.id === siteId) setSelection(null)
-            }}
-            onUpdateEvent={(eventId, patch) => setDraft((d) => updateEvent(d, eventId, patch))}
-            onRemoveEvent={(eventId) => {
-              setDraft((d) => removeEvent(d, eventId))
-              if (selection?.kind === "event" && selection.id === eventId) setSelection(null)
-            }}
+            onUpdateSite={onUpdateSite}
+            onRemoveSite={onRemoveSite}
+            onUpdateEvent={onUpdateEvent}
+            onRemoveEvent={onRemoveEvent}
             onUpdateRoute={(routeId, patch) => setDraft((d) => updateAltRoute(d, routeId, patch))}
             onRemoveRoute={(routeId) => {
               setDraft((d) => removeAltRoute(d, routeId))

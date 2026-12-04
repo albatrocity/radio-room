@@ -18,15 +18,17 @@ import {
 import { memo, useState, type ReactNode } from "react"
 import {
   isDestination,
-  resolveSiteSettings,
   siteRoute,
-  skipPollQuestion,
   STORY_BEATS_MAX,
   type TripMap,
-  type TripMapInput,
 } from "@repo/road-trip-map"
 import { routeLabel } from "../../tripMap/branchesDraft"
-import type { PendingNarrativeSounds, SiteAssetStatus } from "../../tripMap/siteAssets"
+import type {
+  PendingNarrativeSounds,
+  PendingSiteAsset,
+  SiteAssetKind,
+  SiteAssetStatus,
+} from "../../tripMap/siteAssets"
 import { siteSectionPresence } from "../../tripMap/tripBoardModel"
 import {
   offerCatalogFor,
@@ -35,30 +37,40 @@ import {
 } from "../../tripMap/tripMapDraft"
 import { DraftInput } from "./DraftField"
 import { NarrativeSoundsEditor } from "./NarrativeSoundsEditor"
-import { StoryBeatList } from "./StoryBeatList"
+import { StoryBeatList, StorySection } from "./StoryBeatList"
 import { TripPlacementFields } from "./TripBranchFields"
 import { TripOfferPicker } from "./TripOfferPicker"
+import { TripSiteArt } from "./TripSiteArt"
 import { TripPhysicalMediaService } from "./TripPhysicalMediaService"
+import { storyKey, type TripCardDraft } from "../../tripMap/stableProps"
 
 const DEFAULT_GAS_PRICE = 8
 
 type Props = {
   site: TripSiteDraft
-  draft: TripMapInput
-  resolved: TripMap | null
+  draft: TripCardDraft
+  /** Trip defaults (`resolved.tuning`), stable across settles that don't change them. */
+  tuning: TripMap["tuning"] | null
+  /** Skip-poll question the room would see, or null when the stop isn't optional. */
+  pollPreview: string | null
   selected: boolean
   gasStop?: FuelProjectionStop
-  art: ReactNode
-  hasPendingArt: boolean
+  pendingImage?: PendingSiteAsset
+  pendingModel?: PendingSiteAsset
   hasPendingSounds: boolean
   assetStatus: SiteAssetStatus | null
   pendingSounds: PendingNarrativeSounds
   setPendingSounds: (
     update: (prev: PendingNarrativeSounds) => PendingNarrativeSounds,
   ) => void
-  onSelect: () => void
-  onChange: (patch: Partial<TripSiteDraft>) => void
-  onRemove: () => void
+  storyCollapsed: boolean
+  /** Callbacks take the site id so the board can pass stable functions (cards are memoized). */
+  onToggleStory: (key: string) => void
+  onSelect: (selection: { kind: "site"; id: string }) => void
+  onUpdate: (siteId: string, patch: Partial<TripSiteDraft>) => void
+  onRemove: (siteId: string) => void
+  onUploadAsset: (siteId: string, kind: SiteAssetKind, file: File) => void
+  onDiscardPendingAsset: (siteId: string, kind: SiteAssetKind) => void
 }
 
 function optionalNumber(value: string): number | undefined {
@@ -188,19 +200,28 @@ function PillPopover({
 export const TripSiteCard = memo(function TripSiteCard({
   site,
   draft,
-  resolved,
+  tuning,
+  pollPreview,
   selected,
   gasStop,
-  art,
-  hasPendingArt,
+  pendingImage,
+  pendingModel,
   hasPendingSounds,
   assetStatus,
   pendingSounds,
   setPendingSounds,
-  onSelect,
-  onChange,
-  onRemove,
+  storyCollapsed,
+  onToggleStory,
+  onSelect: selectSite,
+  onUpdate,
+  onRemove: removeSite,
+  onUploadAsset,
+  onDiscardPendingAsset,
 }: Props) {
+  const onSelect = () => selectSite({ kind: "site", id: site.id })
+  const onChange = (patch: Partial<TripSiteDraft>) => onUpdate(site.id, patch)
+  const onRemove = () => removeSite(site.id)
+  const hasPendingArt = Boolean(pendingImage || pendingModel)
   const dest = isDestination(site)
   const [revealLook, setRevealLook] = useState(false)
   const [revealAudio, setRevealAudio] = useState(false)
@@ -210,18 +231,8 @@ export const TripSiteCard = memo(function TripSiteCard({
   const showLook = presence.look || revealLook
   const showAudio = presence.audio || revealAudio
 
-  const resolvedSite = resolved?.sites.find((s) => s.id === site.id)
-  const defaults = resolved?.tuning
+  const defaults = tuning
   const parkMinutes = site.parkMinutes ?? defaults?.parkMinutes ?? 3
-  const settings = resolved && resolvedSite ? resolveSiteSettings(resolved, resolvedSite) : null
-  const pollPreview =
-    resolved && resolvedSite && settings?.optional
-      ? skipPollQuestion(
-          resolvedSite,
-          (resolved.route.baseMph * settings.pollLeadMs) / 3_600_000,
-          settings.mystery,
-        )
-      : null
 
   const hasBranches = (draft.routes?.length ?? 0) > 0 || (draft.layers?.length ?? 0) > 0
   const layerName = site.layer
@@ -248,6 +259,7 @@ export const TripSiteCard = memo(function TripSiteCard({
     const existing = site.beats ?? []
     if (existing.length >= STORY_BEATS_MAX) return
     onChange({ beats: [...existing, { at: "arrival", narrativeVariant: "site" }] })
+    if (storyCollapsed) onToggleStory(storyKey("site", site.id))
   }
 
   const keyItems = draft.keyItems ?? []
@@ -606,8 +618,12 @@ export const TripSiteCard = memo(function TripSiteCard({
       </div>
 
       {presence.beats ? (
-        <div className="tb-moment" onClick={(e) => e.stopPropagation()}>
-          <div className="tb-moment-heading">Story</div>
+        <StorySection
+          sectionKey={storyKey("site", site.id)}
+          collapsed={storyCollapsed}
+          onToggle={onToggleStory}
+          beats={site.beats}
+        >
           <StoryBeatList
             mode="site"
             draft={draft}
@@ -615,7 +631,7 @@ export const TripSiteCard = memo(function TripSiteCard({
             allowDeparture={!dest}
             onChange={(beats) => onChange({ beats })}
           />
-        </div>
+        </StorySection>
       ) : null}
 
       {presence.shop || (!dest && presence.services) ? (
@@ -876,7 +892,15 @@ export const TripSiteCard = memo(function TripSiteCard({
           </Collapsible.Trigger>
           <Collapsible.Content>
             <div className="tb-collapsible-body" onClick={(e) => e.stopPropagation()}>
-              {art}
+              <TripSiteArt
+                site={site}
+                assetStatus={assetStatus}
+                pendingImage={pendingImage}
+                pendingModel={pendingModel}
+                onChange={onChange}
+                onUpload={(kind, file) => onUploadAsset(site.id, kind, file)}
+                onDiscardPending={(kind) => onDiscardPendingAsset(site.id, kind)}
+              />
             </div>
           </Collapsible.Content>
         </Collapsible.Root>

@@ -215,4 +215,34 @@ describe("PluginGameSessionAPI.applyTimedModifier", () => {
       { actorUserId: "actor-1", skipPassiveDefenseCheck: true },
     )
   })
+
+  test("applyAmbientModifier applies equal-length stacks with skipPassiveDefenseCheck", async () => {
+    setUserState([])
+    await api.applyAmbientModifier(
+      USER_ID,
+      120_000,
+      {
+        name: "trip-interface-blur",
+        effects: [{ type: "flag", name: "interface_blur", value: true, intent: "negative" }],
+        stackBehavior: "stack",
+      },
+      { count: 3 },
+    )
+    expect(mockService.applyModifier).toHaveBeenCalledTimes(3)
+    for (let i = 1; i <= 3; i++) {
+      expect(mockService.applyModifier).toHaveBeenNthCalledWith(
+        i,
+        ROOM_ID,
+        USER_ID,
+        PLUGIN_NAME,
+        expect.objectContaining({
+          name: "trip-interface-blur",
+          stackBehavior: "stack",
+          startAt: NOW,
+          endAt: NOW + 120_000,
+        }),
+        { skipPassiveDefenseCheck: true },
+      )
+    }
+  })
 })

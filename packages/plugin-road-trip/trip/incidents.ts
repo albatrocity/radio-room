@@ -10,11 +10,12 @@ import {
   bookCreditLine,
   builtInEvent,
   compileEventSteps,
+  conditionHolds,
+  eventTrigger,
   knowledgeCredit,
   eventChoice,
   eventRefuels,
   FUND_PURPOSE_LABELS,
-  fuelEvent,
   immunePart,
   isDestination,
   mileEvents,
@@ -95,7 +96,11 @@ function eventFor(ctx: TransitionContext, queued: QueuedIncident): TripEvent | u
     case "scripted":
       return ctx.map.events?.find((e) => e.id === (queued.eventId ?? queued.incident))
     case "fuel":
-      return fuelEvent(ctx.map)
+      // The fuel event was picked (and its `when` checked) when the tank ran dry.
+      return (
+        ctx.map.events?.find((e) => e.id === queued.incident && eventTrigger(e) === "fuel") ??
+        builtInEvent("out-of-gas")
+      )
   }
 }
 
@@ -798,6 +803,8 @@ export function fireScripted(eventId: string): Transition {
     const event = mileEvents(ctx.map).find((e) => e.id === eventId)
     if (!event || ctx.mile < event.mile - ARRIVAL_MILE_EPSILON) return null
     const next = { ...state, scriptedFired: [...state.scriptedFired, eventId] }
+    // A gated event whose `when` fails is skipped for good, silently (ADR 0248).
+    if (!conditionHolds(event.when, conditionFacts(state))) return { next }
     // Narrative-only events never queue; one with a choice holds the incident slot (ADR 0222).
     if (!event.effect && !eventChoice(event)) {
       return result(noteEvent({ next, log: [], effects: [] }, ctx, event, "scripted"))

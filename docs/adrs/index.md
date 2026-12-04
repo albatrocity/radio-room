@@ -252,6 +252,10 @@ This directory contains Architectural Decision Records (ADRs) for the Listening 
 | [0244](0244-trip-sim-rewind-and-auto-pace.md) | Trip simulator checkpoint rewind (`capture`/`restore`) and timed auto-play pace (`1x`–`8x`) on the sim page (amends [0221](0221-game-studio-trip-simulator.md)) | Accepted |
 | [0245](0245-story-beats.md) | Unified story beats (`beats`) on sites and events: arrival, elapsed minutes, and departure with `when`, `narrative`, and `outcomes` (partially supersedes [0228](0228-trip-events.md), [0232](0232-site-departure-outcomes.md), [0235](0235-site-departure-narrative.md), [0239](0239-trip-conditions-and-key-items.md)) | Accepted |
 | [0246](0246-give-physical-media.md) | Physical media in `give-item` outcomes (`pick` and `library` modes, `distinct` per recipient, `ShopAccessCapability.resolvePhysicalMediaGive`) | Accepted |
+| [0247](0247-story-beat-user-effects.md) | Ambient user effects from story beats (`apply-effect` outcome, `USER_EFFECT`, `GameSessionPluginAPI.applyAmbientModifier`) | Accepted |
+| [0248](0248-key-item-gated-events.md) | Key-item gated trip events (event-level `when`; skipped entirely at its mile, fuel events as an ordered fallback chain) | Accepted |
+| [0249](0249-story-beat-item-effects-catalog.md) | Every item interface and text effect for `apply-effect` (`USER_EFFECT_CATALOG`, per-effect stack caps, optional `stacks`; partially supersedes [0247](0247-story-beat-user-effects.md)) | Accepted |
+| [0250](0250-trip-editor-card-render-isolation.md) | Trip editor card render isolation (`TripCardDraft` slice, id-based stable callbacks, stable derived props, collapsible Story sections) | Accepted |
 
 ## Creating a New ADR
 

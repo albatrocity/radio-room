@@ -647,7 +647,8 @@ function lintEvents(map: TripMap, endOf: (route: string) => number): TripMapIssu
   const issues: TripMapIssue[] = []
   const events = map.events ?? []
   const eventIds = new Set<string>()
-  let fuelEvents = 0
+  // Fuel events are tried in order; one without a `when` hides every one after it (ADR 0248).
+  let unconditionalFuel: string | null = null
   events.forEach((event, index) => {
     const path = `events.${index}`
     const error = (code: string, message: string, at = path) =>
@@ -688,7 +689,13 @@ function lintEvents(map: TripMap, endOf: (route: string) => number): TripMapIssu
     })
 
     if (eventTrigger(event) === "fuel") {
-      fuelEvents++
+      if (unconditionalFuel !== null) {
+        error(
+          "multiple-fuel-events",
+          `${label} follows an empty tank, but ${unconditionalFuel} always runs first. Give the earlier one a condition.`,
+        )
+      }
+      if (!event.when) unconditionalFuel ??= label
       if (event.mile !== undefined) {
         error("fuel-event-with-mile", `${label} follows an empty tank, so it can't also have a mile.`, `${path}.mile`)
       }
@@ -728,14 +735,6 @@ function lintEvents(map: TripMap, endOf: (route: string) => number): TripMapIssu
       })
     }
   })
-  if (fuelEvents > 1) {
-    issues.push({
-      severity: "error",
-      code: "multiple-fuel-events",
-      message: "Only one event can follow an empty tank.",
-      path: "events",
-    })
-  }
   return issues
 }
 

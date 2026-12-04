@@ -1152,4 +1152,66 @@ describe("trip events (ADR 0228)", () => {
     ])
     expect(sim.signs()).toContain("Bone dry")
   })
+
+  it("a fuel event whose key item is missing falls through to the next one (ADR 0248)", () => {
+    const sim = new TripSim(
+      sample((m) => {
+        m.sites = m.sites.filter((s) => !s.services?.gas)
+        m.keyItems = [{ id: "jerry-can", name: "Jerry Can" }]
+        m.events = [
+          {
+            ...eventFromPreset("out-of-gas", "can"),
+            name: "Jerry can",
+            when: { has: "jerry-can" },
+          },
+          { ...eventFromPreset("out-of-gas", "bone-dry"), name: "Bone dry" },
+        ]
+      }),
+    )
+    sim.apply(depart)
+    sim.runUntil(T0 + 60 * MIN)
+    const started = sim.log.filter((e) => e.kind === "incident" && e.step === "started")
+    expect(started).toMatchObject([{ incident: "bone-dry", source: "fuel" }])
+  })
+})
+
+describe("key-item gated events (ADR 0248)", () => {
+  const narrations = (sim: TripSim) =>
+    sim.effects.flatMap(({ effect }) => (effect.type === "narrate" ? [effect.body] : []))
+
+  const gated = (m: TripMapInput) => {
+    m.keyItems = [{ id: "ticket", name: "Ticket Stub" }]
+    m.events = [
+      {
+        id: "usher",
+        name: "Usher",
+        icon: "🎟️",
+        mile: 2,
+        when: { has: "ticket" },
+        effect: { kind: "slow", factor: 0.5 },
+        durationMinutes: 1,
+        beats: [{ at: "arrival", narrative: "An usher waves the van through." }],
+      },
+    ]
+  }
+
+  it("skips the whole event when the van lacks the key", () => {
+    const sim = new TripSim(noGas(gated))
+    sim.apply(depart)
+    sim.runUntil(T0 + 3 * MIN)
+    expect(sim.state.scriptedFired).toEqual(["usher"])
+    expect(sim.state.incident).toBeUndefined()
+    expect(sim.state.beatRuns).toEqual([])
+    expect(sim.log.some((e) => e.kind === "incident")).toBe(false)
+    expect(narrations(sim)).not.toContain("An usher waves the van through.")
+  })
+
+  it("runs the event when the van holds the key", () => {
+    const sim = new TripSim(noGas(gated))
+    expect(sim.setKeyItem("ticket", true)).toBe(true)
+    sim.apply(depart)
+    sim.runUntil(T0 + 2 * MIN + 30_000)
+    expect(sim.state.incident).toMatchObject({ incident: "usher", source: "scripted" })
+    expect(narrations(sim)).toContain("An usher waves the van through.")
+  })
 })

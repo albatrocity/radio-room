@@ -5,6 +5,7 @@ import {
   physicalMediaPickSchema,
   physicalMediaStockSchema,
 } from "@repo/types"
+import { USER_EFFECT_CATALOG } from "./userEffects"
 
 /**
  * Trip Map v1 (ADR 0215).
@@ -273,6 +274,47 @@ export const MAIN_ROUTE_ID = "main" as const
 /** Most copies of an item one `give-item` hands each recipient. */
 export const GIVE_ITEM_MAX_QTY = 3
 
+/**
+ * Most stacks any `apply-effect` outcome can apply (7 × 2px = 14px blur cap).
+ * Each effect has its own lower cap in `USER_EFFECT_CATALOG`.
+ */
+export const USER_EFFECT_MAX_STACKS = 7
+
+/**
+ * Closed catalog of ambient user effects a story beat or choice can apply
+ * (ADR 0247, 0249): the interface and chat-text effects Item Shops items apply
+ * on use. Labels, flags, and stack caps live in `USER_EFFECT_CATALOG`.
+ */
+export const userEffectKindSchema = z.enum([
+  "interface-blur",
+  "interface-saturate",
+  "interface-groove",
+  "interface-dark",
+  "text-grow",
+  "text-shrink",
+  "text-echo",
+  "text-caps",
+  "text-z-bang",
+  "text-snooze",
+  "text-gate",
+  "text-scramble",
+  "text-joker",
+  "text-crunch",
+  "text-green-words",
+  "text-neapolitan",
+  "text-red-o",
+  "text-orange-i",
+  "text-green-p",
+  "text-green-c",
+  "text-yellow-ad",
+  "text-pink-e",
+  "text-blue-punctuation",
+])
+export type UserEffectKind = z.infer<typeof userEffectKindSchema>
+export const USER_EFFECT_KINDS = userEffectKindSchema.options
+
+const eventMinutesSchema = z.number().positive().max(60)
+
 /** Applied only when this holds as the outcome list starts (ADR 0230). */
 const outcomeWhenSchema = tripConditionSchema.optional()
 
@@ -327,8 +369,29 @@ export const tripOutcomeSchema = z
       qty: z.number().int().min(1).max(GIVE_ITEM_MAX_QTY).default(1),
       when: outcomeWhenSchema,
     }),
+    /** Apply a timed ambient UI effect to online travelers (ADR 0247). */
+    z.object({
+      kind: z.literal("apply-effect"),
+      effect: userEffectKindSchema,
+      minutes: eventMinutesSchema,
+      /** Omitted: the effect's `defaultStacks`. At most its `maxStacks`. */
+      stacks: z.number().int().min(1).max(USER_EFFECT_MAX_STACKS).optional(),
+      to: z.enum(["everyone", "random"]),
+      when: outcomeWhenSchema,
+    }),
   ])
   .superRefine((val, ctx) => {
+    if (val.kind === "apply-effect") {
+      const max = USER_EFFECT_CATALOG[val.effect].maxStacks
+      if (val.stacks !== undefined && val.stacks > max) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["stacks"],
+          message: `${val.effect} stacks at most ${max} time${max === 1 ? "" : "s"}`,
+        })
+      }
+      return
+    }
     if (val.kind !== "give-item") return
     const hasItem = val.item !== undefined
     const hasMedia = val.physicalMedia !== undefined
@@ -351,7 +414,6 @@ export const choiceOptionSchema = z.object({
 })
 export type ChoiceOption = z.infer<typeof choiceOptionSchema>
 
-const eventMinutesSchema = z.number().positive().max(60)
 const eventLabelSchema = z.string().min(1).max(60)
 const eventCostSchema = z.number().min(0).max(100_000)
 
@@ -480,6 +542,12 @@ export const tripEventSchema = z.object({
   route: siteIdSchema.optional(),
   /** Inert until this layer unlocks. */
   layer: siteIdSchema.optional(),
+  /**
+   * Gate on the whole event (ADR 0248): checked when the van reaches its mile
+   * (or the tank runs dry). When it fails the event is skipped entirely: no
+   * narrative, effect, resolution, or beats.
+   */
+  when: tripConditionSchema.optional(),
 })
 export type TripEvent = z.infer<typeof tripEventSchema>
 

@@ -1366,6 +1366,17 @@ export interface GameSessionPluginAPI {
     actorUserId?: string,
   ): Promise<ApplyModifierResult>
   /**
+   * Apply an environmental/ambient timed modifier (ADR 0247), bypassing passive
+   * player-attack defense checks. When `count > 1`, every instance shares the
+   * same `startAt` and `endAt` so all stacks expire together without tail-off.
+   */
+  applyAmbientModifier(
+    userId: string,
+    durationMs: number,
+    modifier: Omit<GameStateModifier, "id" | "source" | "startAt" | "endAt">,
+    options?: { count?: number },
+  ): Promise<ApplyModifierResult>
+  /**
    * Run passive modifier defense without applying the modifier (ADR 0148).
    * Use for transactional item effects (e.g. steal/grant) that still need
    * Warranty / Honeypot / Rubber Band to consume and block.

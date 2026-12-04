@@ -1,4 +1,9 @@
-import { conditionHolds, type ConditionFacts, type TripOutcome } from "@repo/road-trip-map"
+import {
+  conditionHolds,
+  userEffectStacks,
+  type ConditionFacts,
+  type TripOutcome,
+} from "@repo/road-trip-map"
 import { conditionFacts } from "../state"
 import type { FlowHandler } from "./dispatch"
 import type { OutcomeSource, TripFlowEvent } from "./events"
@@ -45,6 +50,17 @@ export function outcomeEvents(
             ...(outcome.physicalMedia ? { physicalMedia: outcome.physicalMedia } : {}),
             to: outcome.to,
             qty: outcome.qty,
+            by: source,
+          },
+        ]
+      case "apply-effect":
+        return [
+          {
+            type: "USER_EFFECT",
+            effect: outcome.effect,
+            minutes: outcome.minutes,
+            stacks: userEffectStacks(outcome),
+            to: outcome.to,
             by: source,
           },
         ]

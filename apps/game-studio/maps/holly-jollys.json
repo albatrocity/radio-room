@@ -325,6 +325,9 @@
           },
           {
             "definitionId": "item-shops:matcha-latte"
+          },
+          {
+            "definitionId": "road-trip:map-local-map"
           }
         ],
         "title": "Sister Anne's record bins",
@@ -379,19 +382,125 @@
     {
       "name": "Gas n' Jazz",
       "description": "A gas station that also sells records",
-      "icon": "⛽",
+      "icon": "⛽🎷",
       "parkMinutes": 2,
       "services": {
         "gas": {
           "pricePerGallon": 8
         },
         "physicalMedia": {
-          "library": {
-            "formats": [
-              "CD",
-              "TAPE"
-            ]
-          }
+          "library": {},
+          "picks": [
+            {
+              "source": "spotify",
+              "id": "5PzlTnVafjgt5RtjTdIKoC",
+              "title": "Moanin' (Expanded Edition)",
+              "artist": "Art Blakey & The Jazz Messengers",
+              "year": 1959,
+              "trackCount": 8,
+              "imageUrl": "https://i.scdn.co/image/ab67616d0000b2731b477a89a10fa567b1e0fd6e",
+              "lore": "Released 1959 on Blue Note Records. ℗ 1999 Blue Note Records",
+              "format": "CD"
+            },
+            {
+              "source": "spotify",
+              "id": "0ZzOJ3XuyVDBIWxrA17YE5",
+              "title": "Mr. Hands",
+              "artist": "Herbie Hancock",
+              "year": 1980,
+              "trackCount": 6,
+              "imageUrl": "https://i.scdn.co/image/ab67616d0000b273726860f1d1e201e000aa3c7e",
+              "lore": "Released 1980 on Contemporary Jazz Masters. ℗ 1980 Sony Music Entertainment Inc.",
+              "format": "CD"
+            },
+            {
+              "source": "spotify",
+              "id": "6yiBn3X7arFeAufwPsZXd0",
+              "title": "Silver Vibrations",
+              "artist": "Roy Ayers",
+              "year": 1983,
+              "trackCount": 7,
+              "imageUrl": "https://i.scdn.co/image/ab67616d0000b273bba91d118286e165f3ec8ed0",
+              "lore": "Released 1983 on BBE Music.",
+              "format": "CD"
+            },
+            {
+              "source": "spotify",
+              "id": "6f3h8jHeXY6I6qduBrK3eK",
+              "title": "Heaven and Earth",
+              "artist": "Kamasi Washington",
+              "year": 2018,
+              "trackCount": 16,
+              "imageUrl": "https://i.scdn.co/image/ab67616d0000b273ad32830b1b457c3ac2fd195c",
+              "lore": "Released 2018 on Young. ℗ 2018 Shoto Mas under exclusive license to Young",
+              "format": "CD"
+            },
+            {
+              "source": "spotify",
+              "id": "5fsq4qeIWboRRPG7mGGfxr",
+              "title": "Notes With Attachments",
+              "artist": "Pino Palladino, Blake Mills",
+              "year": 2021,
+              "trackCount": 8,
+              "imageUrl": "https://i.scdn.co/image/ab67616d0000b273a94ab631423ce9bc8955482e",
+              "lore": "Released 2021 on Blake Mills Label. ℗ 2021 Verve Label Group, a Division of UMG Recordings, Inc.",
+              "format": "CD"
+            },
+            {
+              "source": "spotify",
+              "id": "5uw3ZBsmxonVJGmocj8EET",
+              "title": "Black Classical Music",
+              "artist": "Yussef Dayes",
+              "year": 2023,
+              "trackCount": 19,
+              "imageUrl": "https://i.scdn.co/image/ab67616d0000b273dd7cb838198e61322964f7b0",
+              "lore": "Released 2023 on Nonesuch. ℗ Marketed and distributed in the United States by Nonesuch Records, ℗ 2023 YD Music Limited, under exclusive license to Brownswood Music Limited / Warner Music UK Limited",
+              "format": "CD"
+            },
+            {
+              "source": "spotify",
+              "id": "5dy5huZhtl370vUtG3wzSr",
+              "title": "Voices",
+              "artist": "Stan Getz",
+              "year": 1967,
+              "trackCount": 11,
+              "imageUrl": "https://i.scdn.co/image/ab67616d0000b273ea7ed116042b04e6b1f6611a",
+              "lore": "Released 1967 on Verve Reissues. ℗ 1967 The Verve Music Group, a Division of UMG Recordings, Inc.",
+              "format": "CD"
+            },
+            {
+              "source": "spotify",
+              "id": "5SSyex1jdJe9h3lbqESv1T",
+              "title": "Wave",
+              "artist": "Antônio Carlos Jobim",
+              "year": 1967,
+              "trackCount": 10,
+              "imageUrl": "https://i.scdn.co/image/ab67616d0000b273c634d4769c1fb60221cdc021",
+              "lore": "Released 1967 on Verve Reissues. ℗ 1967 UMG Recordings, Inc.",
+              "format": "CD"
+            },
+            {
+              "source": "spotify",
+              "id": "4D5R32wdv8UP0IY6SRZ5aw",
+              "title": "No Deal",
+              "artist": "Melanie De Biasio",
+              "year": 2014,
+              "trackCount": 7,
+              "imageUrl": "https://i.scdn.co/image/ab67616d0000b27386a64ebc0895c7e3bf191b0e",
+              "lore": "Released 2014 on Play It Again Sam. ℗ 2013 Play It Again Sam",
+              "format": "CD"
+            },
+            {
+              "source": "local",
+              "id": "1tEPPVFx8gNy6OCp5oRH1p",
+              "title": "Fôrça Bruta",
+              "artist": "Jorge Ben",
+              "year": 1970,
+              "trackCount": 10,
+              "format": "CD",
+              "lore": "One of Ben's best, lost to the streaming world."
+            }
+          ]
         }
       },
       "shop": {
@@ -462,30 +571,65 @@
       "presetId": "gas-station"
     },
     {
-      "name": "Love Garden",
-      "description": "Crates of used records and a hand-lettered genre map on the wall.",
+      "name": "Love Lagoon",
+      "description": "Long-standing record store run by aquatic lifeforms",
       "icon": "🦑",
       "services": {
         "physicalMedia": {
-          "library": {
-            "formats": [
-              "CD",
-              "LP",
-              "TAPE",
-              "45"
-            ]
-          },
           "picks": [
             {
-              "source": "spotify",
-              "id": "0B00KO0iRAVuy7dUEOTSuU",
-              "title": "Monkey Mind",
-              "artist": "Pearl & The Oysters",
-              "year": 2026,
-              "trackCount": 12,
-              "imageUrl": "https://i.scdn.co/image/ab67616d0000b273e1b43eed66c19dc9f531934d",
-              "format": "CD",
-              "lore": "Released 2026 on Stones Throw Records"
+              "source": "local",
+              "id": "6ewAAs1KtFK3KZMzmq4wmc",
+              "title": "Diamond Jubilee",
+              "artist": "Cindy Lee",
+              "year": 2024,
+              "trackCount": 32,
+              "format": "CD"
+            },
+            {
+              "source": "local",
+              "id": "5D10RdHxVxHAMAgjMz4Y0C",
+              "title": "Love U 2",
+              "artist": "GHOSTY",
+              "year": 2013,
+              "trackCount": 1,
+              "format": "TAPE"
+            },
+            {
+              "source": "local",
+              "id": "1Cjr2G0pfPlbgT5OZJ1khp",
+              "title": "In Pieces",
+              "artist": "Garth Brooks",
+              "year": 1993,
+              "trackCount": 10,
+              "format": "CD"
+            },
+            {
+              "source": "local",
+              "id": "4W9R09kR4KoFPt0UDWSadG",
+              "title": "Believercise",
+              "artist": "Believercise",
+              "year": 1982,
+              "trackCount": 11,
+              "format": "LP"
+            },
+            {
+              "source": "local",
+              "id": "3mpqRqt87VVir01vfMljja",
+              "title": "Different Attitudes",
+              "artist": "Different Attitudes",
+              "year": 2024,
+              "trackCount": 14,
+              "format": "CD"
+            },
+            {
+              "source": "local",
+              "id": "5nSvlgVvNLsumui3rY1ckL",
+              "title": "Warriors of Love",
+              "artist": "HannaH's Field",
+              "year": 2008,
+              "trackCount": 13,
+              "format": "CD"
             }
           ]
         }
@@ -675,9 +819,9 @@
           ]
         },
         {
-          "at": "departure",
-          "narrative": "As you start to leave Jarvis calls out: he's got some recommendations for some nearby places that he thinks \"you guys would really, really enjoy\". He hands you a map.",
-          "narrativeVariant": "success",
+          "at": 3,
+          "narrativeVariant": "site",
+          "narrative": "Jarvis glides into the shop from a back room. \"Got it!\" he proclaims. \"It was a bunch of encrypted GPS data. I went ahead and plotted them all out onto this map. Hope it's helpful to you!\"",
           "outcomes": [
             {
               "kind": "unlock",
@@ -686,9 +830,9 @@
           ]
         },
         {
-          "at": 3,
+          "at": "departure",
           "narrativeVariant": "site",
-          "narrative": "Jarvis glides into the shop from a back room. \"Got it!\" he proclaims. \"It was music after all, though I can't say it's to my taste.\" He hands everyone a copy of the decrypted audio CD."
+          "narrative": "Jarvis waves his antennae as the van pulls away. \"Thanks, all, come again!\""
         }
       ]
     },
@@ -808,11 +952,6 @@
       "description": "A roadside pawn shop",
       "icon": "🦐",
       "mile": 71.6,
-      "services": {
-        "physicalMedia": {
-          "library": {}
-        }
-      },
       "shop": {
         "sample": {
           "count": 4,
@@ -878,6 +1017,24 @@
           },
           {
             "definitionId": "item-shops:gate"
+          },
+          {
+            "definitionId": "item-shops:analog-delay-pedal"
+          },
+          {
+            "definitionId": "item-shops:merch-cash-box"
+          },
+          {
+            "definitionId": "item-shops:burner-phone"
+          },
+          {
+            "definitionId": "item-shops:lock-pick"
+          },
+          {
+            "definitionId": "road-trip:gas-canister"
+          },
+          {
+            "definitionId": "road-trip:basics-of-automobile-mechanics"
           }
         ]
       },
@@ -956,7 +1113,7 @@
               "artist": "Video Age",
               "year": 2023,
               "trackCount": 3,
-              "format": "45"
+              "format": "CD"
             },
             {
               "source": "local",
@@ -972,7 +1129,7 @@
               "title": "How It All Happened",
               "artist": "The Experienced",
               "trackCount": 1,
-              "format": "45"
+              "format": "TAPE"
             },
             {
               "source": "local",
@@ -981,15 +1138,50 @@
               "artist": "Nika and Ross",
               "year": 2021,
               "trackCount": 1,
-              "format": "45"
+              "format": "TAPE"
             },
             {
               "source": "local",
-              "id": "1Cjr2G0pfPlbgT5OZJ1khp",
-              "title": "In Pieces",
-              "artist": "Garth Brooks",
-              "year": 1993,
-              "trackCount": 10,
+              "id": "0uRIApYrHrk7xyyCvCSUzw",
+              "title": "Kmart October 1989",
+              "artist": "Kmart",
+              "year": 2013,
+              "trackCount": 57,
+              "format": "TAPE"
+            },
+            {
+              "source": "local",
+              "id": "6Yk8JGGLYBQJluBXfaNZnD",
+              "title": "Back In My Day...",
+              "artist": "Simple Pleasures",
+              "year": 2020,
+              "trackCount": 1,
+              "format": "CD"
+            },
+            {
+              "source": "local",
+              "id": "5czdXwtyb6fA8QclPEfjye",
+              "title": "Pre-Shy Boys Demos",
+              "artist": "Tooty",
+              "trackCount": 8,
+              "format": "CD"
+            },
+            {
+              "source": "local",
+              "id": "22HmSjOgx9VKCbaspSPpkZ",
+              "title": "Summer Camp",
+              "artist": "Summer Camp",
+              "year": 2020,
+              "trackCount": 1,
+              "format": "CD"
+            },
+            {
+              "source": "local",
+              "id": "2elyHdqAB7ECdiXN0LujHi",
+              "title": "2020 - 2022 Rejects",
+              "artist": "Fullbloods",
+              "year": 2020,
+              "trackCount": 8,
               "format": "CD"
             }
           ]
@@ -997,23 +1189,33 @@
       },
       "shop": {
         "buybackRate": 0.5,
-        "sample": {
-          "count": 1,
-          "weights": "rarity"
-        },
-        "offers": [
-          {
-            "definitionId": "item-shops:cd-cleaner"
-          },
-          {
-            "definitionId": "item-shops:pencil"
-          }
-        ]
+        "title": "Slimeball Records",
+        "openingMessage": "It's what's on the inside that counts, which is good, because this stuff is covered in slime."
       },
       "id": "record-shop-3",
       "mile": 60.8,
       "presetId": "record-shop",
-      "layer": "local-tips"
+      "layer": "local-tips",
+      "beats": [
+        {
+          "at": "arrival",
+          "narrativeVariant": "site",
+          "narrative": "The van pulls up and you enter the store. The air is thick with mold spores. A store attendant slides over, bewildered to encounter customers. A thick trail of slime trails behind her. Flustered, she addresses you: \n\n\"Oh wow...uh...we weren't expecting any customers. We haven't even listed the store online yet. But you're here so you might as well look around, right?\". She disappears behind the counter."
+        },
+        {
+          "at": 2,
+          "narrativeVariant": "site",
+          "narrative": "The attendant returns: \"Okay so I just got off the phone with the owner and they said you guys can have this as like, an early bird door prize or something.\"",
+          "outcomes": [
+            {
+              "kind": "give-item",
+              "item": "item-shops:cd-cleaner",
+              "to": "everyone",
+              "qty": 1
+            }
+          ]
+        }
+      ]
     },
     {
       "id": "darby-s-snack-emporium",
@@ -1071,7 +1273,7 @@
       "id": "garage-sale",
       "name": "Garage Sale",
       "description": "Cardboard sign with balloons attached to it. Treasures ahead?",
-      "icon": "📍",
+      "icon": "🏠🐀",
       "mile": 99.8,
       "layer": "local-tips",
       "shop": {
@@ -1207,7 +1409,7 @@
       "beats": [
         {
           "at": "arrival",
-          "narrative": "You pull up to a modest ranch house with a rat sitting outside. He welcomes you as the sale winds down: \"Hey guys I'm kinda beat but I'd really like to get rid of this stuff. Go ahead and take what you want.\" He motions towards the giant pile of junk on his lawn.",
+          "narrative": "You pull up to a modest ranch house with a rat sitting outside. He welcomes you as the sale winds down: \"Hey guys, I don't know how you found me but I'm kinda beat but I'd really like to get rid of this stuff. Go ahead and take what you want.\" He motions towards the giant pile of junk on his lawn.",
           "narrativeVariant": "site"
         },
         {
@@ -1216,6 +1418,137 @@
           "narrativeVariant": "site"
         }
       ]
+    },
+    {
+      "id": "hidden-forest-farms",
+      "name": "Hidden Forest Farms",
+      "description": "Distribution outlet for an organic cannabis farm",
+      "icon": "🦨🌳",
+      "mile": 21.2,
+      "layer": "local-tips-2",
+      "beats": [
+        {
+          "at": "arrival",
+          "narrativeVariant": "site",
+          "narrative": "Plenty of parking at this small standalone building surrounded by trees. You enter and are welcomed by two skunk budtenders, happy to help. No digital kiosks, no driver's license scans, just great customer service. "
+        },
+        {
+          "at": "departure",
+          "narrativeVariant": "site",
+          "outcomes": [
+            {
+              "kind": "give-key",
+              "key": "key-item-2",
+              "narrative": "The van carries a certain atmosphere down the road"
+            }
+          ]
+        }
+      ],
+      "shop": {
+        "offers": [
+          {
+            "definitionId": "item-shops:preroll"
+          },
+          {
+            "definitionId": "item-shops:indica-gummies"
+          }
+        ],
+        "title": "Budtender counter",
+        "openingMessage": "\"We just have the basics today, still working on beefing up our inventory.\""
+      }
+    },
+    {
+      "id": "we-love-you-calyptus",
+      "name": "We Love You-calyptus",
+      "description": "A mom and pop dispensary that moves at their own pace",
+      "icon": "🦥🌳",
+      "mile": 114.5,
+      "layer": "local-tips-2",
+      "shop": {
+        "offers": [
+          {
+            "definitionId": "item-shops:caviar-joint",
+            "when": {
+              "has": "key-item-2"
+            }
+          },
+          {
+            "definitionId": "item-shops:preroll"
+          },
+          {
+            "definitionId": "item-shops:indica-gummies"
+          }
+        ],
+        "title": "Budtender counter"
+      },
+      "beats": [
+        {
+          "at": "arrival",
+          "narrativeVariant": "site",
+          "narrative": "The van parks and we walk, single file, on the rope bridge that leads to a dimly-lit treehouse with a few shelves of product.\n\n\"Oh hey,\" says the sole sloth budtender, \"I'll be with you...real soon.\" He activates a Volcano vaporizer but struggles to get the bag on, leaving the vapor to spew in the air."
+        },
+        {
+          "at": 0.5,
+          "narrativeVariant": "site",
+          "when": {
+            "has": "key-item-2"
+          },
+          "narrative": "\"Hey you guys seem like real connoisseurs, you should check out the Caviar joints I just got in.\""
+        },
+        {
+          "at": 2,
+          "narrativeVariant": "site",
+          "narrative": "It's possible the shopkeeper forgot to turn the Volcano off, and the whole shop becomes saturated with vapor.",
+          "outcomes": [
+            {
+              "kind": "apply-effect",
+              "effect": "interface-groove",
+              "minutes": 3,
+              "stacks": 1,
+              "to": "everyone"
+            }
+          ]
+        }
+      ],
+      "services": {
+        "physicalMedia": {
+          "picks": [
+            {
+              "source": "spotify",
+              "id": "7rqgm1BnAZ8I4d6hukpkdg",
+              "title": "American Beauty",
+              "artist": "Grateful Dead",
+              "year": 1970,
+              "trackCount": 10,
+              "imageUrl": "https://i.scdn.co/image/ab67616d0000b2732088112ea9cf2508ff950559",
+              "lore": "Released 1970 on Rhino/Warner Records. ℗ 2001 Warner Records Inc. Manufactured and Marketed by Warner Strategic Marketing.",
+              "format": "LP"
+            },
+            {
+              "source": "spotify",
+              "id": "4jxokHekH1qSad1DcC82ku",
+              "title": "Workingman's Dead",
+              "artist": "Grateful Dead",
+              "year": 1970,
+              "trackCount": 8,
+              "imageUrl": "https://i.scdn.co/image/ab67616d0000b2734d3659e33c2d63d5b54d1f2c",
+              "lore": "Released 1970 on Rhino/Warner Records. ℗ 1970 Warner Records Inc. Marketed by Rhino Entertainment Company, a Warner Music Group Company.",
+              "format": "LP"
+            },
+            {
+              "source": "spotify",
+              "id": "0MLCxvyIfAuh5xwPORv8p6",
+              "title": "Shakedown Street",
+              "artist": "Grateful Dead",
+              "year": 1978,
+              "trackCount": 10,
+              "imageUrl": "https://i.scdn.co/image/ab67616d0000b27342138ccd68ce6d0f04f5013d",
+              "lore": "Released 1978 on Grateful Dead/Rhino. ℗ 1978 Grateful Dead Productions. Marketed by Rhino Entertainment Company, a Warner Music Group Company",
+              "format": "LP"
+            }
+          ]
+        }
+      }
     }
   ],
   "events": [
@@ -1232,13 +1565,11 @@
           "windowMinutes": 1
         },
         {
-          "kind": "fund",
-          "purpose": "roadside"
-        },
-        {
-          "kind": "wait",
-          "minutes": 1.5,
-          "label": "Changing the tire"
+          "kind": "tow",
+          "towCost": 300,
+          "towWaitMinutes": 5,
+          "repairCost": 75,
+          "repairMinutes": 2
         }
       ],
       "id": "flat-at-9",
@@ -1247,7 +1578,7 @@
       "beats": [
         {
           "at": "arrival",
-          "narrative": "BANG. The van limps onto the shoulder."
+          "narrative": "BANG. The van starts to wobble. The sound of rubber slapping the road permeates the van. The front passenger side tire has blown."
         }
       ]
     },
@@ -1312,6 +1643,42 @@
           "narrative": "Back on solid ground. The van returns to the highway."
         }
       ]
+    },
+    {
+      "id": "event",
+      "name": "Pulled off the shoulder",
+      "icon": "🚨",
+      "mile": 30.5,
+      "beats": [
+        {
+          "at": "arrival",
+          "narrative": "Uh oh...flashing blue and red lights behind us. The van pulls over and waits.",
+          "narrativeVariant": "warning"
+        },
+        {
+          "at": 0.5,
+          "narrative": "A bloodhound in a police uniform approaches. \"Do you know why I pulled you over?\"\n\nHe sniffs the air.\n\nYou can almost taste the fear in the air as we wait for a follow-up to that rhetorical question.",
+          "narrativeVariant": "warning"
+        },
+        {
+          "at": 0.6,
+          "narrative": "The officer continues: \"Well, I just thought the tunes I was hearin' from your car were so darn good, I just had to letcha know. You're free to go, have a good one!\""
+        }
+      ],
+      "effect": {
+        "kind": "stop"
+      },
+      "resolution": [
+        {
+          "kind": "wait",
+          "minutes": 2,
+          "status": "Freaking out",
+          "label": "Pulled over"
+        }
+      ],
+      "when": {
+        "has": "key-item-2"
+      }
     }
   ],
   "routes": [
@@ -1337,9 +1704,17 @@
   "layers": [
     {
       "id": "local-tips",
-      "name": "Jarvis' Street Savvy",
-      "icon": "🗺️",
+      "name": "Decrypted GPS Coordinates",
+      "icon": "💽",
       "unlockItems": [
+        "local-map"
+      ]
+    },
+    {
+      "id": "local-tips-2",
+      "name": "Dispensaries",
+      "icon": "🌳",
+      "maps": [
         "local-map"
       ]
     }
@@ -1350,6 +1725,19 @@
       "name": "Encrypted CD",
       "icon": "💽",
       "description": "Whatever's on this thing won't play on the van's stereo"
+    },
+    {
+      "id": "key-item-2",
+      "name": "Delightful aroma",
+      "icon": "👃"
+    }
+  ],
+  "maps": [
+    {
+      "id": "local-map",
+      "name": "Five Star Dispensaries",
+      "icon": "🗺️⭐️🌳",
+      "coinValue": 25
     }
   ]
 }

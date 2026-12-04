@@ -5,7 +5,7 @@ import { junctionEntity } from "./entities/junction"
 import { layerEntity } from "./entities/layer"
 import { siteEntity } from "./entities/site"
 import { tripEntity } from "./entities/trip"
-import { itemsGiveHandler, vanEntity } from "./entities/van"
+import { itemsGiveHandler, userEffectHandler, vanEntity } from "./entities/van"
 import { voteEntity } from "./entities/vote"
 import { applyOutcomesHandler } from "./outcomes"
 
@@ -20,6 +20,7 @@ registerFlow(() => ({
   handlers: {
     APPLY_OUTCOMES: applyOutcomesHandler,
     ITEMS_GIVE: itemsGiveHandler,
+    USER_EFFECT: userEffectHandler,
     ROUTE_END: routeEndHandler,
     CHOICE_DECIDED: choiceDecidedHandler,
   },

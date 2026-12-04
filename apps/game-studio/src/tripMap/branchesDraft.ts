@@ -30,18 +30,18 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(min, value), max)
 }
 
-export function altRouteOf(draft: TripMapInput, id: string): TripRouteDraft | undefined {
+export function altRouteOf(draft: Pick<TripMapInput, "routes">, id: string): TripRouteDraft | undefined {
   return draft.routes?.find((route) => route.id === id)
 }
 
-export function routeLabel(draft: TripMapInput, routeId: string | undefined): string {
+export function routeLabel(draft: Pick<TripMapInput, "routes">, routeId: string | undefined): string {
   if (!routeId || routeId === MAIN_ROUTE_ID) return "Main road"
   const route = altRouteOf(draft, routeId)
   return route ? `${route.icon ?? "🛣️"} ${route.name}` : routeId
 }
 
 /** Select options for a route field: the main road, then alternates in authored order. */
-export function routeOptions(draft: TripMapInput): { id: string; label: string }[] {
+export function routeOptions(draft: Pick<TripMapInput, "routes">): { id: string; label: string }[] {
   return [
     { id: MAIN_ROUTE_ID, label: "Main road" },
     ...(draft.routes ?? []).map((route) => ({ id: route.id, label: routeLabel(draft, route.id) })),

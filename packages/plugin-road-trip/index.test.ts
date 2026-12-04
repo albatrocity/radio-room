@@ -1,6 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest"
 import type { PluginContext, Poll } from "@repo/types"
-import { SAMPLE_BRANCH_MAP, SAMPLE_TRIP_MAP, type TripStore } from "@repo/road-trip-map"
+import {
+  SAMPLE_BRANCH_MAP,
+  SAMPLE_TRIP_MAP,
+  USER_EFFECT_CATALOG,
+  USER_EFFECT_KINDS,
+  type TripStore,
+} from "@repo/road-trip-map"
+import {
+  INTERFACE_BLUR_FLAG,
+  INTERFACE_DARK_FLAG,
+  INTERFACE_GROOVE_FLAG,
+  INTERFACE_SATURATE_FLAG,
+} from "@repo/plugin-base"
 import { RoadTripPlugin } from "./index"
 
 const T0 = Date.parse("2026-10-02T20:00:00.000Z")
@@ -164,7 +176,16 @@ function createHarness() {
           ...(modifiers[userId] ?? []).filter((m) => m.name !== modifier.name),
           { ...modifier, id: `mod-${modifier.name}` },
         ]
-        return { success: true }
+        return { ok: true, modifierId: `mod-${modifier.name}` }
+      }),
+      applyAmbientModifier: vi.fn(async (userId: string, _ms: number, modifier: any, options?: { count?: number }) => {
+        const count = Math.max(1, options?.count ?? 1)
+        const added = Array.from({ length: count }, (_, i) => ({
+          ...modifier,
+          id: `mod-${modifier.name}-${i}`,
+        }))
+        modifiers[userId] = [...(modifiers[userId] ?? []), ...added]
+        return { ok: true, modifierId: added.at(-1)!.id }
       }),
       removeModifier: vi.fn(async (userId: string, modifierId: string) => {
         modifiers[userId] = (modifiers[userId] ?? []).filter((m) => m.id !== modifierId)
@@ -533,6 +554,72 @@ describe("RoadTripPlugin", () => {
     expect(h.signs).toContainEqual(
       expect.objectContaining({ title: "Everyone got Fix-a-Flat", icon: "🛞", theme: "road-trip" }),
     )
+  })
+
+  it("applies ambient interface-blur stacks to every online traveler from a story beat (ADR 0247)", async () => {
+    const { plugin, h } = await setup()
+    const branch = structuredClone(SAMPLE_BRANCH_MAP)
+    branch.sites[0]!.beats!.push({
+      at: "arrival",
+      outcomes: [{ kind: "apply-effect", effect: "interface-blur", minutes: 2, stacks: 4, to: "everyone" }],
+    })
+    await plugin.executeAction("loadMap", ADMIN, { mapJson: JSON.stringify(branch) })
+    await plugin.executeAction("depart", ADMIN)
+    await runUntil(plugin, h, T0 + 4 * MIN)
+    const applyAmbient = h.context.game.applyAmbientModifier as Mock
+    expect(applyAmbient).toHaveBeenCalledTimes(2)
+    for (const userId of ["host", "ada"]) {
+      expect(applyAmbient).toHaveBeenCalledWith(
+        userId,
+        2 * MIN,
+        expect.objectContaining({
+          name: "trip-interface-blur",
+          stackBehavior: "stack",
+          effects: [expect.objectContaining({ type: "flag", name: "interface_blur", value: true, intent: "negative" })],
+        }),
+        { count: 4 },
+      )
+    }
+    expect(h.signs).toContainEqual(
+      expect.objectContaining({ title: "Interface blur (2 min)", icon: "🌫️", theme: "road-trip" }),
+    )
+  })
+
+  it("applies item text effects with the item's flag and the effect's default stacks (ADR 0249)", async () => {
+    const { plugin, h } = await setup()
+    const branch = structuredClone(SAMPLE_BRANCH_MAP)
+    branch.sites[0]!.beats!.push({
+      at: "arrival",
+      outcomes: [{ kind: "apply-effect", effect: "text-caps", minutes: 1, to: "everyone" }],
+    })
+    await plugin.executeAction("loadMap", ADMIN, { mapJson: JSON.stringify(branch) })
+    await plugin.executeAction("depart", ADMIN)
+    await runUntil(plugin, h, T0 + 4 * MIN)
+    const applyAmbient = h.context.game.applyAmbientModifier as Mock
+    expect(applyAmbient).toHaveBeenCalledWith(
+      "ada",
+      MIN,
+      expect.objectContaining({
+        name: "trip-text-caps",
+        effects: [expect.objectContaining({ type: "flag", name: "coffee_caps", value: true })],
+      }),
+      { count: 1 },
+    )
+    expect(h.signs).toContainEqual(
+      expect.objectContaining({ title: "ALL CAPS (1 min)", body: "Everyone's chat messages are affected." }),
+    )
+  })
+
+  it("uses the shared interface flags for every interface effect (ADR 0249)", () => {
+    const flags: Record<string, string> = {
+      "interface-blur": INTERFACE_BLUR_FLAG,
+      "interface-saturate": INTERFACE_SATURATE_FLAG,
+      "interface-groove": INTERFACE_GROOVE_FLAG,
+      "interface-dark": INTERFACE_DARK_FLAG,
+    }
+    const interfaceKinds = USER_EFFECT_KINDS.filter((k) => USER_EFFECT_CATALOG[k].group === "interface")
+    expect(interfaceKinds.sort()).toEqual(Object.keys(flags).sort())
+    for (const kind of interfaceKinds) expect(USER_EFFECT_CATALOG[kind].flag).toBe(flags[kind])
   })
 
   it("hands physicalMedia give-item outcomes (distinct library records with condition metadata, ADR 0246)", async () => {

@@ -15,12 +15,15 @@ import {
   MAIN_ROUTE_ID,
   roadTripItemId,
   tripKeyIdForDefinition,
+  USER_EFFECT_CATALOG,
+  USER_EFFECT_KINDS,
+  userEffectStacks,
   VAN_ITEM_IDS,
   type GiveMediaCondition,
   type PhysicalMediaGive,
   type TripCondition,
-  type TripMapInput,
   type TripOutcome,
+  type UserEffectKind,
 } from "@repo/road-trip-map"
 import { PHYSICAL_MEDIA_FORMATS, type PhysicalMediaFormat } from "@repo/types"
 import { routeOptions } from "../../tripMap/branchesDraft"
@@ -28,6 +31,7 @@ import { offerCatalogFor } from "../../tripMap/tripMapDraft"
 import { DraftInput } from "./DraftField"
 import { TripConditionField } from "./TripConditionField"
 import { PickedAlbums } from "./TripPhysicalMediaService"
+import type { TripCardDraft } from "../../tripMap/stableProps"
 
 /**
  * Shared trip-branch fields (ADR 0222, 0230): which route and layer a site or
@@ -41,6 +45,47 @@ const OUTCOME_LABELS: Record<TripOutcome["kind"], string> = {
   "give-key": "Give key item",
   "take-key": "Take key item",
   "give-item": "Give item",
+  "apply-effect": "Apply effect",
+}
+
+const USER_EFFECT_GROUPS = [
+  { group: "interface", label: "Interface" },
+  { group: "text", label: "Chat text (needs Item Shops)" },
+] as const
+
+/** Every item interface and text effect, grouped (ADR 0249). */
+function EffectSelect({
+  value,
+  onChange,
+}: {
+  value: UserEffectKind
+  onChange: (value: UserEffectKind) => void
+}) {
+  return (
+    <NativeSelect.Root size="sm">
+      <NativeSelect.Field
+        aria-label="Effect"
+        value={value}
+        onChange={(e) => onChange(e.target.value as UserEffectKind)}
+      >
+        {USER_EFFECT_GROUPS.map(({ group, label }) => (
+          <optgroup key={group} label={label}>
+            {USER_EFFECT_KINDS.filter((kind) => USER_EFFECT_CATALOG[kind].group === group).map(
+              (kind) => {
+                const info = USER_EFFECT_CATALOG[kind]
+                return (
+                  <option key={kind} value={kind}>
+                    {info.icon} {info.label}
+                  </option>
+                )
+              },
+            )}
+          </optgroup>
+        ))}
+      </NativeSelect.Field>
+      <NativeSelect.Indicator />
+    </NativeSelect.Root>
+  )
 }
 
 function Select({
@@ -66,18 +111,18 @@ function Select({
   )
 }
 
-function layerOptions(draft: TripMapInput): { id: string; label: string }[] {
+function layerOptions(draft: TripCardDraft): { id: string; label: string }[] {
   return (draft.layers ?? []).map((layer) => ({
     id: layer.id,
     label: `${layer.icon} ${layer.name}`,
   }))
 }
 
-function altRouteOptions(draft: TripMapInput): { id: string; label: string }[] {
+function altRouteOptions(draft: TripCardDraft): { id: string; label: string }[] {
   return routeOptions(draft).filter((option) => option.id !== MAIN_ROUTE_ID)
 }
 
-function keyChoices(draft: TripMapInput): { id: string; name: string }[] {
+function keyChoices(draft: TripCardDraft): { id: string; name: string }[] {
   return (draft.keyItems ?? []).map((key) => ({ id: key.id, name: key.name }))
 }
 
@@ -88,7 +133,7 @@ function withWhen(outcome: TripOutcome, when: TripCondition | undefined): TripOu
 }
 
 /** A blank outcome of `kind`, aimed at the first layer, route, key, or item there is. */
-function newOutcome(draft: TripMapInput, kind: TripOutcome["kind"]): TripOutcome | null {
+function newOutcome(draft: TripCardDraft, kind: TripOutcome["kind"]): TripOutcome | null {
   if (kind === "divert") {
     const route = draft.routes?.[0]
     return route ? { kind, route: route.id } : null
@@ -101,6 +146,15 @@ function newOutcome(draft: TripMapInput, kind: TripOutcome["kind"]): TripOutcome
     const key = draft.keyItems?.[0]
     return key ? { kind, key: key.id } : null
   }
+  if (kind === "apply-effect") {
+    return {
+      kind: "apply-effect",
+      effect: "interface-blur",
+      minutes: 2,
+      stacks: USER_EFFECT_CATALOG["interface-blur"].defaultStacks,
+      to: "everyone",
+    }
+  }
   return { kind: "give-item", item: roadTripItemId(VAN_ITEM_IDS.tripGuide), to: "everyone", qty: 1 }
 }
 
@@ -111,7 +165,7 @@ export function TripOutcomesEditor({
   outcomes,
   onChange,
 }: {
-  draft: TripMapInput
+  draft: TripCardDraft
   label: string
   helper: string
   outcomes: TripOutcome[]
@@ -167,6 +221,17 @@ export function TripOutcomesEditor({
                     options={keys.map((key) => ({ id: key.id, label: key.name }))}
                     onChange={(key) => replace(index, { ...outcome, key })}
                   />
+                ) : outcome.kind === "apply-effect" ? (
+                  <EffectSelect
+                    value={outcome.effect}
+                    onChange={(effect) =>
+                      replace(index, {
+                        ...outcome,
+                        effect,
+                        stacks: USER_EFFECT_CATALOG[effect].defaultStacks,
+                      })
+                    }
+                  />
                 ) : (
                   <Select
                     value={
@@ -220,6 +285,71 @@ export function TripOutcomesEditor({
                 Remove
               </Button>
             </HStack>
+            {outcome.kind === "apply-effect" ? (
+              <SimpleGrid columns={3} gap="2">
+                <Field.Root>
+                  <Field.Label fontSize="xs">Minutes</Field.Label>
+                  <Input
+                    size="sm"
+                    type="number"
+                    min={0.1}
+                    max={60}
+                    step={0.5}
+                    value={outcome.minutes}
+                    onChange={(e) => {
+                      const n = Number(e.target.value)
+                      if (Number.isFinite(n) && n > 0) {
+                        replace(index, { ...outcome, minutes: Math.min(60, n) })
+                      }
+                    }}
+                  />
+                </Field.Root>
+                <Field.Root>
+                  <Field.Label fontSize="xs">
+                    {USER_EFFECT_CATALOG[outcome.effect].maxStacks > 1
+                      ? `Stacks (1–${USER_EFFECT_CATALOG[outcome.effect].maxStacks})`
+                      : "Stacks (doesn't stack)"}
+                  </Field.Label>
+                  <Input
+                    size="sm"
+                    type="number"
+                    min={1}
+                    max={USER_EFFECT_CATALOG[outcome.effect].maxStacks}
+                    step={1}
+                    disabled={USER_EFFECT_CATALOG[outcome.effect].maxStacks === 1}
+                    value={userEffectStacks(outcome)}
+                    onChange={(e) => {
+                      const n = Math.round(Number(e.target.value))
+                      if (Number.isFinite(n)) {
+                        replace(index, {
+                          ...outcome,
+                          stacks: userEffectStacks({ effect: outcome.effect, stacks: n }),
+                        })
+                      }
+                    }}
+                  />
+                </Field.Root>
+                <Field.Root>
+                  <Field.Label fontSize="xs">Recipients</Field.Label>
+                  <Select
+                    value={outcome.to}
+                    options={[
+                      { id: "everyone", label: "Everyone online" },
+                      { id: "random", label: "One random traveler" },
+                    ]}
+                    onChange={(to) =>
+                      replace(index, { ...outcome, to: to as "everyone" | "random" })
+                    }
+                  />
+                </Field.Root>
+              </SimpleGrid>
+            ) : null}
+            {outcome.kind === "apply-effect" ? (
+              <Text fontSize="xs" color="fg.muted">
+                {USER_EFFECT_CATALOG[outcome.effect].description} Same as{" "}
+                {USER_EFFECT_CATALOG[outcome.effect].item}.
+              </Text>
+            ) : null}
             {outcome.kind === "give-item" ? (
               <Stack gap="2">
                 {!outcome.physicalMedia ? (
@@ -456,7 +586,7 @@ export function TripPlacementFields({
   layer,
   onChange,
 }: {
-  draft: TripMapInput
+  draft: TripCardDraft
   route: string | undefined
   layer: string | undefined
   /** Always both fields; `undefined` clears one. */

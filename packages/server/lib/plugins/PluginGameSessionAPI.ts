@@ -169,6 +169,30 @@ export class PluginGameSessionAPI implements GameSessionPluginAPI {
     )
   }
 
+  async applyAmbientModifier(
+    userId: string,
+    durationMs: number,
+    modifier: Omit<GameStateModifier, "id" | "source" | "startAt" | "endAt">,
+    options?: { count?: number },
+  ): Promise<ApplyModifierResult> {
+    if (!this.service) return { ok: false, reason: "no_active_session" }
+    const count = Math.max(1, Math.floor(options?.count ?? 1))
+    const now = Date.now()
+    const endAt = now + durationMs
+    let last: ApplyModifierResult = { ok: false, reason: "no_active_session" }
+    for (let i = 0; i < count; i++) {
+      last = await this.service.applyModifier(
+        this.roomId,
+        userId,
+        this.pluginName,
+        { ...modifier, startAt: now, endAt },
+        { skipPassiveDefenseCheck: true },
+      )
+      if (!last.ok) return last
+    }
+    return last
+  }
+
   async checkModifierDefense(
     userId: string,
     modifier: Omit<GameStateModifier, "id" | "source">,

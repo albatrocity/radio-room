@@ -22,13 +22,13 @@ import {
   FUND_PURPOSE_LABELS,
   STORY_BEATS_MAX,
   VAN_CONSUMABLES,
+  describeCondition,
   eventTrigger,
   incidentFundPurposeSchema,
   itemsResolving,
   siteRoute,
   type EventFamily,
   type EventResolution,
-  type TripMapInput,
 } from "@repo/road-trip-map"
 import { routeLabel } from "../../tripMap/branchesDraft"
 import { eventSectionPresence } from "../../tripMap/tripBoardModel"
@@ -36,20 +36,25 @@ import {
   type EventEstimate,
   type TripEventDraft,
 } from "../../tripMap/tripMapDraft"
-import { StoryBeatList } from "./StoryBeatList"
+import { StoryBeatList, StorySection } from "./StoryBeatList"
 import { TripPlacementFields } from "./TripBranchFields"
 import { TripChoiceEditor } from "./TripChoiceEditor"
+import { TripConditionField } from "./TripConditionField"
 import { DraftInput } from "./DraftField"
+import { storyKey, type TripCardDraft } from "../../tripMap/stableProps"
 
 type Props = {
   event: TripEventDraft
-  draft: TripMapInput
+  draft: TripCardDraft
   selected: boolean
   estimate: EventEstimate | null
   walletShare: (cost: number) => string
-  onSelect: () => void
-  onChange: (patch: Partial<TripEventDraft>) => void
-  onRemove: () => void
+  storyCollapsed: boolean
+  /** Callbacks take the event id so the board can pass stable functions (cards are memoized). */
+  onToggleStory: (key: string) => void
+  onSelect: (selection: { kind: "event"; id: string }) => void
+  onUpdate: (eventId: string, patch: Partial<TripEventDraft>) => void
+  onRemove: (eventId: string) => void
 }
 
 type ResolutionKind = EventResolution["kind"]
@@ -256,7 +261,7 @@ function ResolutionEntry({
 }: {
   entry: EventResolution
   family: EventFamily
-  draft: TripMapInput
+  draft: TripCardDraft
   onChange: (next: EventResolution) => void
   onRemove: () => void
   onMoveUp?: () => void
@@ -385,10 +390,15 @@ export const TripEventCard = memo(function TripEventCard({
   selected,
   estimate,
   walletShare,
-  onSelect,
-  onChange,
-  onRemove,
+  storyCollapsed,
+  onToggleStory,
+  onSelect: selectEvent,
+  onUpdate,
+  onRemove: removeEvent,
 }: Props) {
+  const onSelect = () => selectEvent({ kind: "event", id: event.id })
+  const onChange = (patch: Partial<TripEventDraft>) => onUpdate(event.id, patch)
+  const onRemove = () => removeEvent(event.id)
   const [openSection, setOpenSection] = useState<string | null>(null)
   const fuel = eventTrigger(event) === "fuel"
   const family: EventFamily = event.family ?? "none"
@@ -406,6 +416,7 @@ export const TripEventCard = memo(function TripEventCard({
   const addStoryBeat = () => {
     if (beats.length >= STORY_BEATS_MAX) return
     onChange({ beats: [...beats, { at: "arrival" }] })
+    if (storyCollapsed) onToggleStory(storyKey("event", event.id))
   }
 
   const effectSummary = event.effect
@@ -414,7 +425,13 @@ export const TripEventCard = memo(function TripEventCard({
       : `Effect: Slow ×${event.effect.factor}${event.durationMinutes ? ` (${round1(event.durationMinutes)} min)` : ""}`
     : "Effect: Narrative only"
 
-  const gatedClass = event.layer ? " tb-card-gated" : ""
+  const keyItems = (draft.keyItems ?? []).map((k) => ({ id: k.id, name: k.name }))
+  const keyName = (id: string) => keyItems.find((k) => k.id === id)?.name ?? id
+  const requiresLabel = event.when
+    ? `Only if ${describeCondition(event.when, keyName)}`
+    : "Requires: nothing"
+
+  const gatedClass = event.layer || event.when ? " tb-card-gated" : ""
 
   return (
     <article
@@ -521,6 +538,29 @@ export const TripEventCard = memo(function TripEventCard({
           </Field.Root>
         </PillPopover>
 
+        {keyItems.length > 0 || event.when ? (
+          <PillPopover
+            label={requiresLabel}
+            className={event.when ? "tb-badge tb-badge-layer" : "tb-badge"}
+          >
+            <Stack gap="1.5">
+              <Text fontSize="xs" fontWeight="medium">
+                Key item requirement
+              </Text>
+              <TripConditionField
+                when={event.when}
+                keys={keyItems}
+                onChange={(when) => onChange({ when })}
+              />
+              <Text fontSize="xs" color="fg.muted">
+                Checked when {fuel ? "the tank runs dry" : "the van reaches this mile"}. If it
+                fails, the whole event is skipped: no story, effect, or resolution.
+                {fuel ? " The next out-of-fuel event in the list is tried instead." : ""}
+              </Text>
+            </Stack>
+          </PillPopover>
+        ) : null}
+
         {estimate && estimate.lines.length > 0 ? (
           <span className="tb-badge tb-badge-static">
             Est. {estimate.lines.map((l) => `${FUND_PURPOSE_LABELS[l.purpose]} ${l.cost}c`).join(" + ")} = {estimate.total}c ({walletShare(estimate.total)})
@@ -580,15 +620,19 @@ export const TripEventCard = memo(function TripEventCard({
         </Menu.Root>
       </div>
 
-      <div className="tb-moment" onClick={(e) => e.stopPropagation()}>
-        <div className="tb-moment-heading">Story</div>
+      <StorySection
+        sectionKey={storyKey("event", event.id)}
+        collapsed={storyCollapsed}
+        onToggle={onToggleStory}
+        beats={event.beats}
+      >
         <StoryBeatList
           mode="event"
           draft={draft}
           beats={event.beats}
           onChange={(next) => onChange({ beats: next })}
         />
-      </div>
+      </StorySection>
 
       {/* Collapsible: Effect */}
       {presence.effect ? (

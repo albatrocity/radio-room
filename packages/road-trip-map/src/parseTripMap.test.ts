@@ -13,7 +13,13 @@ import {
   skipPollQuestion,
 } from "./derive"
 import { tripMapContentHash } from "./hash"
-import { TRIP_MAP_MAX_BYTES, type TripMapInput } from "./schema"
+import {
+  TRIP_MAP_MAX_BYTES,
+  USER_EFFECT_KINDS,
+  USER_EFFECT_MAX_STACKS,
+  type TripMapInput,
+} from "./schema"
+import { USER_EFFECT_CATALOG, userEffectStacks } from "./userEffects"
 import { GENERIC_SITE_PRESETS, siteFromPreset } from "./presets"
 import { eventFromPreset } from "./incidents"
 
@@ -732,5 +738,88 @@ describe("give-item physicalMedia (ADR 0246)", () => {
       },
     ]
     expect(parseTripMap(neitherInput).ok).toBe(false)
+  })
+})
+
+describe("apply-effect outcomes (ADR 0247)", () => {
+  it("accepts interface-blur with default or explicit stacks and rejects out-of-range values", () => {
+    const valid = clone()
+    valid.sites[0]!.beats = [
+      {
+        at: "arrival",
+        outcomes: [
+          { kind: "apply-effect", effect: "interface-blur", minutes: 2, to: "everyone" },
+          { kind: "apply-effect", effect: "interface-blur", minutes: 0.5, stacks: 7, to: "random" },
+        ],
+      },
+    ]
+    const parsed = parseTripMap(valid)
+    expect(parsed.ok).toBe(true)
+    if (parsed.ok) {
+      const outcomes = parsed.map.sites[0]!.beats![0]!.outcomes!
+      expect(outcomes[0]).toMatchObject({ kind: "apply-effect", effect: "interface-blur", minutes: 2, to: "everyone" })
+      expect(userEffectStacks(outcomes[0] as { effect: "interface-blur"; stacks?: number })).toBe(3)
+      expect(outcomes[1]).toMatchObject({ kind: "apply-effect", effect: "interface-blur", minutes: 0.5, stacks: 7, to: "random" })
+    }
+
+    const tooManyStacks = clone()
+    tooManyStacks.sites[0]!.beats = [
+      {
+        at: "arrival",
+        outcomes: [{ kind: "apply-effect", effect: "interface-blur", minutes: 2, stacks: 8, to: "everyone" }],
+      },
+    ]
+    expect(parseTripMap(tooManyStacks).ok).toBe(false)
+
+    const zeroMinutes = clone()
+    zeroMinutes.sites[0]!.beats = [
+      {
+        at: "arrival",
+        outcomes: [{ kind: "apply-effect", effect: "interface-blur", minutes: 0, stacks: 3, to: "everyone" }],
+      },
+    ]
+    expect(parseTripMap(zeroMinutes).ok).toBe(false)
+
+    const unknownEffect = clone()
+    unknownEffect.sites[0]!.beats = [
+      {
+        at: "arrival",
+        outcomes: [{ kind: "apply-effect", effect: "not-a-thing", minutes: 2, stacks: 3, to: "everyone" }],
+      },
+    ]
+    expect(parseTripMap(unknownEffect).ok).toBe(false)
+  })
+
+  it("accepts every item interface and text effect, capped per effect (ADR 0249)", () => {
+    const all = clone()
+    const outcomes = USER_EFFECT_KINDS.map((effect) => ({
+      kind: "apply-effect" as const,
+      effect,
+      minutes: 1,
+      stacks: USER_EFFECT_CATALOG[effect].maxStacks,
+      to: "everyone" as const,
+    }))
+    all.sites[0]!.beats = [0, 8, 16].map((start) => ({
+      at: "arrival" as const,
+      outcomes: outcomes.slice(start, start + 8),
+    }))
+    expect(parseTripMap(all).ok).toBe(true)
+
+    const darkTwice = clone()
+    darkTwice.sites[0]!.beats = [
+      {
+        at: "arrival",
+        outcomes: [{ kind: "apply-effect", effect: "interface-dark", minutes: 1, stacks: 2, to: "everyone" }],
+      },
+    ]
+    expect(parseTripMap(darkTwice).ok).toBe(false)
+
+    expect(userEffectStacks({ effect: "text-scramble" })).toBe(1)
+    expect(userEffectStacks({ effect: "text-grow", stacks: 9 })).toBe(4)
+    for (const effect of USER_EFFECT_KINDS) {
+      const info = USER_EFFECT_CATALOG[effect]
+      expect(info.defaultStacks).toBeLessThanOrEqual(info.maxStacks)
+      expect(info.maxStacks).toBeLessThanOrEqual(USER_EFFECT_MAX_STACKS)
+    }
   })
 })

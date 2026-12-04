@@ -10,6 +10,7 @@ import {
 } from "./conditions"
 import { siteOpenRoomShopRequest, siteShopRequest } from "./derive"
 import { describeTripFlow } from "./flowOutline"
+import { eventFromPreset, fuelEvent } from "./incidents"
 import { lintTripMap } from "./lint"
 import { parseTripMap } from "./parseTripMap"
 import { SAMPLE_BRANCH_MAP } from "./sampleBranchMap"
@@ -436,5 +437,40 @@ describe("flow outline with conditions (ADR 0230)", () => {
     const layer = flow.layers.find((l) => l.id === "local-tips")!
     expect(layer.unlockedBy).toContain("Roadside Diner (if van has Ticket Stub)")
     expect(layer.unlockedBy).toContain("Welcome Center")
+  })
+})
+
+describe("key-item gated events (ADR 0248)", () => {
+  it("parses an event-level when and lints its keys", () => {
+    const input = keyedInput()
+    input.events = [
+      { id: "usher", name: "Usher", icon: "🎟️", mile: 2, when: TICKET },
+      { id: "ghost", name: "Ghost", icon: "👻", mile: 3, when: { has: "wraith" } },
+    ]
+    const map = keyedMap(input)
+    expect(map.events?.[0]?.when).toEqual(TICKET)
+    const unknown = lintTripMap(map).filter((i) => i.code === "unknown-key")
+    expect(unknown.map((i) => i.path)).toContain("events.1.when")
+    expect(describeTripFlow(map).keyItems.find((k) => k.id === "ticket")?.readBy).toContain(
+      "Usher",
+    )
+  })
+
+  it("allows several fuel events when earlier ones are gated, and picks the first that holds", () => {
+    const gatedFuel = { ...eventFromPreset("out-of-gas", "can"), when: TICKET }
+    const plainFuel = eventFromPreset("out-of-gas", "dry")
+    const ok = keyedInput()
+    ok.events = [gatedFuel, plainFuel]
+    expect(codes(keyedMap(ok))).not.toContain("multiple-fuel-events")
+
+    const shadowed = keyedInput()
+    shadowed.events = [plainFuel, gatedFuel]
+    const issue = lintTripMap(keyedMap(shadowed)).find((i) => i.code === "multiple-fuel-events")
+    expect(issue?.path).toBe("events.1")
+
+    const map = keyedMap(ok)
+    expect(fuelEvent(map, keyItemFacts([])).id).toBe("dry")
+    expect(fuelEvent(map, keyItemFacts(["ticket"])).id).toBe("can")
+    expect(fuelEvent({ events: [gatedFuel] }, keyItemFacts([])).id).toBe("out-of-gas")
   })
 })

@@ -65,6 +65,9 @@ export function conditionSources(map: TripMap): ConditionSourceRef[] {
     })
   })
   ;(map.events ?? []).forEach((event, index) => {
+    if (event.when) {
+      out.push({ condition: event.when, path: `events.${index}.when`, name: event.name })
+    }
     ;(event.beats ?? []).forEach((beat, b) => {
       if (beat.when) {
         out.push({

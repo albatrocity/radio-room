@@ -1,4 +1,6 @@
 import {
+  USER_EFFECT_CATALOG,
+  userEffectStacks,
   describeCondition,
   describeTripFlow,
   eventTrigger,
@@ -172,6 +174,14 @@ function describeOutcomeHtml(
         const chip = renderItemChip(outcome.item ?? "", dir)
         body = `Give ${esc(qty)}${chip} to ${esc(recipient)}`
       }
+      break
+    }
+    case "apply-effect": {
+      const recipient = outcome.to === "everyone" ? "everyone online" : "one random traveler"
+      const info = USER_EFFECT_CATALOG[outcome.effect]
+      const stacks = userEffectStacks(outcome)
+      const label = `${info.icon} ${info.label}${info.maxStacks > 1 ? ` ×${stacks}` : ""}`
+      body = `<span class="outcome-pill">${esc(label)} (${outcome.minutes} min)</span> to ${esc(recipient)}`
       break
     }
   }
@@ -776,6 +786,9 @@ function renderEventCard(
   } else {
     badges.push(`mile ${round1(event.mile ?? 0)}`)
     badges.push(routeDisplayName(map, siteRoute(event)))
+  }
+  if (event.when) {
+    badges.push(`Only if ${describeCondition(event.when, (id) => keyDisplayName(map, id))}`)
   }
   if (event.family && event.family !== "none") badges.push(`Family: ${event.family}`)
   if (event.effect) {

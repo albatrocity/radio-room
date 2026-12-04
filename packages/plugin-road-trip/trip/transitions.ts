@@ -14,6 +14,7 @@ import {
 } from "./helpers"
 import { resolveIncidentFund, startOrQueueIncident, startQueuedIncident } from "./incidents"
 import {
+  conditionFacts,
   gallonsLeft,
   refillShownAfterFill,
   type Blocker,
@@ -430,7 +431,7 @@ export function fuelThreshold(level: FuelLevel): Transition {
       // Running dry as the van rolls into the destination: it coasts in.
       if (ctx.mile >= state.routeMiles - ARRIVAL_MILE_EPSILON) return { next, log }
       const started = startOrQueueIncident(next, ctx, {
-        incident: fuelEvent(ctx.map).id,
+        incident: fuelEvent(ctx.map, conditionFacts(next)).id,
         source: "fuel",
       })
       return { next: started.next, log: [...log, ...(started.log ?? [])], effects: started.effects }

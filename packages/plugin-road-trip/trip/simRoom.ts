@@ -22,7 +22,14 @@ import { dispatch, targetKey, type VoteTarget } from "./flow"
 import { buildStatusLines, buildTripStore } from "./projection"
 import { conditionFacts, type SkipVotes, type TripLogEntry } from "./state"
 import { TripSim, type OpenPoll, type SimEvent, type SimStep, type TripSimCheckpoint } from "./testSim"
-import { fundPoolTitle, giveItemsSign, narrateMessageMeta, siteShopScopeId } from "./helpers"
+import {
+  fundPoolTitle,
+  giveItemsRecipients,
+  giveItemsSign,
+  narrateMessageMeta,
+  siteShopScopeId,
+  userEffectSign,
+} from "./helpers"
 import { depart, endTrip, type TripEffect } from "./transitions"
 import { skipIncidentStep, triggerIncident, useIncidentItem } from "./incidents"
 import { layersToUnlock, openTripMap } from "./guide"
@@ -471,7 +478,15 @@ export class TripSimRoom {
                     : { name: "a record", icon: "💿" },
                 at,
               )
-            : effectToChat(effect, at)
+            : effect.type === "apply-user-effect"
+              ? (() => {
+                  const sign = userEffectSign(
+                    effect,
+                    giveItemsRecipients(effect, Object.keys(this.sim.wallets), this.sim.state.seed),
+                  )
+                  return sign ? effectToChat(sign, at) : null
+                })()
+              : effectToChat(effect, at)
       if (!message) continue
       this.lastMessageAt = at
       this.messages = [...this.messages, message]

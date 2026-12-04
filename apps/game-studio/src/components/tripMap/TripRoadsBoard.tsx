@@ -10,12 +10,21 @@ import {
   Stack,
   Text,
 } from "@chakra-ui/react"
-import { useEffect, useLayoutEffect, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import {
+  storyKey,
+  useCardDraft,
+  useCollapsedStories,
+  useStableById,
+  useStableValue,
+} from "../../tripMap/stableProps"
 import {
   eventTrigger,
   GENERIC_SITE_PRESETS,
   isDestination,
   MAIN_ROUTE_ID,
+  resolveSiteSettings,
+  skipPollQuestion,
   siteRoute,
   type IncidentId,
   type SitePreset,
@@ -54,7 +63,6 @@ import {
 import { TripEventCard } from "./TripEventCard"
 import { TripRouteInspector } from "./TripRouteInspector"
 import type { TrackSelection } from "./TripRouteTrack"
-import { TripSiteArt } from "./TripSiteArt"
 import { TripSiteCard } from "./TripSiteCard"
 import "./tripBoard.css"
 
@@ -340,6 +348,48 @@ export function TripRoadsBoard({
   const cachedMainHeightRef = useRef<number>(0)
   const cachedForkOffsetsRef = useRef<Record<string, number>>({})
 
+  // Stable per-card props: memoized cards re-render only when their own data changes.
+  const cardDraft = useCardDraft(draft)
+  const tuning = useStableValue(resolved?.tuning ?? null)
+  const pollPreviews = useMemo(() => {
+    const out = new Map<string, string | null>()
+    for (const site of resolved?.sites ?? []) {
+      const settings = resolveSiteSettings(resolved!, site)
+      out.set(
+        site.id,
+        settings.optional
+          ? skipPollQuestion(
+              site,
+              (resolved!.route.baseMph * settings.pollLeadMs) / 3_600_000,
+              settings.mystery,
+            )
+          : null,
+      )
+    }
+    return out
+  }, [resolved])
+  const gasStops = useStableById(
+    useMemo(() => new Map((fuel?.stops ?? []).map((stop) => [stop.siteId, stop])), [fuel]),
+  )
+  const estimates = useStableById(
+    useMemo(
+      () =>
+        new Map(
+          resolved
+            ? (resolved.events ?? []).map((e) => [e.id, estimateEvent(resolved, e.id, costScale)])
+            : [],
+        ),
+      [resolved, costScale],
+    ),
+  )
+  const { collapsed: collapsedStories, toggle: toggleStory, setAll: setAllStories } =
+    useCollapsedStories()
+  const storyKeys = [
+    ...draft.sites.map((site) => storyKey("site", site.id)),
+    ...(draft.events ?? []).map((event) => storyKey("event", event.id)),
+  ]
+  const allCollapsed = storyKeys.length > 0 && storyKeys.every((k) => collapsedStories.has(k))
+
   const { rows } = trackLayout(draft)
   const altById = new Map((draft.routes ?? []).map((r) => [r.id, r]))
   const mainLength = Math.max(1, rows.find((r) => r.route === MAIN_ROUTE_ID)?.length ?? 1)
@@ -511,6 +561,16 @@ export function TripRoadsBoard({
 
   return (
     <Stack gap="4">
+      <HStack justify="flex-end" mb="-2">
+        <Button
+          size="2xs"
+          variant="ghost"
+          disabled={storyKeys.length === 0}
+          onClick={() => setAllStories(storyKeys, !allCollapsed)}
+        >
+          {allCollapsed ? "▾ Expand all stories" : "▸ Collapse all stories"}
+        </Button>
+      </HStack>
       <div className="tb-board" ref={boardRef}>
         {rows.map((row) => {
           const isMain = row.route === MAIN_ROUTE_ID
@@ -778,46 +838,34 @@ export function TripRoadsBoard({
                                   ) : (
                                   <TripSiteCard
                                     site={entry.site}
-                                    draft={draft}
-                                    resolved={resolved}
+                                    draft={cardDraft}
+                                    tuning={tuning}
+                                    pollPreview={pollPreviews.get(entry.site.id) ?? null}
                                     selected={
                                       selection?.kind === "site" && selection.id === entry.site.id
                                     }
-                                    gasStop={fuel?.stops.find((s) => s.siteId === entry.site.id)}
-                                    hasPendingArt={Boolean(
-                                      pendingAssets[pendingAssetKey(entry.site.id, "image")] ||
-                                        pendingAssets[pendingAssetKey(entry.site.id, "model")],
-                                    )}
+                                    gasStop={gasStops.get(entry.site.id)}
+                                    pendingImage={
+                                      pendingAssets[pendingAssetKey(entry.site.id, "image")]
+                                    }
+                                    pendingModel={
+                                      pendingAssets[pendingAssetKey(entry.site.id, "model")]
+                                    }
                                     hasPendingSounds={Object.keys(pendingSounds).some((k) =>
                                       k.startsWith(`${entry.site.id}:`),
                                     )}
-                                    art={
-                                      <TripSiteArt
-                                        site={entry.site}
-                                        assetStatus={assetStatus}
-                                        pendingImage={
-                                          pendingAssets[pendingAssetKey(entry.site.id, "image")]
-                                        }
-                                        pendingModel={
-                                          pendingAssets[pendingAssetKey(entry.site.id, "model")]
-                                        }
-                                        onChange={(patch) => onUpdateSite(entry.site.id, patch)}
-                                        onUpload={(kind, file) =>
-                                          onUploadAsset(entry.site.id, kind, file)
-                                        }
-                                        onDiscardPending={(kind) =>
-                                          onDiscardPendingAsset(entry.site.id, kind)
-                                        }
-                                      />
-                                    }
                                     assetStatus={assetStatus}
                                     pendingSounds={pendingSounds}
                                     setPendingSounds={setPendingSounds}
-                                    onSelect={() =>
-                                      onSelect({ kind: "site", id: entry.site.id })
-                                    }
-                                    onChange={(patch) => onUpdateSite(entry.site.id, patch)}
-                                    onRemove={() => onRemoveSite(entry.site.id)}
+                                    storyCollapsed={collapsedStories.has(
+                                      storyKey("site", entry.site.id),
+                                    )}
+                                    onToggleStory={toggleStory}
+                                    onSelect={onSelect}
+                                    onUpdate={onUpdateSite}
+                                    onRemove={onRemoveSite}
+                                    onUploadAsset={onUploadAsset}
+                                    onDiscardPendingAsset={onDiscardPendingAsset}
                                   />
                                   )
                                 ) : entry.kind === "event" ? (
@@ -851,22 +899,20 @@ export function TripRoadsBoard({
                                   ) : (
                                   <TripEventCard
                                     event={entry.event}
-                                    draft={draft}
+                                    draft={cardDraft}
                                     selected={
                                       selection?.kind === "event" &&
                                       selection.id === entry.event.id
                                     }
-                                    estimate={
-                                      resolved
-                                        ? estimateEvent(resolved, entry.event.id, costScale)
-                                        : null
-                                    }
+                                    estimate={estimates.get(entry.event.id) ?? null}
                                     walletShare={walletShare}
-                                    onSelect={() =>
-                                      onSelect({ kind: "event", id: entry.event.id })
-                                    }
-                                    onChange={(patch) => onUpdateEvent(entry.event.id, patch)}
-                                    onRemove={() => onRemoveEvent(entry.event.id)}
+                                    storyCollapsed={collapsedStories.has(
+                                      storyKey("event", entry.event.id),
+                                    )}
+                                    onToggleStory={toggleStory}
+                                    onSelect={onSelect}
+                                    onUpdate={onUpdateEvent}
+                                    onRemove={onRemoveEvent}
                                   />
                                   )
                                 ) : (
@@ -969,13 +1015,15 @@ export function TripRoadsBoard({
             <TripEventCard
               key={event.id}
               event={event}
-              draft={draft}
+              draft={cardDraft}
               selected={selection?.kind === "event" && selection.id === event.id}
-              estimate={resolved ? estimateEvent(resolved, event.id, costScale) : null}
+              estimate={estimates.get(event.id) ?? null}
               walletShare={walletShare}
-              onSelect={() => onSelect({ kind: "event", id: event.id })}
-              onChange={(patch) => onUpdateEvent(event.id, patch)}
-              onRemove={() => onRemoveEvent(event.id)}
+              storyCollapsed={collapsedStories.has(storyKey("event", event.id))}
+              onToggleStory={toggleStory}
+              onSelect={onSelect}
+              onUpdate={onUpdateEvent}
+              onRemove={onRemoveEvent}
             />
           ))}
         </Stack>

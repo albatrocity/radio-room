@@ -10,6 +10,7 @@ import type {
   TripSite,
 } from "@repo/road-trip-map"
 import {
+  USER_EFFECT_CATALOG,
   FUND_PURPOSE_LABELS,
   conditionHolds,
   formatShare,
@@ -64,6 +65,18 @@ export type TripEffect =
       physicalMedia?: PhysicalMediaGive
       to: "everyone" | "random"
       qty: number
+      pick: string
+    }
+  /**
+   * An `apply-effect` outcome (ADR 0247): apply a timed ambient UI effect to
+   * every online traveler, or to one of them. `pick` seeds the random choice.
+   */
+  | {
+      type: "apply-user-effect"
+      effect: import("@repo/road-trip-map").UserEffectKind
+      minutes: number
+      stacks: number
+      to: "everyone" | "random"
       pick: string
     }
 
@@ -307,11 +320,11 @@ export function narrativeSounds(
 }
 
 /**
- * Who a `give-items` effect reaches (ADR 0230): every online traveler, or one
- * picked from them by the trip seed and the effect's `pick`.
+ * Who a `give-items` or `apply-user-effect` effect reaches (ADR 0230, 0247):
+ * every online traveler, or one picked from them by the trip seed and `pick`.
  */
 export function giveItemsRecipients(
-  effect: Extract<TripEffect, { type: "give-items" }>,
+  effect: { to: "everyone" | "random"; pick: string },
   online: readonly string[],
   seed: number,
 ): string[] {
@@ -361,6 +374,30 @@ export function giveItemsSign(
     title: `${who} got ${what}`,
     body: effect.to === "everyone" ? "Check your inventory." : `It's in ${who}'s inventory.`,
     ...(item.icon ? { icon: item.icon } : {}),
+  }
+}
+
+function formatEffectMinutes(minutes: number): string {
+  if (minutes < 1) return `${Math.round(minutes * 60)}s`
+  const rounded = Math.round(minutes * 10) / 10
+  return `${rounded} min`
+}
+
+/** The road sign after an `apply-user-effect` effect ran; null when nobody was online. */
+export function userEffectSign(
+  effect: Extract<TripEffect, { type: "apply-user-effect" }>,
+  recipients: readonly string[],
+): Extract<TripEffect, { type: "sign" }> | null {
+  if (recipients.length === 0) return null
+  const copy = USER_EFFECT_CATALOG[effect.effect]
+  const who = effect.to === "everyone" ? "Everyone" : (recipients[0] ?? "Someone")
+  const what = copy.group === "text" ? "chat messages are" : "screen is"
+  return {
+    type: "sign",
+    variant: copy.intent === "positive" ? "success" : copy.intent === "negative" ? "warning" : "info",
+    icon: copy.icon,
+    title: `${copy.label} (${formatEffectMinutes(effect.minutes)})`,
+    body: effect.to === "everyone" ? `Everyone's ${what} affected.` : `${who}'s ${what} affected.`,
   }
 }
 

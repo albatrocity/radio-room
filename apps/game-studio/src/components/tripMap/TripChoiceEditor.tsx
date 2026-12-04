@@ -13,6 +13,7 @@ import type { EventResolution, TripMapInput, TripOutcome } from "@repo/road-trip
 import { siteSlugFromName } from "../../tripMap/tripMapDraft"
 import { TripOutcomesEditor } from "./TripBranchFields"
 import { DraftInput } from "./DraftField"
+import type { TripCardDraft } from "../../tripMap/stableProps"
 
 type Choice = Extract<EventResolution, { kind: "choice" }>
 type Option = Choice["options"][number]
@@ -39,7 +40,7 @@ export function TripChoiceEditor({
   choice,
   onChange,
 }: {
-  draft: TripMapInput
+  draft: TripCardDraft
   choice: Choice
   onChange: (choice: Choice) => void
 }) {

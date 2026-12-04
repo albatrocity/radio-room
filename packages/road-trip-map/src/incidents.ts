@@ -8,6 +8,7 @@ import type {
   TripSite,
 } from "./schema"
 import { compileVan, itemsResolving } from "./van"
+import { conditionHolds, type ConditionFacts } from "./conditions"
 import { BOOK_BUFFS, type BookSeries, type VanKnowledge } from "./books"
 
 /**
@@ -177,9 +178,17 @@ export function mileEvents(map: Pick<TripMap, "events">): (TripEvent & { mile: n
   )
 }
 
-/** What an empty tank starts: the map's `fuel` event, else the built-in Out of Gas. */
-export function fuelEvent(map: Pick<TripMap, "events">): TripEvent {
-  return (map.events ?? []).find((e) => eventTrigger(e) === "fuel") ?? builtInEvent("out-of-gas")
+/**
+ * What an empty tank starts: the map's first `fuel` event whose `when` holds
+ * (ADR 0248), else the built-in Out of Gas. Without `facts`, conditions are
+ * ignored and the first `fuel` event wins (authoring previews).
+ */
+export function fuelEvent(map: Pick<TripMap, "events">, facts?: ConditionFacts): TripEvent {
+  return (
+    (map.events ?? []).find(
+      (e) => eventTrigger(e) === "fuel" && (!facts || conditionHolds(e.when, facts)),
+    ) ?? builtInEvent("out-of-gas")
+  )
 }
 
 /** Whether running `event` fills the tank (it has a `refuel` resolution). */

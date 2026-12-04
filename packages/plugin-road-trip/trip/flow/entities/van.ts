@@ -79,3 +79,23 @@ export const itemsGiveHandler: FlowHandler = (acc, event, ctx) => {
     ],
   }
 }
+
+/** USER_EFFECT: the plugin applies the ambient effect after the CAS (`apply-user-effect`), picking from who's online. */
+export const userEffectHandler: FlowHandler = (acc, event, ctx) => {
+  if (event.type !== "USER_EFFECT") return acc
+  if (acc.next.status !== "loaded" && acc.next.status !== "driving") return acc
+  return {
+    ...acc,
+    effects: [
+      ...acc.effects,
+      {
+        type: "apply-user-effect",
+        effect: event.effect,
+        minutes: event.minutes,
+        stacks: event.stacks,
+        to: event.to,
+        pick: `${JSON.stringify(event.by)}:${event.effect}:${ctx.now}:${acc.effects.length}`,
+      },
+    ],
+  }
+}

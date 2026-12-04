@@ -8,12 +8,13 @@ import {
   type SiteNarrativeVariant,
   type StoryBeatAt,
   type TripCondition,
-  type TripMapInput,
   type TripOutcome,
 } from "@repo/road-trip-map"
 import { DraftInput, DraftTextarea } from "./DraftField"
 import { TripOutcomesEditor } from "./TripBranchFields"
 import { TripConditionField } from "./TripConditionField"
+import type { TripCardDraft } from "../../tripMap/stableProps"
+import type { ReactNode } from "react"
 
 type AnyBeat = {
   at: StoryBeatAt
@@ -25,7 +26,7 @@ type AnyBeat = {
 
 type Props<B extends AnyBeat> = {
   mode: "site" | "event"
-  draft: TripMapInput
+  draft: TripCardDraft
   beats: B[] | undefined
   allowDeparture?: boolean
   onChange: (next: B[] | undefined) => void
@@ -242,5 +243,52 @@ export function StoryBeatList<B extends AnyBeat>({
         </Button>
       </Box>
     </Stack>
+  )
+}
+
+function beatWhenLabel(at: StoryBeatAt): string {
+  if (at === "arrival") return "start"
+  if (at === "departure") return "end"
+  return `${at} min`
+}
+
+/**
+ * A card's collapsible Story heading. Collapsed, the beat editors unmount, so
+ * a big map renders far fewer fields; the heading still summarizes the beats.
+ */
+export function StorySection({
+  sectionKey,
+  collapsed,
+  onToggle,
+  beats,
+  children,
+}: {
+  sectionKey: string
+  collapsed: boolean
+  onToggle: (key: string) => void
+  beats: readonly { at: StoryBeatAt }[] | undefined
+  children: ReactNode
+}) {
+  const count = beats?.length ?? 0
+  const summary =
+    count === 0
+      ? "No beats"
+      : `${count} ${count === 1 ? "beat" : "beats"} · ${[...(beats ?? [])]
+          .sort((a, b) => compareBeatAt(a.at, b.at))
+          .map((b) => beatWhenLabel(b.at))
+          .join(", ")}`
+  return (
+    <div className="tb-moment" onClick={(e) => e.stopPropagation()}>
+      <button
+        type="button"
+        className="tb-moment-heading tb-moment-toggle"
+        aria-expanded={!collapsed}
+        onClick={() => onToggle(sectionKey)}
+      >
+        <span>{collapsed ? "▸" : "▾"} Story</span>
+        {collapsed ? <span className="tb-moment-summary">{summary}</span> : null}
+      </button>
+      {collapsed ? null : children}
+    </div>
   )
 }
