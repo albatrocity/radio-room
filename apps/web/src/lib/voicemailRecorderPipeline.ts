@@ -15,6 +15,7 @@
  */
 
 import fixWebmDuration from "fix-webm-duration"
+import { repairVoicemailWebm } from "@repo/voicemail-inbox"
 
 import {
   BIQUAD_Q,
@@ -437,10 +438,20 @@ export async function startVoicemailRecording(
           // badly without it. fix-webm-duration appends a minimal metadata
           // section. (Cues would need ts-ebml + a Buffer polyfill; deferred
           // until the admin deck needs scrub precision beyond cluster seek.)
+          // That rewrite gives the first Cluster a finite size that still
+          // covers the later clusters. Chrome plays the result; Safari
+          // rejects it. repairVoicemailWebm puts those sizes back.
           blob = await fixWebmDuration(blob, durationMs, { logger: false })
         } catch (err) {
           // eslint-disable-next-line no-console
           console.warn("[voicemail] fixWebmDuration failed; uploading raw blob", err)
+        }
+        const bytes = new Uint8Array(await blob.arrayBuffer())
+        const repaired = repairVoicemailWebm(bytes)
+        if (repaired !== bytes) {
+          const body = new ArrayBuffer(repaired.byteLength)
+          new Uint8Array(body).set(repaired)
+          blob = new Blob([body], { type: contentType })
         }
       }
       teardown()

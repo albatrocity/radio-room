@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import type { AudioHTMLAttributes, RefObject } from "react"
 
+import { VOICEMAIL_MAX_BYTES } from "@repo/types"
+
+import { repairVoicemailWebm } from "./repairWebm"
+
 export interface LocalVoicemailLoadParams {
   id: string
   /** Presigned GET URL. */
@@ -30,6 +34,10 @@ export interface LocalVoicemailAudio {
   audioProps: AudioHTMLAttributes<HTMLAudioElement> & { ref: RefObject<HTMLAudioElement> }
 }
 
+function isDomException(err: unknown, name: string): boolean {
+  return typeof err === "object" && err !== null && "name" in err && err.name === name
+}
+
 /**
  * Browser-side half of the voicemail player: one hidden `<audio>` element plus
  * position/duration/playing state. Transport-agnostic — the room deck can load
@@ -39,34 +47,127 @@ export interface LocalVoicemailAudio {
 export function useLocalVoicemailAudio(): LocalVoicemailAudio {
   const audioRef = useRef<HTMLAudioElement>(null)
   const nonceRef = useRef(0)
+  const requestRef = useRef<LoadRequest | null>(null)
+  const blobUrlRef = useRef<string | null>(null)
+  const repairRef = useRef<Promise<boolean> | null>(null)
   const [request, setRequest] = useState<LoadRequest | null>(null)
+  const [overrideSrc, setOverrideSrc] = useState<string | null>(null)
   const [playing, setPlaying] = useState(false)
   const [positionMs, setPositionMs] = useState(0)
   const [durationMs, setDurationMs] = useState(0)
   const [error, setError] = useState<string | null>(null)
 
-  const load = useCallback((params: LocalVoicemailLoadParams) => {
-    nonceRef.current += 1
-    setError(null)
-    setPlaying(false)
-    setPositionMs(0)
-    setDurationMs(params.durationMs)
-    setRequest({ ...params, nonce: nonceRef.current })
+  const revokeBlob = useCallback(() => {
+    if (blobUrlRef.current) {
+      URL.revokeObjectURL(blobUrlRef.current)
+      blobUrlRef.current = null
+    }
   }, [])
 
+  useEffect(() => revokeBlob, [revokeBlob])
+
+  const reportPlaybackError = useCallback(() => {
+    setError("Playback error. The URL may have expired — try Play again.")
+    setPlaying(false)
+  }, [])
+
+  /**
+   * Desktop Chrome recordings uploaded before the container repair fail in
+   * Safari. Fetch the object (S3 CORS allows GET from the app origins), patch
+   * the cluster size, and play the blob. Returns true when a patched blob was
+   * installed. One attempt per load.
+   */
+  const attemptRepair = useCallback((): Promise<boolean> => {
+    if (blobUrlRef.current) return Promise.resolve(false)
+    if (repairRef.current) return repairRef.current
+    const current = requestRef.current
+    if (!current) return Promise.resolve(false)
+    const gen = current.nonce
+    const remoteUrl = current.url
+    const pending = (async () => {
+      try {
+        const res = await fetch(remoteUrl)
+        if (!res.ok) return false
+        const buf = new Uint8Array(await res.arrayBuffer())
+        if (buf.byteLength > VOICEMAIL_MAX_BYTES) return false
+        if (requestRef.current?.nonce !== gen) return false
+        const repaired = repairVoicemailWebm(buf)
+        if (repaired === buf) return false
+        const body = new ArrayBuffer(repaired.byteLength)
+        new Uint8Array(body).set(repaired)
+        const blobUrl = URL.createObjectURL(new Blob([body], { type: "audio/webm" }))
+        if (requestRef.current?.nonce !== gen) {
+          URL.revokeObjectURL(blobUrl)
+          return false
+        }
+        revokeBlob()
+        blobUrlRef.current = blobUrl
+        setError(null)
+        setOverrideSrc(blobUrl)
+        return true
+      } catch {
+        return false
+      }
+    })()
+    repairRef.current = pending
+    return pending
+  }, [revokeBlob])
+
+  const playElement = useCallback(
+    (el: HTMLAudioElement) => {
+      void el.play().catch((err: unknown) => {
+        if (isDomException(err, "NotAllowedError")) {
+          console.error("[voicemail-inbox] audio.play() rejected:", err)
+          setError("Browser blocked playback. Try the controls directly.")
+          setPlaying(false)
+          return
+        }
+        const mediaCode = el.error?.code
+        const undecodable =
+          isDomException(err, "NotSupportedError") || mediaCode === 3 || mediaCode === 4
+        if (!undecodable) {
+          console.error("[voicemail-inbox] audio.play() rejected:", err)
+          return
+        }
+        void attemptRepair().then((repaired) => {
+          if (repaired) return
+          console.error("[voicemail-inbox] audio.play() rejected:", err)
+          reportPlaybackError()
+        })
+      })
+    },
+    [attemptRepair, reportPlaybackError],
+  )
+
+  const load = useCallback(
+    (params: LocalVoicemailLoadParams) => {
+      nonceRef.current += 1
+      repairRef.current = null
+      revokeBlob()
+      setOverrideSrc(null)
+      setError(null)
+      setPlaying(false)
+      setPositionMs(0)
+      setDurationMs(params.durationMs)
+      const next = { ...params, nonce: nonceRef.current }
+      requestRef.current = next
+      setRequest(next)
+    },
+    [revokeBlob],
+  )
+
+  const src = overrideSrc ?? request?.url
+
   // Each load request re-loads the element (even for the same URL, so replays
-  // start from 0) and optionally starts playback.
+  // start from 0) and optionally starts playback. A repaired blob URL takes
+  // the same path once `overrideSrc` is set.
   useEffect(() => {
     const el = audioRef.current
-    if (!el || !request) return
+    if (!el || !request || !src) return
     el.load()
     if (!request.autoplay) return
-    void el.play().catch((err) => {
-      console.error("[voicemail-inbox] audio.play() rejected:", err)
-      setError("Browser blocked playback. Try the controls directly.")
-      setPlaying(false)
-    })
-  }, [request])
+    playElement(el)
+  }, [playElement, request, src])
 
   const stop = useCallback(() => {
     const el = audioRef.current
@@ -77,24 +178,26 @@ export function useLocalVoicemailAudio(): LocalVoicemailAudio {
         /* ignore */
       }
     }
+    repairRef.current = null
+    revokeBlob()
+    requestRef.current = null
+    setOverrideSrc(null)
     setRequest(null)
     setPlaying(false)
     setPositionMs(0)
     setDurationMs(0)
     setError(null)
-  }, [])
+  }, [revokeBlob])
 
   const togglePlay = useCallback(() => {
     const el = audioRef.current
     if (!el) return
     if (el.paused) {
-      void el.play().catch((err) => {
-        console.error("[voicemail-inbox] audio.play() rejected:", err)
-      })
+      playElement(el)
     } else {
       el.pause()
     }
-  }, [])
+  }, [playElement])
 
   const seek = useCallback((value: number) => {
     if (!Number.isFinite(value)) return
@@ -112,7 +215,7 @@ export function useLocalVoicemailAudio(): LocalVoicemailAudio {
   const audioProps = useMemo<LocalVoicemailAudio["audioProps"]>(
     () => ({
       ref: audioRef,
-      src: request?.url,
+      src,
       preload: "metadata",
       style: { display: "none" },
       onLoadedMetadata: () => {
@@ -135,13 +238,21 @@ export function useLocalVoicemailAudio(): LocalVoicemailAudio {
         setPositionMs(0)
       },
       onError: () => {
+        const el = audioRef.current
         // Removing `src` on stop can surface an error event; ignore it.
-        if (!audioRef.current?.getAttribute("src")) return
-        setError("Playback error. The URL may have expired — try Play again.")
-        setPlaying(false)
+        // Code 1 is MEDIA_ERR_ABORTED, which fires when a repair replaces `src`.
+        if (!el?.getAttribute("src") || el.error?.code === 1) return
+        const failedBlob = blobUrlRef.current != null && el.src === blobUrlRef.current
+        if (failedBlob) {
+          reportPlaybackError()
+          return
+        }
+        void attemptRepair().then((repaired) => {
+          if (!repaired) reportPlaybackError()
+        })
       },
     }),
-    [request?.url],
+    [attemptRepair, reportPlaybackError, src],
   )
 
   return {

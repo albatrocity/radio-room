@@ -12,6 +12,7 @@ export {
   type VoicemailInboxPlayer,
   type VoicemailInboxProps,
 } from "./VoicemailInbox"
+export { repairVoicemailWebm } from "./repairWebm"
 export {
   useLocalVoicemailAudio,
   type LocalVoicemailAudio,
