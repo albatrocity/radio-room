@@ -8,7 +8,7 @@ import { skipIncidentStep, triggerIncident } from "./incidents"
 import { buildTripStore } from "./projection"
 import { normalizeTripState, type TripState } from "./state"
 import { MIN, T0, TripSim } from "./testSim"
-import { depart, endTrip } from "./transitions"
+import { depart, endTrip, finishPark } from "./transitions"
 
 /** Trip branches (ADR 0222): layers, routes, outcomes, and choices on the trip flow. */
 
@@ -64,12 +64,11 @@ describe("layers (ADR 0222)", () => {
     expect(sim.state.status).toBe("arrived")
   })
 
-  it("onDepart unlocks when the van leaves, and not while it is still parked", () => {
+  it("departure beat unlocks when the van leaves, and not while it is still parked", () => {
     const sim = start(
       branchMap((map) => {
         const welcome = map.sites[0]!
-        welcome.onDepart = welcome.onVisit
-        delete welcome.onVisit
+        welcome.beats = [{ at: "departure", outcomes: [{ kind: "unlock", layer: "local-tips" }] }]
       }),
     )
     stepUntil(sim, () => sim.state.sites["welcome-center"]?.phase === "parked")
@@ -82,15 +81,19 @@ describe("layers (ADR 0222)", () => {
     expect(sim.state.sites["hidden-falls"]).toMatchObject({ phase: "visited", revealed: true })
   })
 
-  it("posts the departure narrative on leave, before the onDepart unlock sign", () => {
+  it("posts the departure narrative on leave, before the departure unlock sign", () => {
     const sim = start(
       branchMap((map) => {
         const welcome = map.sites[0]!
-        welcome.narrative = "The clerk waves hello."
-        welcome.departNarrative = "Before you leave, the clerk leans in close."
-        welcome.departNarrativeVariant = "info"
-        welcome.onDepart = welcome.onVisit
-        delete welcome.onVisit
+        welcome.beats = [
+          { at: "arrival", narrative: "The clerk waves hello." },
+          {
+            at: "departure",
+            narrative: "Before you leave, the clerk leans in close.",
+            narrativeVariant: "info",
+            outcomes: [{ kind: "unlock", layer: "local-tips" }],
+          },
+        ]
       }),
     )
     const bodies = () =>
@@ -188,12 +191,11 @@ describe("layers (ADR 0222)", () => {
     )
   })
 
-  it("ending the trip while parked does not apply onDepart", () => {
+  it("ending the trip while parked does not apply departure beats", () => {
     const sim = start(
       branchMap((map) => {
         const welcome = map.sites[0]!
-        welcome.onDepart = welcome.onVisit
-        delete welcome.onVisit
+        welcome.beats = [{ at: "departure", outcomes: [{ kind: "unlock", layer: "local-tips" }] }]
       }),
     )
     stepUntil(sim, () => sim.state.sites["welcome-center"]?.phase === "parked")
@@ -204,7 +206,7 @@ describe("layers (ADR 0222)", () => {
   })
 
   it("locked content never shows, polls, or fires", () => {
-    const sim = start(branchMap((map) => delete map.sites[0]!.onVisit))
+    const sim = start(branchMap((map) => delete map.sites[0]!.beats))
     const seen = new Set<string>()
     stepUntil(sim, () => {
       storeSites(sim).forEach((id) => seen.add(id))
@@ -217,7 +219,7 @@ describe("layers (ADR 0222)", () => {
   })
 
   it("unlocking after the van passed layer content marks it missed, firing nothing", () => {
-    const sim = start(branchMap((map) => delete map.sites[0]!.onVisit))
+    const sim = start(branchMap((map) => delete map.sites[0]!.beats))
     stepUntil(sim, () => sim.mile() >= 11)
     expect(sim.apply(openTripMap(LOCAL_MAP, ADA))).toBe(true)
     expect(sim.state.sites["hidden-falls"]!.phase).toBe("bypassed")
@@ -267,7 +269,7 @@ describe("trip maps (ADR 0227)", () => {
   })
 
   it("opens a layer whose unlocking site the van passed: stops ahead appear, stops behind are missed", () => {
-    const sim = start(branchMap((m) => delete m.sites[0]!.onVisit))
+    const sim = start(branchMap((m) => delete m.sites[0]!.beats))
     sim.votes["gas-stop"] = { stop: 2, skip: 0 }
     stepUntil(sim, () => sim.state.sites["gas-stop"]?.phase === "parked")
     expect(sim.state.sites["gas-stop"]!.phase).toBe("parked")
@@ -665,7 +667,14 @@ describe("key items and conditions (ADR 0230)", () => {
   it("leaving Hidden Falls puts the key in the van: depart narrative, found narrative, Back on the road", () => {
     const sim = start(
       branchMap((map) => {
-        map.sites.find((s) => s.id === "hidden-falls")!.departNarrative = "Mist on the windshield."
+        const falls = map.sites.find((s) => s.id === "hidden-falls")!
+        falls.beats = [
+          {
+            at: "departure",
+            narrative: "Mist on the windshield.",
+            outcomes: [{ kind: "give-key", key: PASS }],
+          },
+        ]
       }),
     )
     sim.votes["hidden-falls"] = { stop: 2, skip: 0 }
@@ -705,9 +714,9 @@ describe("key items and conditions (ADR 0230)", () => {
     expect(lines.some((line) => CASE.test(line))).toBe(true)
     expect(lines).not.toContain(FALLBACK)
     expect(sim.state.layers.ridge?.phase).toBe("unlocked")
-    expect(sim.state.sites["swimming-hole"]?.narrativeCase).toBe(0)
+    expect(sim.state.sites["swimming-hole"]?.arrivalNarrative).toMatch(CASE)
     expect(sim.given).toEqual([])
-    // The Trip tab replays the case that posted, not the plain narrative.
+    // The Trip tab replays the beat that posted, not the fallback narrative.
     const store = buildTripStore(sim.state, sim.map, sim.current, sim.now)
     expect(store.sites.find((s) => s.id === "swimming-hole")?.narrative).toMatch(CASE)
     expect(store.sites.map((s) => s.id)).toContain("ridge-lookout")
@@ -721,7 +730,7 @@ describe("key items and conditions (ADR 0230)", () => {
     expect(lines).toContain(FALLBACK)
     expect(lines.some((line) => CASE.test(line))).toBe(false)
     expect(sim.state.layers.ridge?.phase).toBe("locked")
-    expect(sim.state.sites["swimming-hole"]?.narrativeCase).toBeUndefined()
+    expect(sim.state.sites["swimming-hole"]?.arrivalNarrative).toBe(FALLBACK)
     expect(sim.given).toHaveLength(1)
     expect(sim.given[0]).toMatchObject({ item: "road-trip:trip-guide", qty: 1 })
     expect(["ada", "bo", "cy"]).toContain(sim.given[0]!.userId)
@@ -731,11 +740,16 @@ describe("key items and conditions (ADR 0230)", () => {
   it("give-item to everyone calls giveItem once per online traveler; random calls it once", () => {
     const everyone = start(
       branchMap((map) => {
-        map.sites.find((s) => s.id === "welcome-center")!.onVisit!.push({
-          kind: "give-item",
-          item: "road-trip:fix-a-flat",
-          to: "everyone",
-          qty: 2,
+        map.sites.find((s) => s.id === "welcome-center")!.beats!.push({
+          at: "arrival",
+          outcomes: [
+            {
+              kind: "give-item",
+              item: "road-trip:fix-a-flat",
+              to: "everyone",
+              qty: 2,
+            },
+          ],
         })
       }),
     )
@@ -750,10 +764,15 @@ describe("key items and conditions (ADR 0230)", () => {
 
     const random = start(
       branchMap((map) => {
-        map.sites.find((s) => s.id === "welcome-center")!.onVisit!.push({
-          kind: "give-item",
-          item: "road-trip:fix-a-flat",
-          to: "random",
+        map.sites.find((s) => s.id === "welcome-center")!.beats!.push({
+          at: "arrival",
+          outcomes: [
+            {
+              kind: "give-item",
+              item: "road-trip:fix-a-flat",
+              to: "random",
+            },
+          ],
         })
       }),
     )
@@ -795,9 +814,14 @@ describe("key items and conditions (ADR 0230)", () => {
   it("checks every when against the trip as the outcome list started (snapshot)", () => {
     const sim = start(
       branchMap((map) => {
-        map.sites.find((s) => s.id === "welcome-center")!.onVisit = [
-          { kind: "give-key", key: PASS, narrative: "The clerk hands over a pass." },
-          { kind: "unlock", layer: "local-tips", when: { has: PASS } },
+        map.sites.find((s) => s.id === "welcome-center")!.beats = [
+          {
+            at: "arrival",
+            outcomes: [
+              { kind: "give-key", key: PASS, narrative: "The clerk hands over a pass." },
+              { kind: "unlock", layer: "local-tips", when: { has: PASS } },
+            ],
+          },
         ]
       }),
     )
@@ -810,12 +834,15 @@ describe("key items and conditions (ADR 0230)", () => {
     expect(lines.some((line) => FOUND.test(line))).toBe(false)
   })
 
-  it("a departure narrative case is checked before onDepart runs", () => {
+  it("a departure beat when is checked at leave before departure outcomes run", () => {
     const sim = start(
       branchMap((map) => {
         const falls = map.sites.find((s) => s.id === "hidden-falls")!
-        falls.departNarrative = "Back to the van."
-        falls.departNarrativeCases = [{ when: { has: PASS }, text: "Pass already on the visor." }]
+        falls.beats = [
+          { at: "departure", when: { not: { has: PASS } }, narrative: "Back to the van." },
+          { at: "departure", when: { has: PASS }, narrative: "Pass already on the visor." },
+          { at: "departure", outcomes: [{ kind: "give-key", key: PASS }] },
+        ]
       }),
     )
     sim.votes["hidden-falls"] = { stop: 2, skip: 0 }
@@ -823,7 +850,7 @@ describe("key items and conditions (ADR 0230)", () => {
     const lines = bodies(sim)
     expect(lines).toContain("Back to the van.")
     expect(lines).not.toContain("Pass already on the visor.")
-    expect(sim.state.sites["hidden-falls"]?.departNarrativeCase).toBeUndefined()
+    expect(sim.state.sites["hidden-falls"]?.departNarrative).toBe("Back to the van.")
   })
 
   it("a trip state saved before key items reads with an empty van", () => {
@@ -832,5 +859,135 @@ describe("key items and conditions (ADR 0230)", () => {
     const normalized = normalizeTripState(saved as TripState)
     expect(normalized.keyItems).toEqual({})
     expect(normalizeTripState(sim.state)).toBe(sim.state)
+  })
+})
+
+describe("site story beats (ADR 0245)", () => {
+  const MIN = 60_000
+  const CD = "encrypted-cd"
+
+  function jarvisMap(): TripMap {
+    return branchMap((map) => {
+      map.keyItems = [
+        ...(map.keyItems ?? []),
+        { id: CD, name: "Encrypted CD", icon: "💿", description: "A scratched disc." },
+      ]
+      const site = map.sites.find((s) => s.id === "welcome-center")!
+      site.parkMinutes = 5
+      site.beats = [
+        {
+          at: "arrival",
+          when: { not: { has: CD } },
+          narrative: "Empty parking lot.",
+          narrativeVariant: "site",
+        },
+        {
+          at: "arrival",
+          when: { has: CD },
+          narrative: "Jarvis spots the Encrypted CD.",
+          narrativeVariant: "site",
+        },
+        {
+          at: 1,
+          when: { has: CD },
+          narrative: "Jarvis takes the CD behind the counter.",
+          narrativeVariant: "site",
+          outcomes: [{ kind: "take-key", key: CD }],
+        },
+        {
+          at: 4,
+          when: { has: CD },
+          narrative: "Jarvis hands everyone a CD player.",
+          narrativeVariant: "site",
+          outcomes: [{ kind: "give-item", item: "item-shops:cd-player", to: "everyone" }],
+        },
+        {
+          at: "departure",
+          narrative: "Jarvis hands you a map.",
+          narrativeVariant: "success",
+          outcomes: [{ kind: "unlock", layer: "local-tips" }],
+        },
+      ]
+    })
+  }
+
+  function bodies(sim: TripSim): string[] {
+    return sim.effects.flatMap(({ effect }) =>
+      effect.type === "narrate" ? [effect.body] : effect.type === "sign" ? [effect.title] : [],
+    )
+  }
+
+  it("arms elapsed beats at arrival so +4 min still fires after +1 min takes the key", () => {
+    const sim = start(jarvisMap())
+    sim.online = ["ada", "bo"]
+    sim.setKeyItem(CD, true)
+    stepUntil(sim, () => sim.state.sites["welcome-center"]?.phase === "parked")
+    expect(bodies(sim)).toContain("Jarvis spots the Encrypted CD.")
+    expect(bodies(sim)).not.toContain("Empty parking lot.")
+    expect(sim.state.keyItems[CD]).toBeDefined()
+
+    const parkedAt = sim.now
+    sim.runUntil(parkedAt + 1.5 * MIN)
+    expect(sim.state.keyItems[CD]).toBeUndefined()
+    expect(bodies(sim)).toContain("Jarvis takes the CD behind the counter.")
+    expect(sim.given).toEqual([])
+
+    sim.runUntil(parkedAt + 4.5 * MIN)
+    expect(bodies(sim)).toContain("Jarvis hands everyone a CD player.")
+    expect(sim.given).toEqual([
+      { userId: "ada", item: "item-shops:cd-player", qty: 1 },
+      { userId: "bo", item: "item-shops:cd-player", qty: 1 },
+    ])
+
+    stepUntil(sim, () => sim.state.sites["welcome-center"]?.phase === "visited")
+    expect(bodies(sim)).toContain("Jarvis hands you a map.")
+    expect(sim.state.layers["local-tips"]?.phase).toBe("unlocked")
+  })
+
+  it("leaving before 1 minute skips both the take and the gift; departure still unlocks", () => {
+    const sim = start(jarvisMap())
+    sim.online = ["ada", "bo"]
+    sim.setKeyItem(CD, true)
+    stepUntil(sim, () => sim.state.sites["welcome-center"]?.phase === "parked")
+    const parkedAt = sim.now
+    sim.runUntil(parkedAt + 30_000)
+    expect(sim.apply(finishPark())).toBe(true)
+
+    expect(sim.state.keyItems[CD]).toBeDefined()
+    expect(sim.given).toEqual([])
+    expect(sim.state.beatRuns).toEqual([])
+    expect(bodies(sim)).not.toContain("Jarvis takes the CD behind the counter.")
+    expect(bodies(sim)).not.toContain("Jarvis hands everyone a CD player.")
+    expect(bodies(sim)).toContain("Jarvis hands you a map.")
+    expect(sim.state.layers["local-tips"]?.phase).toBe("unlocked")
+  })
+
+  it("leaving after 1 minute but before 4 minutes keeps the take and skips only the gift", () => {
+    const sim = start(jarvisMap())
+    sim.online = ["ada", "bo"]
+    sim.setKeyItem(CD, true)
+    stepUntil(sim, () => sim.state.sites["welcome-center"]?.phase === "parked")
+    const parkedAt = sim.now
+    sim.runUntil(parkedAt + 2 * MIN)
+    expect(sim.state.keyItems[CD]).toBeUndefined()
+    expect(sim.apply(finishPark())).toBe(true)
+
+    expect(sim.given).toEqual([])
+    expect(sim.state.beatRuns).toEqual([])
+    expect(bodies(sim)).toContain("Jarvis takes the CD behind the counter.")
+    expect(bodies(sim)).not.toContain("Jarvis hands everyone a CD player.")
+    expect(sim.state.layers["local-tips"]?.phase).toBe("unlocked")
+  })
+
+  it("arriving without the CD posts the fallback line and does not arm the CD beats", () => {
+    const sim = start(jarvisMap())
+    sim.online = ["ada", "bo"]
+    stepUntil(sim, () => sim.state.sites["welcome-center"]?.phase === "visited")
+    expect(bodies(sim)).toContain("Empty parking lot.")
+    expect(bodies(sim)).not.toContain("Jarvis spots the Encrypted CD.")
+    expect(bodies(sim)).not.toContain("Jarvis takes the CD behind the counter.")
+    expect(bodies(sim)).not.toContain("Jarvis hands everyone a CD player.")
+    expect(sim.given).toEqual([])
+    expect(sim.state.layers["local-tips"]?.phase).toBe("unlocked")
   })
 })

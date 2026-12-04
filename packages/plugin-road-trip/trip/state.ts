@@ -79,12 +79,12 @@ export type SiteRuntime = {
   votes?: SkipVotes
   defaulted?: boolean
   visitedAt?: number
-  /** When the van pulled away while still driving; its departure narrative posted then (ADR 0226). */
+  /** When the van pulled away while still driving; its departure beats ran then (ADR 0245). */
   leftAt?: number
-  /** The `narrativeCases` index that posted on arrival; absent = the plain `narrative` (ADR 0230). */
-  narrativeCase?: number
-  /** The `departNarrativeCases` index that posted on leaving; absent = `departNarrative`. */
-  departNarrativeCase?: number
+  /** Arrival beat narrative(s) that posted, for recap/export (ADR 0245). */
+  arrivalNarrative?: string
+  /** Departure beat narrative(s) that posted, for recap/export (ADR 0245). */
+  departNarrative?: string
 }
 
 /** A fork's runtime (`junctionMachine`), keyed by the alternate route's id. */
@@ -207,13 +207,17 @@ export type ActiveIncident = IncidentSnapshot & {
  */
 export type QueuedIncident = { incident: string; source: IncidentSource; eventId?: string }
 
-/** A map event's timed narratives (ADR 0228), dropped when its incident clears. */
+export type BeatRunTarget = { kind: "site" | "event"; id: string }
+
+/** Timed story beats for a parked site or running event (ADR 0245). */
 export type BeatRun = {
-  eventId: string
+  target: BeatRunTarget
   startedAt: number
-  /** Beat indexes already posted. */
+  /** Elapsed beat indexes whose `when` held when the stop parked or event started. */
+  armed: number[]
+  /** Beat indexes already fired. */
   fired: number[]
-  /** The incident they belong to; absent for a narrative-only event. */
+  /** The incident they belong to; absent for a site or narrative-only event. */
   incidentId?: string
 }
 
@@ -483,7 +487,12 @@ function legacySnapshot(id: string): IncidentSnapshot {
     icon: preset.icon,
     family: preset.family ?? "none",
     refuels: eventRefuels(preset),
-    ...(preset.clearedNarrative ? { clearedNarrative: preset.clearedNarrative } : {}),
+    ...(() => {
+      const cleared = preset.beats
+        ?.find((b) => b.at === "departure" && b.narrative?.trim())
+        ?.narrative?.trim()
+      return cleared ? { clearedNarrative: cleared } : {}
+    })(),
   }
 }
 

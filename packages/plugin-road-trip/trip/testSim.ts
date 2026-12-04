@@ -334,9 +334,17 @@ export class TripSim {
       case "scripted":
         this.apply(fireScripted(request.payload.eventId!))
         return
-      case "beat":
-        this.apply(fireBeat(request.payload.eventId!, request.payload.beat!))
+      case "beat": {
+        const target = request.payload.siteId
+          ? ({ kind: "site", id: request.payload.siteId } as const)
+          : request.payload.eventId
+            ? ({ kind: "event", id: request.payload.eventId } as const)
+            : null
+        if (target && request.payload.beat !== undefined) {
+          this.apply(fireBeat(target, request.payload.beat))
+        }
         return
+      }
       case "fuel":
         this.apply(fuelThreshold(request.payload.level!))
         return

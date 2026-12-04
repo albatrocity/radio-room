@@ -65,7 +65,7 @@ describe("key item drafts (ADR 0230)", () => {
     })
     expect(offerCatalogFor(draft).map((option) => option.name)).toContain("Ticket stub")
     draft = updateSite(draft, "gas-n-go", {
-      onDepart: [{ kind: "give-key", key: added.keyId }],
+      beats: [{ at: "departure", outcomes: [{ kind: "give-key", key: added.keyId }] }],
       shop: { offers: [{ definitionId: `road-trip:key-${added.keyId}` }] },
     })
     expect(
@@ -74,7 +74,7 @@ describe("key item drafts (ADR 0230)", () => {
     draft = removeKeyItem(draft, added.keyId)
     expect(draft.keyItems).toBeUndefined()
     const gas = draft.sites.find((site) => site.id === "gas-n-go")!
-    expect(gas.onDepart).toBeUndefined()
+    expect(gas.beats?.flatMap((b) => b.outcomes ?? [])).toEqual([])
     expect(gas.shop!.offers).toEqual([])
   })
 })
@@ -88,8 +88,10 @@ describe("branch drafts (ADR 0222)", () => {
     draft = layer.draft
     draft = moveRouteFork(draft, route.routeId, 2.04)
     draft = moveRouteEnd(draft, route.routeId, 9.96)
-    draft = updateSite(draft, "record-store", { layer: layer.layerId, onVisit: undefined })
-    draft = updateSite(draft, "gas-n-go", { onVisit: [{ kind: "unlock", layer: layer.layerId }] })
+    draft = updateSite(draft, "record-store", { layer: layer.layerId, beats: undefined })
+    draft = updateSite(draft, "gas-n-go", {
+      beats: [{ at: "arrival", outcomes: [{ kind: "unlock", layer: layer.layerId }] }],
+    })
     const shortcut = draft.routes!.find((r) => r.id === route.routeId)!
     expect(shortcut.from.mile).toBe(2)
     expect(shortcut.end).toEqual({ kind: "rejoin", mile: 10 })
@@ -124,14 +126,18 @@ describe("branch drafts (ADR 0222)", () => {
   it("removing a layer keeps its stops on the road and drops its unlocks", () => {
     let draft = structuredClone(SAMPLE_BRANCH_MAP)
     draft = updateSite(draft, "gas-stop", {
-      onDepart: [{ kind: "lock", layer: "local-tips" }],
+      beats: [{ at: "departure", outcomes: [{ kind: "lock", layer: "local-tips" }] }],
     })
     draft = removeLayer(draft, "local-tips")
     // The sample's Ridge path layer (ADR 0230) stays.
     expect(draft.layers?.map((l) => l.id)).toEqual(["ridge"])
     expect(draft.sites.find((s) => s.id === "hidden-falls")!.layer).toBeUndefined()
-    expect(draft.sites.find((s) => s.id === "welcome-center")!.onVisit).toBeUndefined()
-    expect(draft.sites.find((s) => s.id === "gas-stop")!.onDepart).toBeUndefined()
+    expect(
+      draft.sites.find((s) => s.id === "welcome-center")!.beats?.flatMap((b) => b.outcomes ?? []),
+    ).toEqual([])
+    expect(
+      draft.sites.find((s) => s.id === "gas-stop")!.beats?.flatMap((b) => b.outcomes ?? []),
+    ).toEqual([])
     ok(draft)
   })
 

@@ -5,7 +5,6 @@ import { openVoteTargets } from "./flow/entities/vote"
 import {
   AUTOMATIC_FUND_HOLD_MS,
   exitTitle,
-  narrate,
   narrativeSounds,
   openShopAt,
   type TransitionContext,
@@ -77,7 +76,12 @@ export function parkAt(
   acc: FlowAcc,
   ctx: TransitionContext,
   site: TripSite,
-  before: { wasRevealed: boolean; votes?: { stop: number; skip: number }; defaulted?: boolean },
+  before: {
+    wasRevealed: boolean
+    votes?: { stop: number; skip: number }
+    defaulted?: boolean
+    arrivalNarrations?: TripEffect[]
+  },
 ): FlowAcc {
   const state = acc.next
   const { map, now } = ctx
@@ -106,8 +110,7 @@ export function parkAt(
         ? `Parked for ${minutes} min. ${siteShopTitle(site)} is open.`
         : `Parked for ${minutes} min. ${site.description}`,
   })
-  const narrative = narrate(site, state.sites[site.id]?.narrativeCase)
-  if (narrative) effects.push(narrative)
+  if (before.arrivalNarrations?.length) effects.push(...before.arrivalNarrations)
   effects.push(...narrativeSounds(site, "arrival"))
   effects.push(...shop.open)
   if (gas) effects.push(gas.effect)
@@ -158,6 +161,7 @@ export function closeOpenWork(acc: FlowAcc, emit: Emit): FlowAcc {
       fund: undefined,
       incident: undefined,
       incidentQueue: [],
+      beatRuns: [],
     },
     log: next.log,
     effects: [...next.effects, ...effects],

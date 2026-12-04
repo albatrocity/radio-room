@@ -446,14 +446,7 @@ export function addSiteFromPreset(
       ? roundMile(Math.min(Math.max(0, placement.mile), end))
       : mileInWidestGap(draft)
   const base = siteFromPreset(preset, id, mile) as TripSiteDraft
-  const withDefaults: TripSiteDraft = {
-    ...base,
-    ...(base.narrative && !base.narrativeVariant ? { narrativeVariant: "site" } : {}),
-    ...(base.departNarrative && !base.departNarrativeVariant
-      ? { departNarrativeVariant: "site" }
-      : {}),
-  }
-  const site: TripSiteDraft = route ? { ...withDefaults, route } : withDefaults
+  const site: TripSiteDraft = route ? { ...base, route } : base
   return { draft: { ...draft, sites: [...draft.sites, site] }, siteId: id }
 }
 
@@ -618,7 +611,7 @@ export function addBlankEvent(
     name: "Roadside event",
     icon: "⚠️",
     mile,
-    narrative: "Something happens on the road.",
+    beats: [{ at: "arrival", narrative: "Something happens on the road." }],
     ...(route ? { route } : {}),
   }
   return { draft: { ...draft, events: [...(draft.events ?? []), event] }, eventId: id }

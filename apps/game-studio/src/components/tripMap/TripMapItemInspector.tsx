@@ -1,4 +1,5 @@
-import { Button, Field, HStack, Input, SimpleGrid, Stack, Text } from "@chakra-ui/react"
+import { Button, Field, HStack, SimpleGrid, Stack, Text } from "@chakra-ui/react"
+import { DraftInput } from "./DraftField"
 import { roadTripItemId, tripMapItemShortId, type TripMapInput } from "@repo/road-trip-map"
 import type { TripMapItemDraft } from "../../tripMap/branchesDraft"
 
@@ -36,46 +37,47 @@ export function TripMapItemInspector({ item, draft, onChange, onRemove }: Props)
       <SimpleGrid columns={{ base: 1, md: 2 }} gap="3">
         <Field.Root>
           <Field.Label fontSize="xs">Name</Field.Label>
-          <Input
+          <DraftInput
             size="sm"
             maxLength={60}
             value={item.name}
-            onChange={(e) => onChange({ name: e.target.value })}
+            onCommit={(name) => onChange({ name })}
           />
         </Field.Root>
         <Field.Root>
           <Field.Label fontSize="xs">Icon</Field.Label>
-          <Input
+          <DraftInput
             size="sm"
             maxLength={16}
             placeholder="🗺️"
             value={item.icon ?? ""}
-            onChange={(e) => onChange({ icon: e.target.value || undefined })}
+            onCommit={(icon) => onChange({ icon: icon || undefined })}
           />
         </Field.Root>
         <Field.Root>
           <Field.Label fontSize="xs">Description</Field.Label>
-          <Input
+          <DraftInput
             size="sm"
             maxLength={160}
             placeholder="Use it on this trip to mark the spots it knows about."
             value={item.description ?? ""}
-            onChange={(e) => onChange({ description: e.target.value || undefined })}
+            onCommit={(description) => onChange({ description: description || undefined })}
           />
         </Field.Root>
         <Field.Root>
           <Field.Label fontSize="xs">Price (coins)</Field.Label>
-          <Input
+          <DraftInput
             size="sm"
             type="number"
             min={0}
             placeholder="25"
-            value={item.coinValue ?? ""}
-            onChange={(e) => {
-              const raw = e.target.value.trim()
-              const n = Number(raw)
+            value={item.coinValue === undefined ? "" : String(item.coinValue)}
+            onCommit={(raw) => {
+              const trimmed = raw.trim()
+              const n = Number(trimmed)
               onChange({
-                coinValue: raw === "" || !Number.isFinite(n) ? undefined : Math.max(0, Math.round(n)),
+                coinValue:
+                  trimmed === "" || !Number.isFinite(n) ? undefined : Math.max(0, Math.round(n)),
               })
             }}
           />

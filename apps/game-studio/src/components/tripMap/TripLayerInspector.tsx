@@ -1,4 +1,5 @@
-import { Button, Checkbox, Field, HStack, Input, SimpleGrid, Stack, Text } from "@chakra-ui/react"
+import { Button, Checkbox, Field, HStack, SimpleGrid, Stack, Text } from "@chakra-ui/react"
+import { DraftInput } from "./DraftField"
 import type { TripFlowLayer } from "@repo/road-trip-map"
 import type { TripLayerDraft, TripMapItemDraft } from "../../tripMap/branchesDraft"
 
@@ -35,40 +36,42 @@ export function TripLayerInspector({ layer, maps, outline, onChange, onRemove }:
       <SimpleGrid columns={{ base: 1, md: 2 }} gap="3">
         <Field.Root>
           <Field.Label fontSize="xs">Name</Field.Label>
-          <Input
+          <DraftInput
             size="sm"
             maxLength={60}
             value={layer.name}
-            onChange={(e) => onChange({ name: e.target.value })}
+            onCommit={(name) => onChange({ name })}
           />
         </Field.Root>
         <Field.Root>
           <Field.Label fontSize="xs">Icon</Field.Label>
-          <Input
+          <DraftInput
             size="sm"
             maxLength={16}
             value={layer.icon}
-            onChange={(e) => onChange({ icon: e.target.value })}
+            onCommit={(icon) => onChange({ icon })}
           />
         </Field.Root>
         <Field.Root>
           <Field.Label fontSize="xs">Sign when it unlocks</Field.Label>
-          <Input
+          <DraftInput
             size="sm"
             maxLength={500}
             placeholder="New stops are on the map."
             value={layer.unlockedNarrative ?? ""}
-            onChange={(e) => onChange({ unlockedNarrative: e.target.value || undefined })}
+            onCommit={(unlockedNarrative) =>
+              onChange({ unlockedNarrative: unlockedNarrative || undefined })
+            }
           />
         </Field.Root>
         <Field.Root>
           <Field.Label fontSize="xs">Sign when it locks</Field.Label>
-          <Input
+          <DraftInput
             size="sm"
             maxLength={500}
             placeholder="Those stops are off the map."
             value={layer.lockedNarrative ?? ""}
-            onChange={(e) => onChange({ lockedNarrative: e.target.value || undefined })}
+            onCommit={(lockedNarrative) => onChange({ lockedNarrative: lockedNarrative || undefined })}
           />
         </Field.Root>
       </SimpleGrid>

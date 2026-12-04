@@ -112,10 +112,7 @@ export function gapInsertInfo(
 }
 
 export type SiteSectionPresence = {
-  arrivalNarrative: boolean
-  departureNarrative: boolean
-  onVisit: boolean
-  onDepart: boolean
+  beats: boolean
   lore: boolean
   look: boolean
   audio: boolean
@@ -131,12 +128,7 @@ export function siteSectionPresence(
   const hasMechanic = Boolean(site.services?.mechanic)
   const hasRecords = Boolean(site.services?.physicalMedia)
   return {
-    arrivalNarrative: Boolean(site.narrative || (site.narrativeCases && site.narrativeCases.length > 0)),
-    departureNarrative: Boolean(
-      site.departNarrative || (site.departNarrativeCases && site.departNarrativeCases.length > 0),
-    ),
-    onVisit: Boolean(site.onVisit && site.onVisit.length > 0),
-    onDepart: Boolean(site.onDepart && site.onDepart.length > 0),
+    beats: Boolean(site.beats && site.beats.length > 0),
     lore: Boolean(site.lore),
     look: Boolean(site.imageUrl || site.model?.url || opts?.hasPendingArt),
     audio: Boolean(
@@ -151,8 +143,6 @@ export type EventSectionPresence = {
   effect: boolean
   resolution: boolean
   beats: boolean
-  outcomes: boolean
-  clearedNarrative: boolean
 }
 
 export function eventSectionPresence(event: TripEvent | TripEventDraft): EventSectionPresence {
@@ -160,7 +150,5 @@ export function eventSectionPresence(event: TripEvent | TripEventDraft): EventSe
     effect: Boolean(event.effect),
     resolution: Boolean(event.resolution && event.resolution.length > 0),
     beats: Boolean(event.beats && event.beats.length > 0),
-    outcomes: Boolean(event.outcomes && event.outcomes.length > 0),
-    clearedNarrative: Boolean(event.clearedNarrative),
   }
 }

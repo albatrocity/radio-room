@@ -30,23 +30,29 @@ import { flow, refresh, type Emit, type FlowHandler } from "./flow"
 import {
   ARRIVAL_MILE_EPSILON,
   BACK_ON_THE_ROAD,
+  armedElapsedBeatIndexes,
+  beatNarrate,
   findSite,
   fundHoldMs,
   fundPoolTitle,
   fundShareCopy,
+  joinBeatNarratives,
+  matchingBeats,
   milesLabel,
   openShopAt,
-  narrate,
   narrativeSounds,
   seededIndex,
+  siteBeatNarrations,
   type Transition,
   type TransitionContext,
   type TransitionResult,
   type TripEffect,
 } from "./helpers"
 import {
+  conditionFacts,
   gallonsLeft,
   installedPartIds,
+  type BeatRunTarget,
   liveBlockers,
   readersAt,
   refillShownAfterFill,
@@ -94,7 +100,9 @@ function eventFor(ctx: TransitionContext, queued: QueuedIncident): TripEvent | u
 }
 
 function snapshotOf(event: TripEvent): IncidentSnapshot {
-  const cleared = event.clearedNarrative?.trim()
+  const cleared = event.beats
+    ?.find((b) => b.at === "departure" && b.narrative?.trim())
+    ?.narrative?.trim()
   return {
     name: event.name,
     icon: event.icon,
@@ -127,19 +135,31 @@ function prose(body: string | undefined, variant?: NarrativeVariant): TripEffect
   return { type: "narrate", body: text, ...(variant ? { variant } : {}) }
 }
 
-/** Start a map event's timed narratives; `incidentId` drops them when that incident clears. */
+/** Arm a map event's elapsed beats (ADR 0245); `incidentId` drops them when that incident clears. */
 function startBeats(
   state: TripState,
   event: TripEvent,
   now: number,
   incidentId?: string,
 ): TripState {
-  if (!event.beats?.length || state.beatRuns.some((run) => run.eventId === event.id)) return state
+  const armed = armedElapsedBeatIndexes(event.beats, conditionFacts(state))
+  if (
+    armed.length === 0 ||
+    state.beatRuns.some((run) => run.target.kind === "event" && run.target.id === event.id)
+  ) {
+    return state
+  }
   return {
     ...state,
     beatRuns: [
       ...state.beatRuns,
-      { eventId: event.id, startedAt: now, fired: [], ...(incidentId ? { incidentId } : {}) },
+      {
+        target: { kind: "event", id: event.id },
+        startedAt: now,
+        armed,
+        fired: [],
+        ...(incidentId ? { incidentId } : {}),
+      },
     ],
   }
 }
@@ -224,14 +244,20 @@ function thenStartQueued(acc: Acc, ctx: TransitionContext): Acc {
     : acc
 }
 
-/** Apply an event's start outcomes (ADR 0222) before anything is compiled from the path. */
+/** Apply an event's arrival beat outcomes (ADR 0245) before anything is compiled from the path. */
 function applyStartOutcomes(acc: Acc, ctx: TransitionContext, event: TripEvent): Acc {
-  if (!event.outcomes?.length) return acc
-  return flow(acc, ctx, {
-    type: "APPLY_OUTCOMES",
-    outcomes: event.outcomes,
-    source: { kind: "event", id: event.id },
-  })
+  const arrivalBeats = matchingBeats(event.beats, "arrival", conditionFacts(acc.next))
+  let cur = acc
+  for (const beat of arrivalBeats) {
+    if (beat.outcomes?.length) {
+      cur = flow(cur, ctx, {
+        type: "APPLY_OUTCOMES",
+        outcomes: beat.outcomes,
+        source: { kind: "event", id: event.id },
+      })
+    }
+  }
+  return cur
 }
 
 /**
@@ -313,15 +339,17 @@ function beginIncident(acc: Acc, rawCtx: TransitionContext, queued: QueuedIncide
     title: snapshot.name,
     ...(body ? { body } : {}),
   }
-  const narrative = prose(event.narrative, event.narrativeVariant)
+  const startNarrations = matchingBeats(event.beats, "arrival", conditionFacts(acc.next))
+    .map((beat) => beatNarrate(beat))
+    .filter((e): e is TripEffect => e !== null)
   return {
     next: entered.next,
     log: entered.log,
-    effects: [...acc.effects, sign, ...(narrative ? [narrative] : []), ...entered.effects],
+    effects: [...acc.effects, sign, ...startNarrations, ...entered.effects],
   }
 }
 
-/** An event that doesn't hold the van: its outcomes, narrative, and beats only. */
+/** An event that doesn't hold the van: its arrival beats and armed elapsed beats only. */
 function noteEvent(
   acc: Acc,
   ctx: TransitionContext,
@@ -329,15 +357,20 @@ function noteEvent(
   source: IncidentSource,
   outcomesApplied = false,
 ): Acc {
-  if (!outcomesApplied) acc = applyStartOutcomes(acc, ctx, event)
-  const narrative = prose(event.narrative, event.narrativeVariant)
+  const facts = conditionFacts(acc.next)
+  const startNarrations = matchingBeats(event.beats, "arrival", facts)
+    .map((beat) => beatNarrate(beat))
+    .filter((e): e is TripEffect => e !== null)
+  const armed = startBeats(acc.next, event, ctx.now)
+  let cur: Acc = { ...acc, next: armed }
+  if (!outcomesApplied) cur = applyStartOutcomes(cur, ctx, event)
   return {
-    next: startBeats(acc.next, event, ctx.now),
+    next: cur.next,
     log: [
-      ...acc.log,
+      ...cur.log,
       incidentEntry({ incident: event.id, source, name: event.name, icon: event.icon }, "noted"),
     ],
-    effects: [...acc.effects, ...(narrative ? [narrative] : [])],
+    effects: [...cur.effects, ...startNarrations],
   }
 }
 
@@ -718,10 +751,25 @@ function finishIncident(
     if (site) log.push({ kind: "site", siteId: site.id, name: site.name, phase: "departed" })
   }
   log.push(incidentEntry(incident, "cleared", incident.refuels ? { refueled: true } : {}))
+  const event = ctx.map.events?.find((e) => e.id === incident.incident)
+  const departBeats = event ? matchingBeats(event.beats, "departure", conditionFacts(state)) : []
+  for (const beat of departBeats) {
+    if (beat.outcomes?.length && event) {
+      const applied = flow({ next: state, log: [], effects: [] }, ctx, {
+        type: "APPLY_OUTCOMES",
+        outcomes: beat.outcomes,
+        source: { kind: "event", id: event.id },
+      })
+      state = applied.next
+      log.push(...applied.log)
+      effects.push(...applied.effects)
+    }
+  }
+  const clearedBody = joinBeatNarratives(departBeats) ?? (event ? undefined : incident.clearedNarrative)
   if (!options.quiet && state.status === "driving" && liveBlockers(state, ctx.now).length === 0) {
     effects.push(
-      incident.clearedNarrative
-        ? { ...BACK_ON_THE_ROAD, icon: incident.icon, body: incident.clearedNarrative }
+      clearedBody
+        ? { ...BACK_ON_THE_ROAD, icon: incident.icon, body: clearedBody }
         : BACK_ON_THE_ROAD,
     )
   }
@@ -762,26 +810,45 @@ export function fireScripted(eventId: string): Transition {
   }
 }
 
-/** A map event's timed narrative came due. Idempotent on (event, beat). */
-export function fireBeat(eventId: string, index: number): Transition {
+/** A parked site's or running event's timed story beat came due (ADR 0245). */
+export function fireBeat(target: BeatRunTarget, index: number): Transition {
   return (state, ctx) => {
     if (state.status !== "driving") return null
-    const run = state.beatRuns.find((r) => r.eventId === eventId)
-    const beats = ctx.map.events?.find((e) => e.id === eventId)?.beats ?? []
-    const beat = beats[index]
-    if (!run || !beat || run.fired.includes(index)) return null
-    if (run.incidentId !== undefined && state.incident?.id !== run.incidentId) return null
-    if (ctx.now < run.startedAt + beat.atMinutes * 60_000) return null
+    const run = state.beatRuns.find(
+      (r) => r.target.kind === target.kind && r.target.id === target.id,
+    )
+    if (!run || !run.armed.includes(index) || run.fired.includes(index)) return null
+    if (target.kind === "site") {
+      if (state.sites[target.id]?.phase !== "parked") return null
+    } else if (run.incidentId !== undefined && state.incident?.id !== run.incidentId) {
+      return null
+    }
+    const site = target.kind === "site" ? findSite(ctx.map, target.id) : undefined
+    const event =
+      target.kind === "event" ? ctx.map.events?.find((e) => e.id === target.id) : undefined
+    const beat = target.kind === "site" ? site?.beats?.[index] : event?.beats?.[index]
+    if (!beat || typeof beat.at !== "number") return null
+    if (ctx.now < run.startedAt + beat.at * 60_000) return null
     const fired = [...run.fired, index]
     const others = state.beatRuns.filter((r) => r !== run)
-    const narrative = prose(beat.narrative, beat.narrativeVariant)
-    return {
+    const remaining = run.armed.some((i) => !fired.includes(i))
+    const narrative = beatNarrate(beat, site?.icon)
+    let acc: Acc = {
       next: {
         ...state,
-        beatRuns: fired.length >= beats.length ? others : [...others, { ...run, fired }],
+        beatRuns: remaining ? [...others, { ...run, fired }] : others,
       },
+      log: [],
       effects: narrative ? [narrative] : [],
     }
+    if (beat.outcomes?.length) {
+      acc = flow(acc, ctx, {
+        type: "APPLY_OUTCOMES",
+        outcomes: beat.outcomes,
+        source: target,
+      })
+    }
+    return result(acc)
   }
 }
 
@@ -927,8 +994,11 @@ function towArrived(
         : site.description,
     },
   ]
-  const narrative = narrate(site, state.sites[siteId]?.narrativeCase)
-  if (narrative) effects.push(narrative)
+  const narrations = siteBeatNarrations(
+    site,
+    matchingBeats(site.beats, "arrival", conditionFacts(state)),
+  )
+  if (narrations.length) effects.push(...narrations)
   effects.push(...narrativeSounds(site, "arrival"))
   effects.push(...shop.open)
   return result(enterStep({ next: state, log, effects }, ctx, atMechanic, incident.step + 1))

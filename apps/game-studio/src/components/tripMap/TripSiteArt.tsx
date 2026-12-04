@@ -4,11 +4,9 @@ import {
   Field,
   HStack,
   Image,
-  Input,
   SimpleGrid,
   Stack,
   Text,
-  Textarea,
 } from "@chakra-ui/react"
 import { ModelViewer } from "@repo/model-viewer"
 import { useRef, useState, type DragEvent, type ReactNode } from "react"
@@ -19,6 +17,7 @@ import {
   type SiteAssetStatus,
 } from "../../tripMap/siteAssets"
 import type { TripSiteDraft } from "../../tripMap/tripMapDraft"
+import { DraftInput, DraftTextarea } from "./DraftField"
 
 type Props = {
   site: TripSiteDraft
@@ -174,11 +173,11 @@ export function TripSiteArt({
             <Field.Root>
               <Field.Label fontSize="xs">Image URL</Field.Label>
               <HStack gap="1" w="full">
-                <Input
+                <DraftInput
                   size="sm"
                   placeholder="https://cdn.listeningroom.club/…"
                   value={site.imageUrl ?? ""}
-                  onChange={(e) => onChange({ imageUrl: e.target.value.trim() || undefined })}
+                  onCommit={(imageUrl) => onChange({ imageUrl: imageUrl.trim() || undefined })}
                 />
                 {site.imageUrl ? (
                   <Button size="xs" variant="ghost" onClick={() => onChange({ imageUrl: undefined })}>
@@ -220,12 +219,12 @@ export function TripSiteArt({
             <Field.Root>
               <Field.Label fontSize="xs">3D model URL</Field.Label>
               <HStack gap="1" w="full">
-                <Input
+                <DraftInput
                   size="sm"
                   placeholder="https://cdn.listeningroom.club/….glb"
                   value={site.model?.url ?? ""}
-                  onChange={(e) => {
-                    const url = e.target.value.trim()
+                  onCommit={(raw) => {
+                    const url = raw.trim()
                     onChange({ model: url ? { url } : undefined })
                   }}
                 />
@@ -241,12 +240,12 @@ export function TripSiteArt({
         </SimpleGrid>
         <Field.Root>
           <Field.Label fontSize="xs">Lore</Field.Label>
-          <Textarea
+          <DraftTextarea
             size="sm"
             rows={3}
             maxLength={4000}
             value={site.lore ?? ""}
-            onChange={(e) => onChange({ lore: e.target.value || undefined })}
+            onCommit={(lore) => onChange({ lore: lore || undefined })}
           />
           <Field.HelperText fontSize="xs">
             Markdown. Shown on the site detail once visited, with the image and model.

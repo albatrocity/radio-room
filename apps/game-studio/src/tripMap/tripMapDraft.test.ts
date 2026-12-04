@@ -203,7 +203,7 @@ describe("trip events", () => {
     draft = updateEvent(draft, "traffic-jam", {
       icon: "🐄",
       effect: { kind: "slow", factor: 0.2 },
-      beats: [{ atMinutes: 2, narrative: "A cow stares at the van." }],
+      beats: [{ at: 2, narrative: "A cow stares at the van." }],
     })
     draft = moveEvent(draft, "traffic-jam", 3.04)
     const parsed = parseTripMap(JSON.parse(mapJson(draft)))
@@ -212,7 +212,7 @@ describe("trip events", () => {
       icon: "🐄",
       mile: 3,
       effect: { kind: "slow", factor: 0.2 },
-      beats: [{ atMinutes: 2, narrative: "A cow stares at the van." }],
+      beats: [{ at: 2, narrative: "A cow stares at the van." }],
     })
   })
 
@@ -238,8 +238,8 @@ describe("trip events", () => {
 
   it("clears a field patched to undefined", () => {
     const { draft } = addEventFromPreset(base(), "traffic-jam")
-    expect(updateEvent(draft, "traffic-jam", { narrative: undefined }).events?.[0]).not.toHaveProperty(
-      "narrative",
+    expect(updateEvent(draft, "traffic-jam", { beats: undefined }).events?.[0]).not.toHaveProperty(
+      "beats",
     )
   })
 

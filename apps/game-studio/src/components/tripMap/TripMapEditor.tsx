@@ -96,6 +96,7 @@ import { NarrativeSoundsEditor } from "./NarrativeSoundsEditor"
 import { TripFuelCurve } from "./TripFuelCurve"
 import { TripFlowPanel } from "./TripFlowPanel"
 import { TripLayerInspector } from "./TripLayerInspector"
+import { DraftInput } from "./DraftField"
 import { TripKeyItemInspector } from "./TripKeyItemInspector"
 import { TripMapItemInspector } from "./TripMapItemInspector"
 import { TripRoadsBoard } from "./TripRoadsBoard"
@@ -485,18 +486,18 @@ export function TripMapEditor() {
         <SimpleGrid columns={{ base: 2, md: 6 }} gap="3">
           <Field.Root>
             <Field.Label fontSize="xs">Map id</Field.Label>
-            <Input
+            <DraftInput
               size="sm"
               value={draft.id}
-              onChange={(e) => setDraft({ ...draft, id: e.target.value })}
+              onCommit={(id) => setDraft((current) => ({ ...current, id }))}
             />
           </Field.Root>
           <Field.Root>
             <Field.Label fontSize="xs">Title</Field.Label>
-            <Input
+            <DraftInput
               size="sm"
               value={draft.title}
-              onChange={(e) => setDraft({ ...draft, title: e.target.value })}
+              onCommit={(title) => setDraft((current) => ({ ...current, title }))}
             />
           </Field.Root>
           <Field.Root>

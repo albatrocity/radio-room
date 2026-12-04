@@ -32,32 +32,45 @@ export type ConditionSourceRef = {
   name: string
 }
 
-/** Every condition in the map: on outcomes, narrative cases, and shop offers. */
+function beatAtLabel(at: "arrival" | "departure" | number): string {
+  if (at === "arrival") return "on arrival"
+  if (at === "departure") return "on departure"
+  return `at +${at} min`
+}
+
+/** Every condition in the map: on outcomes, story beats, and shop offers. */
 export function conditionSources(map: TripMap): ConditionSourceRef[] {
   const out: ConditionSourceRef[] = []
   for (const { outcome, path, name } of outcomeSources(map)) {
     if (outcome.when) out.push({ condition: outcome.when, path: `${path}.when`, name })
   }
   map.sites.forEach((site, index) => {
-    const cases = [
-      { list: site.narrativeCases, field: "narrativeCases", label: "on arrival" },
-      { list: site.departNarrativeCases, field: "departNarrativeCases", label: "on departure" },
-    ]
-    for (const { list, field, label } of cases) {
-      ;(list ?? []).forEach((entry, i) =>
+    ;(site.beats ?? []).forEach((beat, b) => {
+      if (beat.when) {
         out.push({
-          condition: entry.when,
-          path: `sites.${index}.${field}.${i}.when`,
-          name: `${site.name}, ${label}`,
-        }),
-      )
-    }
+          condition: beat.when,
+          path: `sites.${index}.beats.${b}.when`,
+          name: `${site.name}, ${beatAtLabel(beat.at)}`,
+        })
+      }
+    })
     ;(site.shop?.offers ?? []).forEach((offer, i) => {
       if (offer.when) {
         out.push({
           condition: offer.when,
           path: `sites.${index}.shop.offers.${i}.when`,
           name: `${site.name} shop`,
+        })
+      }
+    })
+  })
+  ;(map.events ?? []).forEach((event, index) => {
+    ;(event.beats ?? []).forEach((beat, b) => {
+      if (beat.when) {
+        out.push({
+          condition: beat.when,
+          path: `events.${index}.beats.${b}.when`,
+          name: `${event.name}, ${beatAtLabel(beat.at)}`,
         })
       }
     })
@@ -76,30 +89,30 @@ function conditionalName(map: TripMap, source: OutcomeSourceRef): string {
 export function outcomeSources(map: TripMap): OutcomeSourceRef[] {
   const out: OutcomeSourceRef[] = []
   map.sites.forEach((site, index) => {
-    ;(site.onVisit ?? []).forEach((outcome, i) =>
-      out.push({
-        outcome,
-        path: `sites.${index}.onVisit.${i}`,
-        name: site.name,
-        route: siteRoute(site),
-        mile: site.mile,
-      }),
-    )
-    ;(site.onDepart ?? []).forEach((outcome, i) =>
-      out.push({
-        outcome,
-        path: `sites.${index}.onDepart.${i}`,
-        name: `${site.name}, on departure`,
-        route: siteRoute(site),
-        mile: site.mile,
-      }),
-    )
+    ;(site.beats ?? []).forEach((beat, b) => {
+      ;(beat.outcomes ?? []).forEach((outcome, i) =>
+        out.push({
+          outcome,
+          path: `sites.${index}.beats.${b}.outcomes.${i}`,
+          name: beat.at === "arrival" ? site.name : `${site.name}, ${beatAtLabel(beat.at)}`,
+          route: siteRoute(site),
+          mile: site.mile,
+        }),
+      )
+    })
   })
   ;(map.events ?? []).forEach((event, index) => {
     const at = event.mile !== undefined ? { route: siteRoute(event), mile: event.mile } : {}
-    ;(event.outcomes ?? []).forEach((outcome, i) =>
-      out.push({ outcome, path: `events.${index}.outcomes.${i}`, name: event.name, ...at }),
-    )
+    ;(event.beats ?? []).forEach((beat, b) => {
+      ;(beat.outcomes ?? []).forEach((outcome, i) =>
+        out.push({
+          outcome,
+          path: `events.${index}.beats.${b}.outcomes.${i}`,
+          name: beat.at === "arrival" ? event.name : `${event.name}, ${beatAtLabel(beat.at)}`,
+          ...at,
+        }),
+      )
+    })
     ;(event.resolution ?? []).forEach((entry, r) => {
       if (entry.kind !== "choice") return
       entry.options.forEach((option, o) =>

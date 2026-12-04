@@ -1,4 +1,4 @@
-import { Button, Field, HStack, Input, NativeSelect, Stack, Text } from "@chakra-ui/react"
+import { Button, Field, HStack, NativeSelect, Stack, Text } from "@chakra-ui/react"
 import { useRef } from "react"
 import {
   NARRATIVE_SOUNDS_MAX,
@@ -15,6 +15,7 @@ import {
   type PendingNarrativeSounds,
   type SiteAssetStatus,
 } from "../../tripMap/siteAssets"
+import { DraftInput } from "./DraftField"
 
 type SiteProps = {
   scope: "site"
@@ -211,16 +212,12 @@ export function NarrativeSoundsEditor(props: Props) {
             </HStack>
             <Field.Root>
               <Field.Label fontSize="xs">URL</Field.Label>
-              <Input
+              <DraftInput
                 size="sm"
                 placeholder="https://cdn.listeningroom.club/…"
                 value={entry.url}
-                onChange={(e) =>
-                  set(
-                    sounds.map((item, i) =>
-                      i === index ? { ...item, url: e.target.value } : item,
-                    ),
-                  )
+                onCommit={(url) =>
+                  set(sounds.map((item, i) => (i === index ? { ...item, url } : item)))
                 }
               />
             </Field.Root>

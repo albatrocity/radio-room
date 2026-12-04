@@ -20,28 +20,26 @@ import {
   EVENT_FAMILIES,
   EVENT_FAMILY_LABELS,
   FUND_PURPOSE_LABELS,
-  NARRATIVE_VARIANTS,
+  STORY_BEATS_MAX,
   VAN_CONSUMABLES,
   eventTrigger,
   incidentFundPurposeSchema,
   itemsResolving,
   siteRoute,
-  type EventBeat,
   type EventFamily,
   type EventResolution,
-  type NarrativeVariant,
   type TripMapInput,
-  type TripOutcome,
 } from "@repo/road-trip-map"
 import { routeLabel } from "../../tripMap/branchesDraft"
 import { eventSectionPresence } from "../../tripMap/tripBoardModel"
 import {
-  offerCatalogFor,
   type EventEstimate,
   type TripEventDraft,
 } from "../../tripMap/tripMapDraft"
-import { TripOutcomesEditor, TripPlacementFields } from "./TripBranchFields"
+import { StoryBeatList } from "./StoryBeatList"
+import { TripPlacementFields } from "./TripBranchFields"
 import { TripChoiceEditor } from "./TripChoiceEditor"
+import { DraftInput } from "./DraftField"
 
 type Props = {
   event: TripEventDraft
@@ -127,10 +125,6 @@ function optionalNumber(value: string): number | undefined {
   if (value.trim() === "") return undefined
   const n = Number(value)
   return Number.isFinite(n) ? n : undefined
-}
-
-function narrativeVariant(value: string): NarrativeVariant | undefined {
-  return NARRATIVE_VARIANTS.find((variant) => variant === value)
 }
 
 function round1(value: number): string {
@@ -371,11 +365,11 @@ function ResolutionEntry({
           {fields.texts.map((f) => (
             <Field.Root key={f.key}>
               <Field.Label fontSize="xs">{f.label}</Field.Label>
-              <Input
+              <DraftInput
                 size="xs"
                 maxLength={f.maxLength}
                 value={typeof raw[f.key] === "string" ? (raw[f.key] as string) : ""}
-                onChange={(e) => onChange(withField(entry, f.key, e.target.value))}
+                onCommit={(next) => onChange(withField(entry, f.key, next))}
               />
             </Field.Root>
           ))}
@@ -409,22 +403,9 @@ export const TripEventCard = memo(function TripEventCard({
     onChange({ resolution: next.length > 0 ? next : undefined })
 
   const beats = event.beats ?? []
-  const setBeats = (next: EventBeat[]) =>
-    onChange({ beats: next.length > 0 ? next : undefined })
-
-  const addDefaultOutcome = () => {
-    const existing = event.outcomes ?? []
-    const firstLayer = draft.layers?.[0]?.id
-    const firstRoute = draft.routes?.[0]?.id
-    const firstKey = draft.keyItems?.[0]?.id
-    const outcome: TripOutcome = firstLayer
-      ? { kind: "unlock", layer: firstLayer }
-      : firstRoute
-        ? { kind: "divert", route: firstRoute }
-        : firstKey
-          ? { kind: "give-key", key: firstKey }
-          : { kind: "give-item", item: offerCatalogFor(draft)[0]?.definitionId ?? "road-trip:snack", to: "everyone", qty: 1 }
-    onChange({ outcomes: [...existing, outcome] })
+  const addStoryBeat = () => {
+    if (beats.length >= STORY_BEATS_MAX) return
+    onChange({ beats: [...beats, { at: "arrival" }] })
   }
 
   const effectSummary = event.effect
@@ -588,27 +569,9 @@ export const TripEventCard = memo(function TripEventCard({
                 >
                   Resolution step
                 </Menu.Item>
-                <Menu.Item
-                  value="beat"
-                  onClick={() => {
-                    setBeats([...beats, { atMinutes: 1, narrative: "A moment passes." }])
-                    setOpenSection("beats")
-                  }}
-                >
-                  Beat
-                </Menu.Item>
-                <Menu.Item value="outcome" onClick={addDefaultOutcome}>
-                  Outcome (on start)
-                </Menu.Item>
-                {!presence.clearedNarrative ? (
-                  <Menu.Item
-                    value="cleared-narrative"
-                    onClick={() => {
-                      onChange({ clearedNarrative: "The road clears up." })
-                      setOpenSection("cleared")
-                    }}
-                  >
-                    Cleared narrative
+                {beats.length < STORY_BEATS_MAX ? (
+                  <Menu.Item value="beat" onClick={addStoryBeat}>
+                    Story beat
                   </Menu.Item>
                 ) : null}
               </Menu.Content>
@@ -617,48 +580,15 @@ export const TripEventCard = memo(function TripEventCard({
         </Menu.Root>
       </div>
 
-      {/* Opening narrative */}
-      <div className="tb-sub-section">
-        <HStack justify="space-between" mb="1">
-          <div className="tb-sub-heading">Narrative</div>
-          <NativeSelect.Root size="xs" w="130px" onClick={(e) => e.stopPropagation()}>
-            <NativeSelect.Field
-              value={event.narrativeVariant ?? ""}
-              onChange={(e) => onChange({ narrativeVariant: narrativeVariant(e.target.value) })}
-            >
-              <option value="">Plain prose</option>
-              <option value="info">Alert: info</option>
-              <option value="success">Alert: success</option>
-              <option value="warning">Alert: warning</option>
-              <option value="error">Alert: error</option>
-            </NativeSelect.Field>
-            <NativeSelect.Indicator />
-          </NativeSelect.Root>
-        </HStack>
-        <div className="tb-prose-trigger">
-          <InlineText
-            value={event.narrative ?? ""}
-            placeholder="Click to write event narrative..."
-            multiline
-            maxLength={2000}
-            onCommit={(narrative) => {
-              if (narrative.trim()) onChange({ narrative })
-            }}
-          />
-        </div>
+      <div className="tb-moment" onClick={(e) => e.stopPropagation()}>
+        <div className="tb-moment-heading">Story</div>
+        <StoryBeatList
+          mode="event"
+          draft={draft}
+          beats={event.beats}
+          onChange={(next) => onChange({ beats: next })}
+        />
       </div>
-
-      {/* Start outcomes */}
-      {presence.outcomes ? (
-        <div className="tb-sub-section" onClick={(e) => e.stopPropagation()}>
-          <div className="tb-sub-heading">On start</div>
-          <TripOutcomesEditor
-            draft={draft}
-            outcomes={(event.outcomes ?? []) as TripOutcome[]}
-            onChange={(outcomes) => onChange({ outcomes })}
-          />
-        </div>
-      ) : null}
 
       {/* Collapsible: Effect */}
       {presence.effect ? (
@@ -812,114 +742,6 @@ export const TripEventCard = memo(function TripEventCard({
                     ))}
                 </HStack>
               </Stack>
-            </div>
-          </Collapsible.Content>
-        </Collapsible.Root>
-      ) : null}
-
-      {/* Collapsible: Beats */}
-      {presence.beats ? (
-        <Collapsible.Root
-          className="tb-collapsible"
-          lazyMount
-          unmountOnExit
-          open={openSection === "beats"}
-          onOpenChange={(d) => setOpenSection(d.open ? "beats" : null)}
-        >
-          <Collapsible.Trigger
-            className="tb-collapsible-trigger"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <span>
-              Beats ({beats.length} {beats.length === 1 ? "beat" : "beats"})
-            </span>
-            <span>{openSection === "beats" ? "▾" : "▸"}</span>
-          </Collapsible.Trigger>
-          <Collapsible.Content>
-            <div className="tb-collapsible-body" onClick={(e) => e.stopPropagation()}>
-              <Stack gap="2">
-                {beats.map((beat, idx) => (
-                  <HStack key={idx} gap="2" align="start">
-                    <Input
-                      size="xs"
-                      w="72px"
-                      type="number"
-                      step="0.5"
-                      value={beat.atMinutes}
-                      onChange={(e) =>
-                        setBeats(
-                          beats.map((b, i) =>
-                            i === idx ? { ...b, atMinutes: Number(e.target.value) || 0 } : b,
-                          ),
-                        )
-                      }
-                    />
-                    <Input
-                      size="xs"
-                      flex="1"
-                      maxLength={500}
-                      value={beat.narrative}
-                      onChange={(e) =>
-                        setBeats(
-                          beats.map((b, i) =>
-                            i === idx ? { ...b, narrative: e.target.value } : b,
-                          ),
-                        )
-                      }
-                    />
-                    <Button
-                      size="2xs"
-                      variant="ghost"
-                      colorPalette="red"
-                      onClick={() => setBeats(beats.filter((_, i) => i !== idx))}
-                    >
-                      Remove
-                    </Button>
-                  </HStack>
-                ))}
-                <Button
-                  size="2xs"
-                  variant="outline"
-                  alignSelf="flex-start"
-                  onClick={() => setBeats([...beats, { atMinutes: 1, narrative: "Next beat." }])}
-                >
-                  + Beat
-                </Button>
-              </Stack>
-            </div>
-          </Collapsible.Content>
-        </Collapsible.Root>
-      ) : null}
-
-      {/* Collapsible: Cleared narrative */}
-      {presence.clearedNarrative ? (
-        <Collapsible.Root
-          className="tb-collapsible"
-          lazyMount
-          unmountOnExit
-          open={openSection === "cleared"}
-          onOpenChange={(d) => setOpenSection(d.open ? "cleared" : null)}
-        >
-          <Collapsible.Trigger
-            className="tb-collapsible-trigger"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <span>Cleared narrative</span>
-            <span>{openSection === "cleared" ? "▾" : "▸"}</span>
-          </Collapsible.Trigger>
-          <Collapsible.Content>
-            <div className="tb-collapsible-body" onClick={(e) => e.stopPropagation()}>
-              <div className="tb-prose-trigger">
-                <InlineText
-                  value={event.clearedNarrative ?? ""}
-                  placeholder="Click to write cleared narrative..."
-                  multiline
-                  maxLength={2000}
-                  onCommit={(next) =>
-                    onChange({ clearedNarrative: next.trim() ? next : undefined })
-                  }
-                />
-              </div>
             </div>
           </Collapsible.Content>
         </Collapsible.Root>

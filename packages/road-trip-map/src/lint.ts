@@ -562,6 +562,17 @@ function lintBranches(
       error("unknown-layer", `${name} is in layer "${item.layer}", which doesn't exist.`, `${path}.layer`)
     }
   }
+  map.sites.forEach((site, index) => {
+    ;(site.beats ?? []).forEach((beat, beatIndex) => {
+      if (typeof beat.at === "number" && beat.at <= 0) {
+        error(
+          "beat-not-after-start",
+          `${site.name}: timed beats must come after arrival. Use "arrival" for opening copy.`,
+          `sites.${index}.beats.${beatIndex}.at`,
+        )
+      }
+    })
+  })
 
   // Outcomes: references, and diverts need a fork ahead of their source.
   for (const { outcome, path, name, route, mile } of outcomeSources(map)) {
@@ -667,11 +678,11 @@ function lintEvents(map: TripMap, endOf: (route: string) => number): TripMapIssu
       }
     })
     ;(event.beats ?? []).forEach((beat, beatIndex) => {
-      if (beat.atMinutes <= 0) {
+      if (typeof beat.at === "number" && beat.at <= 0) {
         error(
           "beat-not-after-start",
-          `${label}: timed narratives must come after the event starts. Put opening copy in its narrative.`,
-          `${path}.beats.${beatIndex}.atMinutes`,
+          `${label}: timed beats must come after the event starts. Use "arrival" for opening copy.`,
+          `${path}.beats.${beatIndex}.at`,
         )
       }
     })

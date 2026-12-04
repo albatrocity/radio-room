@@ -2,15 +2,17 @@ import type { TripSite } from "@repo/road-trip-map"
 import { isDestination, resolveSiteSettings } from "@repo/road-trip-map"
 import {
   ARRIVAL_MILE_EPSILON,
-  departNarrate,
-  departNarrativeCase,
+  armedElapsedBeatIndexes,
+  beatNarrate,
   findSite,
+  joinBeatNarratives,
+  matchingBeats,
   milesLabel,
   narrativeSounds,
   pullOffHold,
+  siteBeatNarrations,
   type TransitionContext,
   type TripEffect,
-  visitNarrativeCase,
 } from "../../helpers"
 import { conditionFacts, type SiteRuntime, type SkipVotes, type TripState } from "../../state"
 import { parkAt } from "../../stops"
@@ -41,12 +43,16 @@ function patchSite(acc: FlowAcc, id: string, patch: Partial<SiteRuntime>): FlowA
  * The van stops here: revealed, `visitedAt`, and the arrival narrative case that
  * holds now (ADR 0230), recorded so every narrator and replay posts the same text.
  */
-function markVisited(acc: FlowAcc, ctx: TransitionContext, site: TripSite): FlowAcc {
-  const narrativeCase = visitNarrativeCase(site, conditionFacts(acc.next))
+function markVisited(
+  acc: FlowAcc,
+  ctx: TransitionContext,
+  site: TripSite,
+  arrivalNarrative: string | undefined,
+): FlowAcc {
   return patchSite(acc, site.id, {
     revealed: true,
     visitedAt: ctx.now,
-    ...(narrativeCase !== undefined ? { narrativeCase } : {}),
+    ...(arrivalNarrative !== undefined ? { arrivalNarrative } : {}),
   })
 }
 
@@ -250,61 +256,91 @@ export const siteEntity: FlowEntity<SitePhase, SiteMachineEvent> = {
       const site = findSite(ctx.map, id)
       const before = acc.next.sites[id]
       if (!site || !before) return acc
-      const marked = markVisited(acc, ctx, site)
+      const facts = conditionFacts(acc.next)
+      const arrivalBeats = matchingBeats(site.beats, "arrival", facts)
+      const armed = armedElapsedBeatIndexes(site.beats, facts)
+      const arrivalNarrations = siteBeatNarrations(site, arrivalBeats)
+      const marked = markVisited(acc, ctx, site, joinBeatNarratives(arrivalBeats))
       const parked =
         event.type === "SITE_ARRIVE" && from === "stopping"
           ? parkAt(marked, ctx, site, {
               wasRevealed: before.revealed,
               ...(before.votes ? { votes: before.votes } : {}),
               ...(before.defaulted !== undefined ? { defaulted: before.defaulted } : {}),
+              arrivalNarrations,
             })
           : marked
-      // A visit's outcomes apply once the van is parked (a tow-in counts).
-      return site.onVisit?.length
-        ? emit(parked, {
+      // Arm elapsed beats while parked (ADR 0245).
+      let next: FlowAcc =
+        armed.length > 0 &&
+        !parked.next.beatRuns.some((r) => r.target.kind === "site" && r.target.id === id)
+          ? {
+              ...parked,
+              next: {
+                ...parked.next,
+                beatRuns: [
+                  ...parked.next.beatRuns,
+                  { target: { kind: "site", id }, startedAt: ctx.now, armed, fired: [] },
+                ],
+              },
+            }
+          : parked
+      // Arrival beat outcomes apply once the van is parked (a tow-in counts).
+      for (const beat of arrivalBeats) {
+        if (beat.outcomes?.length) {
+          next = emit(next, {
             type: "APPLY_OUTCOMES",
-            outcomes: site.onVisit,
+            outcomes: beat.outcomes,
             source: { kind: "site", id },
           })
-        : parked
+        }
+      }
+      return next
     },
     visited: (acc, { id, ctx, event, emit }) => {
-      // Departure narrative and outcomes apply when the van pulls back onto the
-      // road (ADR 0223, 0226). Ending the trip while parked also leaves, after
-      // status has left `driving`.
+      // Departure beats apply when the van pulls back onto the road (ADR 0245).
+      // Ending the trip while parked also leaves, after status has left `driving`.
       if (event.type === "SITE_LEAVE") {
-        if (acc.next.status !== "driving") return acc
-        const site = findSite(ctx.map, id)
-        if (!site) return patchSite(acc, id, { leftAt: ctx.now })
-        // Checked before `onDepart` runs, like the outcomes' own `when`s (ADR 0230).
-        const departCase = departNarrativeCase(site, conditionFacts(acc.next))
-        const left = patchSite(acc, id, {
-          leftAt: ctx.now,
-          ...(departCase !== undefined ? { departNarrativeCase: departCase } : {}),
-        })
-        const narrative = departNarrate(site, departCase)
-        const sounds = narrativeSounds(site, "departure")
-        const narrated = {
-          ...left,
-          effects: [
-            ...left.effects,
-            ...(narrative ? [narrative] : []),
-            ...sounds,
-          ],
+        // Drop any armed elapsed beats for this site that have not fired yet.
+        const dropped: FlowAcc = {
+          ...acc,
+          next: {
+            ...acc.next,
+            beatRuns: acc.next.beatRuns.filter(
+              (run) => !(run.target.kind === "site" && run.target.id === id),
+            ),
+          },
         }
-        return site.onDepart?.length
-          ? emit(narrated, {
+        if (dropped.next.status !== "driving") return dropped
+        const site = findSite(ctx.map, id)
+        if (!site || isDestination(site)) return patchSite(dropped, id, { leftAt: ctx.now })
+        const facts = conditionFacts(dropped.next)
+        const departBeats = matchingBeats(site.beats, "departure", facts)
+        const departNarrative = joinBeatNarratives(departBeats)
+        let cur = patchSite(dropped, id, {
+          leftAt: ctx.now,
+          ...(departNarrative !== undefined ? { departNarrative } : {}),
+        })
+        for (const beat of departBeats) {
+          const line = beatNarrate(beat, site.icon)
+          if (line) cur = { ...cur, effects: [...cur.effects, line] }
+          if (beat.outcomes?.length) {
+            cur = emit(cur, {
               type: "APPLY_OUTCOMES",
-              outcomes: site.onDepart,
+              outcomes: beat.outcomes,
               source: { kind: "site", id },
             })
-          : narrated
+          }
+        }
+        const sounds = narrativeSounds(site, "departure")
+        return sounds.length > 0 ? { ...cur, effects: [...cur.effects, ...sounds] } : cur
       }
       if (event.type !== "SITE_ARRIVE") return acc
       const site = findSite(ctx.map, id)
       const before = acc.next.sites[id]
       if (!site || !before) return acc
-      const marked = markVisited(acc, ctx, site)
+      const arrivalBeats = matchingBeats(site.beats, "arrival", conditionFacts(acc.next))
+      const marked = markVisited(acc, ctx, site, joinBeatNarratives(arrivalBeats))
       const logged = before.revealed
         ? marked
         : {

@@ -116,16 +116,28 @@ export function solveThresholds(
 
   if (state.status === "driving") {
     for (const run of state.beatRuns) {
-      const beats = map.events?.find((e) => e.id === run.eventId)?.beats ?? []
-      beats.forEach((beat, index) => {
-        if (run.fired.includes(index)) return
+      const beats =
+        run.target.kind === "site"
+          ? map.sites.find((s) => s.id === run.target.id)?.beats
+          : map.events?.find((e) => e.id === run.target.id)?.beats
+      if (!beats?.length) continue
+      for (const index of run.armed) {
+        if (run.fired.includes(index)) continue
+        const beat = beats[index]
+        if (!beat || typeof beat.at !== "number") continue
         out.push({
-          id: thresholdId("beat", `${run.eventId}:${index}`),
+          id: thresholdId("beat", `${run.target.kind}:${run.target.id}:${index}`),
           kind: "beat",
-          at: Math.max(run.startedAt + beat.atMinutes * 60_000, soon),
-          payload: { tripId, eventId: run.eventId, beat: index },
+          at: Math.max(run.startedAt + beat.at * 60_000, soon),
+          payload: {
+            tripId,
+            ...(run.target.kind === "site"
+              ? { siteId: run.target.id }
+              : { eventId: run.target.id }),
+            beat: index,
+          },
         })
-      })
+      }
     }
   }
 

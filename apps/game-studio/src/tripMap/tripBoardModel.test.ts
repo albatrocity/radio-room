@@ -76,10 +76,7 @@ describe("tripBoardModel", () => {
   it("tracks site and event section presence", () => {
     const bareSite = { id: "s", name: "S", description: "D", icon: "📍", mile: 5 }
     expect(siteSectionPresence(bareSite)).toEqual({
-      arrivalNarrative: false,
-      departureNarrative: false,
-      onVisit: false,
-      onDepart: false,
+      beats: false,
       lore: false,
       look: false,
       audio: false,
@@ -87,13 +84,11 @@ describe("tripBoardModel", () => {
       services: false,
     })
 
-    const bareEvent = { id: "e", name: "E", icon: "⚠️", mile: 5, narrative: "Hi" }
+    const bareEvent = { id: "e", name: "E", icon: "⚠️", mile: 5 }
     expect(eventSectionPresence(bareEvent)).toEqual({
       effect: false,
       resolution: false,
       beats: false,
-      outcomes: false,
-      clearedNarrative: false,
     })
   })
 

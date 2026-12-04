@@ -28,12 +28,15 @@ describe("renderTripOverviewHtml", () => {
     expect(html).toContain("Unlock layer 🗺️ Local tips")
     expect(html).toContain("Trail Pass")
     expect(html).toContain("Local Map")
-    expect(html).toContain("If van has Trail Pass:")
+    expect(html).toContain("(if van has Trail Pass):")
   })
 
   it("escapes HTML characters in authored narratives", () => {
     const raw = structuredClone(SAMPLE_BRANCH_MAP)
-    raw.sites[0]!.narrative = "Watch out <script>alert(1)</script> & stay safe"
+    raw.sites[0]!.beats = [
+      ...(raw.sites[0]!.beats ?? []),
+      { at: "arrival", narrative: "Watch out <script>alert(1)</script> & stay safe" },
+    ]
     const map = mustParse(raw)
     const html = renderTripOverviewHtml(map, new Map())
 

@@ -382,26 +382,55 @@ export const eventResolutionSchema = z.discriminatedUnion("kind", [
 ])
 export type EventResolution = z.infer<typeof eventResolutionSchema>
 
-/** Chat prose `atMinutes` after the event starts, unless it has cleared by then. */
+export const STORY_BEATS_MAX = 12
+
+/** When a story beat fires: on arrival/start, after N minutes, or on departure/clear (ADR 0245). */
+export const storyBeatAtSchema = z.union([
+  z.literal("arrival"),
+  z.literal("departure"),
+  z.number().max(240),
+])
+export type StoryBeatAt = z.infer<typeof storyBeatAtSchema>
+
+/** A story beat on an event (ADR 0245): optional condition, chat line, and outcomes. */
 export const eventBeatSchema = z.object({
-  atMinutes: z.number().max(240),
-  narrative: z.string().min(1).max(2000),
+  at: storyBeatAtSchema,
+  when: tripConditionSchema.optional(),
+  narrative: z.string().min(1).max(2000).optional(),
   narrativeVariant: narrativeVariantSchema.optional(),
+  outcomes: tripOutcomesSchema.optional(),
 })
 export type EventBeat = z.infer<typeof eventBeatSchema>
 
-/** A trip event (ADR 0228), composed like a site. Server-only: never sent to clients. */
+/** A story beat on a site (ADR 0245): optional condition, chat line (including `site` variant), and outcomes. */
+export const siteBeatSchema = z.object({
+  at: storyBeatAtSchema,
+  when: tripConditionSchema.optional(),
+  narrative: z.string().min(1).max(2000).optional(),
+  narrativeVariant: siteNarrativeVariantSchema.optional(),
+  outcomes: tripOutcomesSchema.optional(),
+})
+export type SiteBeat = z.infer<typeof siteBeatSchema>
+
+export type StoryBeat = SiteBeat | EventBeat
+
+/** Sort key for chronological beat display: arrival, then ascending minutes, then departure. */
+export function compareBeatAt(a: StoryBeatAt, b: StoryBeatAt): number {
+  if (a === b) return 0
+  if (a === "arrival") return -1
+  if (b === "arrival") return 1
+  if (a === "departure") return 1
+  if (b === "departure") return -1
+  return a - b
+}
+
+/** A trip event (ADR 0228, 0245), composed like a site. Server-only: never sent to clients. */
 export const tripEventSchema = z.object({
   id: siteIdSchema,
   /** Provenance only: which incident preset the designer started from. */
   presetId: z.string().max(64).optional(),
   name: z.string().min(1).max(60),
   icon: z.string().min(1).max(16),
-  /** Chat prose posted when the event starts. */
-  narrative: z.string().max(2000).optional(),
-  narrativeVariant: narrativeVariantSchema.optional(),
-  /** Body of the sign posted when it clears. Blank posts the plain "Back on the road". */
-  clearedNarrative: z.string().max(500).optional(),
   /** Defaults to `mile`. */
   trigger: eventTriggerSchema.optional(),
   /** Where a `mile` event fires. */
@@ -413,28 +442,13 @@ export const tripEventSchema = z.object({
   /** Length of a `slow` effect. */
   durationMinutes: eventMinutesSchema.optional(),
   resolution: z.array(eventResolutionSchema).max(8).optional(),
-  beats: z.array(eventBeatSchema).max(8).optional(),
+  beats: z.array(eventBeatSchema).max(STORY_BEATS_MAX).optional(),
   /** The route its `mile` is on (default `main`); the mile is local to that route. */
   route: siteIdSchema.optional(),
   /** Inert until this layer unlocks. */
   layer: siteIdSchema.optional(),
-  /** Applied when the event starts. */
-  outcomes: tripOutcomesSchema.optional(),
 })
 export type TripEvent = z.infer<typeof tripEventSchema>
-
-/**
- * A conditional site narrative (ADR 0230). The first case whose `when` holds
- * replaces the site's `narrative` (or `departNarrative`); none falls back to it.
- */
-export const narrativeCaseSchema = z.object({
-  when: tripConditionSchema,
-  text: z.string().min(1).max(2000),
-  /** Omitted: the site's own variant for that narrative. */
-  variant: siteNarrativeVariantSchema.optional(),
-})
-export type NarrativeCase = z.infer<typeof narrativeCaseSchema>
-export const NARRATIVE_CASES_MAX = 8
 
 export const siteSchema = z.object({
   id: siteIdSchema,
@@ -444,15 +458,6 @@ export const siteSchema = z.object({
   description: z.string().min(1).max(160),
   icon: z.string().min(1).max(16),
   imageUrl: httpsUrlSchema.optional(),
-  /**
-   * Chat prose posted when the van stops here. Separate from the exit sign
-   * and from a shop's opening message.
-   */
-  narrative: z.string().min(1).max(2000).optional(),
-  /** System message for `narrative`: an alert status, `site`, or omitted for plain. */
-  narrativeVariant: siteNarrativeVariantSchema.optional(),
-  /** Arrival narratives by condition; the first match replaces `narrative` (ADR 0230). */
-  narrativeCases: z.array(narrativeCaseSchema).max(NARRATIVE_CASES_MAX).optional(),
   lore: z.string().max(4000).optional(),
   model: siteModelSchema.optional(),
   mile: z.number().min(0),
@@ -471,16 +476,8 @@ export const siteSchema = z.object({
   route: siteIdSchema.optional(),
   /** Inert until this layer unlocks. */
   layer: siteIdSchema.optional(),
-  /** Applied when the van parks here (a tow-in counts). */
-  onVisit: tripOutcomesSchema.optional(),
-  /** Applied when the van leaves and the trip is still driving (ADR 0223). */
-  onDepart: tripOutcomesSchema.optional(),
-  /** Chat prose posted when the van leaves, before `onDepart` applies (ADR 0226). */
-  departNarrative: z.string().min(1).max(2000).optional(),
-  /** System message for `departNarrative`: an alert status, `site`, or omitted for plain. */
-  departNarrativeVariant: siteNarrativeVariantSchema.optional(),
-  /** Departure narratives by condition; the first match replaces `departNarrative` (ADR 0230). */
-  departNarrativeCases: z.array(narrativeCaseSchema).max(NARRATIVE_CASES_MAX).optional(),
+  /** Story beats: arrival, elapsed minutes while parked, and departure (ADR 0245). */
+  beats: z.array(siteBeatSchema).max(STORY_BEATS_MAX).optional(),
   /**
    * Sound effects queued on arrival or site departure (ADR 0240). Several may
    * share a trigger; they play in array order even when the prose is blank.

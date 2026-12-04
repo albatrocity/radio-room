@@ -1,5 +1,13 @@
 import { parkPlan, resolveSiteSettings } from "@repo/road-trip-map"
-import { findSite, milesLabel, narrate, narrativeSounds, type TripEffect } from "../../helpers"
+import {
+  findSite,
+  matchingBeats,
+  milesLabel,
+  narrativeSounds,
+  siteBeatNarrations,
+  type TripEffect,
+} from "../../helpers"
+import { conditionFacts } from "../../state"
 import { closeOpenWork } from "../../stops"
 import type { FlowAcc, FlowEntity } from "../dispatch"
 import { tripMachine, type TripMachineEvent, type TripPhase } from "../machines"
@@ -118,7 +126,9 @@ function arrive(
   const site = findSite(ctx.map, event.siteId)
   const deadline = ctx.map.route.deadlineAt
   const closed = closeOpenWork(acc, emit)
-  const narrative = site ? narrate(site, acc.next.sites[site.id]?.narrativeCase) : null
+  const narrations = site
+    ? siteBeatNarrations(site, matchingBeats(site.beats, "arrival", conditionFacts(acc.next)))
+    : []
   return {
     next: { ...closed.next, arrivedAt: ctx.now },
     log: [...closed.log, late ? { kind: "late", deadlineAt: deadline } : { kind: "arrived" }],
@@ -135,7 +145,7 @@ function arrive(
             },
           ]
         : []),
-      ...(narrative ? [narrative] : []),
+      ...narrations,
       ...(site ? narrativeSounds(site, "arrival") : []),
       { type: "nudge-host" },
     ],

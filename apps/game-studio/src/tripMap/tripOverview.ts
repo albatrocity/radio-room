@@ -563,32 +563,26 @@ function renderSiteCard(
     parts.push(`<div class="meta-line"><strong>Skip poll:</strong> ${esc(bits.join(" · "))}</div>`)
   }
 
-  // Arrival narrative + cases
-  if (site.narrative || (site.narrativeCases && site.narrativeCases.length > 0)) {
-    const lines: string[] = []
-    if (site.narrative) {
-      lines.push(`<p class="prose">${esc(site.narrative)}</p>`)
-    }
-    for (const c of site.narrativeCases ?? []) {
-      lines.push(
-        `<p class="prose"><strong>If ${esc(describeCondition(c.when, keyName))}:</strong> ${esc(c.text)}</p>`,
-      )
-    }
-    parts.push(`<div class="sub"><h5>Arrival narrative</h5>${lines.join("")}</div>`)
-  }
-
-  // Departure narrative + cases
-  if (site.departNarrative || (site.departNarrativeCases && site.departNarrativeCases.length > 0)) {
-    const lines: string[] = []
-    if (site.departNarrative) {
-      lines.push(`<p class="prose">${esc(site.departNarrative)}</p>`)
-    }
-    for (const c of site.departNarrativeCases ?? []) {
-      lines.push(
-        `<p class="prose"><strong>If ${esc(describeCondition(c.when, keyName))}:</strong> ${esc(c.text)}</p>`,
-      )
-    }
-    parts.push(`<div class="sub"><h5>Departure narrative</h5>${lines.join("")}</div>`)
+  // Story beats
+  if (site.beats && site.beats.length > 0) {
+    const items = site.beats
+      .map((beat) => {
+        const atLabel =
+          beat.at === "arrival"
+            ? "Arrival"
+            : beat.at === "departure"
+              ? "Departure"
+              : `+${round1(beat.at)} min`
+        const cond = beat.when ? ` (if ${esc(describeCondition(beat.when, keyName))})` : ""
+        const text = beat.narrative ? `<p class="prose">${esc(beat.narrative)}</p>` : ""
+        const outcomes =
+          beat.outcomes && beat.outcomes.length > 0
+            ? `<ul>${beat.outcomes.map((o) => `<li>${describeOutcomeHtml(map, o, dir)}</li>`).join("")}</ul>`
+            : ""
+        return `<li><strong>${atLabel}${cond}:</strong>${text}${outcomes}</li>`
+      })
+      .join("")
+    parts.push(`<div class="sub"><h5>Story</h5><ul>${items}</ul></div>`)
   }
 
   // Sounds mention only
@@ -691,20 +685,6 @@ function renderSiteCard(
     }
   }
 
-  // Outcomes
-  if (site.onVisit && site.onVisit.length > 0) {
-    const items = site.onVisit
-      .map((o) => `<li>${describeOutcomeHtml(map, o, dir)}</li>`)
-      .join("")
-    parts.push(`<div class="sub"><h5>On visit</h5><ul>${items}</ul></div>`)
-  }
-  if (site.onDepart && site.onDepart.length > 0) {
-    const items = site.onDepart
-      .map((o) => `<li>${describeOutcomeHtml(map, o, dir)}</li>`)
-      .join("")
-    parts.push(`<div class="sub"><h5>On departure</h5><ul>${items}</ul></div>`)
-  }
-
   const gatedClass = site.layer ? " card-gated" : ""
   return `<article id="site-${esc(site.id)}" class="card site-card${gatedClass}" data-mile="${site.mile}">${parts.join("\n")}</article>`
 }
@@ -796,23 +776,26 @@ function renderEventCard(
     <div class="badges">${badges.map((b) => `<span class="badge${b.startsWith("Layer:") ? " badge-layer" : ""}">${esc(b)}</span>`).join("")}</div>
   </div>`)
 
-  if (event.narrative) {
-    parts.push(`<div class="sub"><h5>Start narrative</h5><p class="prose">${esc(event.narrative)}</p></div>`)
-  }
-  if (event.clearedNarrative) {
-    parts.push(`<div class="sub"><h5>Cleared narrative</h5><p class="prose">${esc(event.clearedNarrative)}</p></div>`)
-  }
   if (event.beats && event.beats.length > 0) {
+    const keyName = (id: string) => map.keyItems?.find((k) => k.id === id)?.name ?? id
     const items = event.beats
-      .map((b) => `<li><strong>+${round1(b.atMinutes)} min:</strong> ${esc(b.narrative)}</li>`)
+      .map((beat) => {
+        const atLabel =
+          beat.at === "arrival"
+            ? "Start"
+            : beat.at === "departure"
+              ? "Cleared"
+              : `+${round1(beat.at)} min`
+        const cond = beat.when ? ` (if ${esc(describeCondition(beat.when, keyName))})` : ""
+        const text = beat.narrative ? ` ${esc(beat.narrative)}` : ""
+        const outcomes =
+          beat.outcomes && beat.outcomes.length > 0
+            ? `<ul>${beat.outcomes.map((o) => `<li>${describeOutcomeHtml(map, o, dir)}</li>`).join("")}</ul>`
+            : ""
+        return `<li><strong>${atLabel}${cond}:</strong>${text}${outcomes}</li>`
+      })
       .join("")
-    parts.push(`<div class="sub"><h5>Beats</h5><ul>${items}</ul></div>`)
-  }
-  if (event.outcomes && event.outcomes.length > 0) {
-    const items = event.outcomes
-      .map((o) => `<li>${describeOutcomeHtml(map, o, dir)}</li>`)
-      .join("")
-    parts.push(`<div class="sub"><h5>Outcomes</h5><ul>${items}</ul></div>`)
+    parts.push(`<div class="sub"><h5>Story</h5><ul>${items}</ul></div>`)
   }
   if (event.resolution && event.resolution.length > 0) {
     const items = event.resolution.map((step) => renderResolutionStep(map, step, dir)).join("")

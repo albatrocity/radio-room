@@ -899,10 +899,17 @@ export class RoadTripPlugin extends BasePlugin<RoadTripConfig> {
         if (routeId)
           await this.mutateTrip(this.forTrip(tripId, dispatch({ type: "ROUTE_END", routeId })))
         return
-      case "beat":
-        if (eventId && beat !== undefined)
-          await this.mutateTrip(this.forTrip(tripId, fireBeat(eventId, beat)))
+      case "beat": {
+        const target = siteId
+          ? ({ kind: "site", id: siteId } as const)
+          : eventId
+            ? ({ kind: "event", id: eventId } as const)
+            : null
+        if (target && beat !== undefined) {
+          await this.mutateTrip(this.forTrip(tripId, fireBeat(target, beat)))
+        }
         return
+      }
       case "incident":
         if (incidentId && step !== undefined)
           await this.mutateTrip(this.forTrip(tripId, advanceIncident(incidentId, step)))

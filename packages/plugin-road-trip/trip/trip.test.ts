@@ -1033,19 +1033,22 @@ describe("trip events (ADR 0228)", () => {
   const narrations = (sim: TripSim) =>
     sim.effects.flatMap(({ effect }) => (effect.type === "narrate" ? [effect.body] : []))
 
-  const crawl = (beats: { atMinutes: number; narrative: string }[]) => ({
-    ...eventFromPreset("traffic-jam", "crawl", 1),
-    effect: { kind: "slow" as const, factor: 0.2, label: "Bumper to bumper" },
-    durationMinutes: 4,
-    beats,
-  })
+  const crawl = (beats: { at: number; narrative: string }[]) => {
+    const preset = eventFromPreset("traffic-jam", "crawl", 1)
+    return {
+      ...preset,
+      effect: { kind: "slow" as const, factor: 0.2, label: "Bumper to bumper" },
+      durationMinutes: 4,
+      beats: [...(preset.beats ?? []), ...beats],
+    }
+  }
 
   it("a custom jam runs its own factor and narrative; beats stop once a CB Radio resolves it", () => {
     const sim = incidentTrip((m) => {
       m.events = [
         crawl([
-          { atMinutes: 1, narrative: "Someone honks." },
-          { atMinutes: 3, narrative: "Still crawling." },
+          { at: 1, narrative: "Someone honks." },
+          { at: 3, narrative: "Still crawling." },
         ]),
       ]
     })

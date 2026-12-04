@@ -517,10 +517,9 @@ describe("RoadTripPlugin", () => {
   it("hands a give-item outcome to every online traveler and registers key items (ADR 0230)", async () => {
     const { plugin, h } = await setup()
     const branch = structuredClone(SAMPLE_BRANCH_MAP)
-    branch.sites[0]!.onVisit!.push({
-      kind: "give-item",
-      item: "road-trip:fix-a-flat",
-      to: "everyone",
+    branch.sites[0]!.beats!.push({
+      at: "arrival",
+      outcomes: [{ kind: "give-item", item: "road-trip:fix-a-flat", to: "everyone" }],
     })
     await plugin.executeAction("loadMap", ADMIN, { mapJson: JSON.stringify(branch) })
     expect(h.registeredItems.map((d) => d.shortId)).toContain("key-trail-pass")

@@ -11,6 +11,7 @@ import {
 } from "@chakra-ui/react"
 import { MAIN_ROUTE_ID, type TripMapInput } from "@repo/road-trip-map"
 import { routeLengthOf, routeOptions, type TripRouteDraft } from "../../tripMap/branchesDraft"
+import { DraftInput } from "./DraftField"
 
 type Props = {
   draft: TripMapInput
@@ -56,20 +57,20 @@ export function TripRouteInspector({ draft, route, onChange, onRemove }: Props) 
       <SimpleGrid columns={{ base: 1, md: 3 }} gap="3">
         <Field.Root>
           <Field.Label fontSize="xs">Name</Field.Label>
-          <Input
+          <DraftInput
             size="sm"
             maxLength={60}
             value={route.name}
-            onChange={(e) => onChange({ name: e.target.value })}
+            onCommit={(name) => onChange({ name })}
           />
         </Field.Root>
         <Field.Root>
           <Field.Label fontSize="xs">Icon</Field.Label>
-          <Input
+          <DraftInput
             size="sm"
             maxLength={16}
             value={route.icon ?? ""}
-            onChange={(e) => onChange({ icon: e.target.value || undefined })}
+            onCommit={(icon) => onChange({ icon: icon || undefined })}
           />
         </Field.Root>
         <Field.Root>
@@ -252,14 +253,12 @@ export function TripRouteInspector({ draft, route, onChange, onRemove }: Props) 
         <SimpleGrid columns={{ base: 1, md: 3 }} gap="3">
           <Field.Root gridColumn={{ md: "span 2" }}>
             <Field.Label fontSize="xs">Question (blank = default)</Field.Label>
-            <Input
+            <DraftInput
               size="sm"
               maxLength={120}
               placeholder={`${route.name} in 2 miles: take it?`}
               value={vote.question ?? ""}
-              onChange={(e) =>
-                onChange({ entry: { ...vote, question: e.target.value || undefined } })
-              }
+              onCommit={(question) => onChange({ entry: { ...vote, question: question || undefined } })}
             />
           </Field.Root>
           <Field.Root>

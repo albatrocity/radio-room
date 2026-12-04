@@ -65,15 +65,38 @@ describe("parseTripMap", () => {
     expect(result.issues[0]?.path).toBe("schemaVersion")
   })
 
-  it("accepts a departure narrative and rejects an empty one", () => {
+  it("accepts site story beats and rejects an empty narrative", () => {
     const input = clone()
-    input.sites[0]!.departNarrative = "The owner leans in close."
-    input.sites[0]!.departNarrativeVariant = "info"
+    input.sites[0]!.beats = [
+      { at: "arrival", narrative: "Welcome in.", narrativeVariant: "site" },
+      { at: "departure", narrative: "The owner leans in close.", narrativeVariant: "info" },
+    ]
     expect(parseTripMap(input).ok).toBe(true)
-    input.sites[0]!.narrativeVariant = "site"
-    expect(parseTripMap(input).ok).toBe(true)
-    input.sites[0]!.departNarrative = ""
+    input.sites[0]!.beats = [{ at: "departure", narrative: "" }]
     expect(parseTripMap(input).ok).toBe(false)
+  })
+
+  it("lifts legacy site and event narrative/outcome fields into beats", () => {
+    const input = clone() as Record<string, unknown>
+    const sites = input.sites as Record<string, unknown>[]
+    sites[0] = {
+      ...sites[0],
+      narrative: "Default arrival.",
+      narrativeVariant: "site",
+      narrativeCases: [{ when: { has: "k" }, text: "Special arrival." }],
+      onVisit: [{ kind: "take-key", key: "k" }],
+      departNarrative: "See you.",
+    }
+    input.keyItems = [{ id: "k", name: "Key" }]
+    const parsed = parseTripMap(input)
+    expect(parsed.ok).toBe(true)
+    if (!parsed.ok) return
+    expect(parsed.map.sites[0]!.beats).toEqual([
+      { at: "arrival", when: { not: { has: "k" } }, narrative: "Default arrival.", narrativeVariant: "site" },
+      { at: "arrival", when: { has: "k" }, narrative: "Special arrival.", narrativeVariant: "site" },
+      { at: "arrival", outcomes: [{ kind: "take-key", key: "k" }] },
+      { at: "departure", narrative: "See you." },
+    ])
   })
 
   it("rejects non-https image URLs", () => {

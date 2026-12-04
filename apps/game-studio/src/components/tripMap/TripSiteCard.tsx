@@ -18,16 +18,12 @@ import {
 import { memo, useState, type ReactNode } from "react"
 import {
   isDestination,
-  NARRATIVE_CASES_MAX,
   resolveSiteSettings,
-  SITE_NARRATIVE_VARIANTS,
   siteRoute,
   skipPollQuestion,
-  type NarrativeCase,
-  type SiteNarrativeVariant,
+  STORY_BEATS_MAX,
   type TripMap,
   type TripMapInput,
-  type TripOutcome,
 } from "@repo/road-trip-map"
 import { routeLabel } from "../../tripMap/branchesDraft"
 import type { PendingNarrativeSounds, SiteAssetStatus } from "../../tripMap/siteAssets"
@@ -37,9 +33,10 @@ import {
   type FuelProjectionStop,
   type TripSiteDraft,
 } from "../../tripMap/tripMapDraft"
+import { DraftInput } from "./DraftField"
 import { NarrativeSoundsEditor } from "./NarrativeSoundsEditor"
-import { TripOutcomesEditor, TripPlacementFields } from "./TripBranchFields"
-import { TripConditionField } from "./TripConditionField"
+import { StoryBeatList } from "./StoryBeatList"
+import { TripPlacementFields } from "./TripBranchFields"
 import { TripOfferPicker } from "./TripOfferPicker"
 import { TripPhysicalMediaService } from "./TripPhysicalMediaService"
 
@@ -62,10 +59,6 @@ type Props = {
   onSelect: () => void
   onChange: (patch: Partial<TripSiteDraft>) => void
   onRemove: () => void
-}
-
-function narrativeVariant(value: string): SiteNarrativeVariant | undefined {
-  return SITE_NARRATIVE_VARIANTS.find((variant) => variant === value)
 }
 
 function optionalNumber(value: string): number | undefined {
@@ -192,151 +185,6 @@ function PillPopover({
   )
 }
 
-function NarrativeMomentBlock({
-  heading,
-  text,
-  variant,
-  cases,
-  draft,
-  onChangeNarrative,
-  onChangeCases,
-}: {
-  heading: string
-  text: string | undefined
-  variant: SiteNarrativeVariant | undefined
-  cases: readonly NarrativeCase[]
-  draft: TripMapInput
-  onChangeNarrative: (text: string | undefined, variant: SiteNarrativeVariant | undefined) => void
-  onChangeCases: (next: NarrativeCase[] | undefined) => void
-}) {
-  const keyItems = draft.keyItems ?? []
-
-  return (
-    <div className="tb-sub-section">
-      <HStack justify="space-between" mb="1">
-        <div className="tb-sub-heading">{heading}</div>
-        <HStack gap="2">
-          <NativeSelect.Root size="xs" w="140px" onClick={(e) => e.stopPropagation()}>
-            <NativeSelect.Field
-              value={variant ?? ""}
-              onChange={(e) => onChangeNarrative(text, narrativeVariant(e.target.value))}
-            >
-              <option value="">Plain prose</option>
-              <option value="site">Road sign (site)</option>
-              <option value="info">Alert: info</option>
-              <option value="success">Alert: success</option>
-              <option value="warning">Alert: warning</option>
-              <option value="error">Alert: error</option>
-            </NativeSelect.Field>
-            <NativeSelect.Indicator />
-          </NativeSelect.Root>
-          {text ? (
-            <Button
-              size="2xs"
-              variant="ghost"
-              colorPalette="red"
-              onClick={(e) => {
-                e.stopPropagation()
-                onChangeNarrative(undefined, undefined)
-              }}
-            >
-              Clear
-            </Button>
-          ) : null}
-        </HStack>
-      </HStack>
-
-      <div className="tb-prose-trigger">
-        <InlineText
-          value={text ?? ""}
-          placeholder="Click to write narrative..."
-          multiline
-          maxLength={2000}
-          onCommit={(next) => {
-            const trimmed = next.trim()
-            onChangeNarrative(
-              trimmed ? next : undefined,
-              trimmed ? (variant ?? (text ? undefined : "site")) : undefined,
-            )
-          }}
-        />
-      </div>
-
-      {cases.length > 0 ? (
-        <Stack gap="2" mt="2">
-          {cases.map((entry, idx) => (
-            <Box
-              key={idx}
-              borderWidth="1px"
-              borderRadius="sm"
-              p="2"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <Stack gap="2">
-                <HStack justify="space-between">
-                  <Text fontSize="xs" fontWeight="medium" color="fg.muted">
-                    Case {idx + 1}
-                  </Text>
-                  <Button
-                    size="2xs"
-                    variant="ghost"
-                    colorPalette="red"
-                    onClick={() => {
-                      const next = cases.filter((_, i) => i !== idx)
-                      onChangeCases(next.length > 0 ? next : undefined)
-                    }}
-                  >
-                    Remove
-                  </Button>
-                </HStack>
-                <TripConditionField
-                  when={entry.when}
-                  keys={keyItems.map((k) => ({ id: k.id, name: k.name }))}
-                  onChange={(when) => {
-                    if (!when) return
-                    const next = cases.map((c, i) => (i === idx ? { ...c, when } : c))
-                    onChangeCases(next)
-                  }}
-                />
-                <Textarea
-                  size="sm"
-                  rows={2}
-                  maxLength={2000}
-                  value={entry.text}
-                  onChange={(e) => {
-                    const next = cases.map((c, i) =>
-                      i === idx ? { ...c, text: e.target.value } : c,
-                    )
-                    onChangeCases(next)
-                  }}
-                />
-              </Stack>
-            </Box>
-          ))}
-        </Stack>
-      ) : null}
-
-      {keyItems.length > 0 && cases.length < NARRATIVE_CASES_MAX ? (
-        <Button
-          mt="2"
-          size="2xs"
-          variant="ghost"
-          onClick={(e) => {
-            e.stopPropagation()
-            const firstKey = keyItems[0]!.id
-            onChangeCases([
-              ...cases,
-              { when: { has: firstKey }, text: "You remember what you found earlier." },
-            ])
-          }}
-        >
-          + Narrative case
-        </Button>
-      ) : null}
-    </div>
-  )
-}
-
 export const TripSiteCard = memo(function TripSiteCard({
   site,
   draft,
@@ -396,25 +244,13 @@ export const TripSiteCard = memo(function TripSiteCard({
     onChange({ services: Object.keys(next).length > 0 ? next : undefined })
   }
 
-  const addDefaultOutcome = (field: "onVisit" | "onDepart") => {
-    const existing = site[field] ?? []
-    const firstLayer = draft.layers?.[0]?.id
-    const firstRoute = draft.routes?.[0]?.id
-    const firstKey = draft.keyItems?.[0]?.id
-    const outcome: TripOutcome = firstLayer
-      ? { kind: "unlock", layer: firstLayer }
-      : firstRoute
-        ? { kind: "divert", route: firstRoute }
-        : firstKey
-          ? { kind: "give-key", key: firstKey }
-          : { kind: "give-item", item: offerCatalogFor(draft)[0]?.definitionId ?? "road-trip:snack", to: "everyone", qty: 1 }
-    onChange({ [field]: [...existing, outcome] })
+  const addStoryBeat = () => {
+    const existing = site.beats ?? []
+    if (existing.length >= STORY_BEATS_MAX) return
+    onChange({ beats: [...existing, { at: "arrival", narrativeVariant: "site" }] })
   }
 
   const keyItems = draft.keyItems ?? []
-  const canAddArrivalCase = keyItems.length > 0 && (site.narrativeCases?.length ?? 0) < NARRATIVE_CASES_MAX
-  const canAddDepartCase =
-    !dest && keyItems.length > 0 && (site.departNarrativeCases?.length ?? 0) < NARRATIVE_CASES_MAX
 
   const shopOfferCount = site.shop?.offers?.length ?? 0
   const hasRecords = Boolean(site.services?.physicalMedia)
@@ -587,11 +423,11 @@ export const TripSiteCard = memo(function TripSiteCard({
               <PillPopover label={`Status: "${site.parkedStatus}"`}>
                 <Field.Root>
                   <Field.Label fontSize="xs">Parked status</Field.Label>
-                  <Input
+                  <DraftInput
                     size="sm"
                     maxLength={80}
                     value={site.parkedStatus}
-                    onChange={(e) => onChange({ parkedStatus: e.target.value || undefined })}
+                    onCommit={(parkedStatus) => onChange({ parkedStatus: parkedStatus || undefined })}
                   />
                 </Field.Root>
               </PillPopover>
@@ -645,14 +481,12 @@ export const TripSiteCard = memo(function TripSiteCard({
                   </Checkbox.Root>
                   <Field.Root>
                     <Field.Label fontSize="xs">Custom question</Field.Label>
-                    <Input
+                    <DraftInput
                       size="sm"
                       maxLength={140}
                       placeholder={pollPreview ?? "Stop here?"}
                       value={site.skipPoll?.question ?? ""}
-                      onChange={(e) =>
-                        updateSkipPoll({ question: e.target.value || undefined })
-                      }
+                      onCommit={(question) => updateSkipPoll({ question: question || undefined })}
                     />
                   </Field.Root>
                 </Stack>
@@ -675,65 +509,11 @@ export const TripSiteCard = memo(function TripSiteCard({
           <Portal>
             <Menu.Positioner>
               <Menu.Content onClick={(e) => e.stopPropagation()}>
-                {!presence.arrivalNarrative ? (
-                  <Menu.Item
-                    value="arrival-narrative"
-                    onClick={() =>
-                      onChange({ narrative: "You pull up to the stop.", narrativeVariant: "site" })
-                    }
-                  >
-                    Arrival narrative
+                {(site.beats?.length ?? 0) < STORY_BEATS_MAX ? (
+                  <Menu.Item value="story-beat" onClick={addStoryBeat}>
+                    Story beat
                   </Menu.Item>
                 ) : null}
-                {!dest && !presence.departureNarrative ? (
-                  <Menu.Item
-                    value="departure-narrative"
-                    onClick={() =>
-                      onChange({
-                        departNarrative: "Back on the highway.",
-                        departNarrativeVariant: "site",
-                      })
-                    }
-                  >
-                    Departure narrative
-                  </Menu.Item>
-                ) : null}
-                {canAddArrivalCase ? (
-                  <Menu.Item
-                    value="arrival-case"
-                    onClick={() =>
-                      onChange({
-                        narrativeCases: [
-                          ...(site.narrativeCases ?? []),
-                          { when: { has: keyItems[0]!.id }, text: "You notice something familiar." },
-                        ],
-                      })
-                    }
-                  >
-                    Narrative case (arrival)
-                  </Menu.Item>
-                ) : null}
-                {canAddDepartCase ? (
-                  <Menu.Item
-                    value="depart-case"
-                    onClick={() =>
-                      onChange({
-                        departNarrativeCases: [
-                          ...(site.departNarrativeCases ?? []),
-                          { when: { has: keyItems[0]!.id }, text: "You leave with a new lead." },
-                        ],
-                      })
-                    }
-                  >
-                    Narrative case (departure)
-                  </Menu.Item>
-                ) : null}
-                <Menu.Item value="outcome-visit" onClick={() => addDefaultOutcome("onVisit")}>
-                  Outcome (on visit)
-                </Menu.Item>
-                <Menu.Item value="outcome-depart" onClick={() => addDefaultOutcome("onDepart")}>
-                  Outcome (on departure)
-                </Menu.Item>
                 {!dest && !site.services?.gas ? (
                   <Menu.Item
                     value="svc-gas"
@@ -825,57 +605,221 @@ export const TripSiteCard = memo(function TripSiteCard({
         </Menu.Root>
       </div>
 
-      {/* Arrival narrative */}
-      {presence.arrivalNarrative ? (
-        <NarrativeMomentBlock
-          heading="Arrival narrative"
-          text={site.narrative}
-          variant={site.narrativeVariant}
-          cases={site.narrativeCases ?? []}
-          draft={draft}
-          onChangeNarrative={(narrative, narrativeVariant) =>
-            onChange({ narrative, narrativeVariant })
-          }
-          onChangeCases={(narrativeCases) => onChange({ narrativeCases })}
-        />
-      ) : null}
-
-      {/* Departure narrative */}
-      {!dest && presence.departureNarrative ? (
-        <NarrativeMomentBlock
-          heading="Departure narrative"
-          text={site.departNarrative}
-          variant={site.departNarrativeVariant}
-          cases={site.departNarrativeCases ?? []}
-          draft={draft}
-          onChangeNarrative={(departNarrative, departNarrativeVariant) =>
-            onChange({ departNarrative, departNarrativeVariant })
-          }
-          onChangeCases={(departNarrativeCases) => onChange({ departNarrativeCases })}
-        />
-      ) : null}
-
-      {/* Outcomes on visit */}
-      {presence.onVisit ? (
-        <div className="tb-sub-section" onClick={(e) => e.stopPropagation()}>
-          <div className="tb-sub-heading">On visit</div>
-          <TripOutcomesEditor
+      {presence.beats ? (
+        <div className="tb-moment" onClick={(e) => e.stopPropagation()}>
+          <div className="tb-moment-heading">Story</div>
+          <StoryBeatList
+            mode="site"
             draft={draft}
-            outcomes={(site.onVisit ?? []) as TripOutcome[]}
-            onChange={(onVisit) => onChange({ onVisit })}
+            beats={site.beats}
+            allowDeparture={!dest}
+            onChange={(beats) => onChange({ beats })}
           />
         </div>
       ) : null}
 
-      {/* Outcomes on departure */}
-      {presence.onDepart ? (
-        <div className="tb-sub-section" onClick={(e) => e.stopPropagation()}>
-          <div className="tb-sub-heading">On departure</div>
-          <TripOutcomesEditor
-            draft={draft}
-            outcomes={(site.onDepart ?? []) as TripOutcome[]}
-            onChange={(onDepart) => onChange({ onDepart })}
-          />
+      {presence.shop || (!dest && presence.services) ? (
+        <div className="tb-moment" onClick={(e) => e.stopPropagation()}>
+          <div className="tb-moment-heading">Shops & services</div>
+          <div className="tb-moment-note">Open while the van is parked here.</div>
+          {presence.shop ? (
+            <Collapsible.Root
+              className="tb-collapsible"
+              lazyMount
+              unmountOnExit
+              open={openSection === "shop"}
+              onOpenChange={(d) => setOpenSection(d.open ? "shop" : null)}
+            >
+              <Collapsible.Trigger
+                className="tb-collapsible-trigger"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <span>{shopSummary}</span>
+                <span>{openSection === "shop" ? "▾" : "▸"}</span>
+              </Collapsible.Trigger>
+              <Collapsible.Content>
+                <div className="tb-collapsible-body" onClick={(e) => e.stopPropagation()}>
+                  <Stack gap="3">
+                    <HStack justify="space-between">
+                      <Text fontSize="xs" fontWeight="medium" color="fg.muted">
+                        Shop settings
+                      </Text>
+                      <Button
+                        size="2xs"
+                        variant="ghost"
+                        colorPalette="red"
+                        onClick={() => {
+                          const nextServices = { ...(site.services ?? {}) }
+                          delete nextServices.physicalMedia
+                          onChange({
+                            shop: undefined,
+                            services:
+                              Object.keys(nextServices).length > 0 ? nextServices : undefined,
+                          })
+                        }}
+                      >
+                        Remove shop
+                      </Button>
+                    </HStack>
+                    <SimpleGrid columns={{ base: 1, md: 2 }} gap="2">
+                      <Field.Root>
+                        <Field.Label fontSize="xs">Stand title</Field.Label>
+                        <DraftInput
+                          size="sm"
+                          maxLength={80}
+                          value={site.shop?.title ?? ""}
+                          onCommit={(title) =>
+                            onChange({
+                              shop: { ...(site.shop ?? {}), title: title || undefined },
+                            })
+                          }
+                        />
+                      </Field.Root>
+                      <Field.Root>
+                        <Field.Label fontSize="xs">Buyback rate (0–1)</Field.Label>
+                        <Input
+                          size="sm"
+                          type="number"
+                          step="0.05"
+                          min="0"
+                          max="1"
+                          value={site.shop?.buybackRate ?? ""}
+                          onChange={(e) =>
+                            onChange({
+                              shop: {
+                                ...(site.shop ?? {}),
+                                buybackRate: optionalNumber(e.target.value),
+                              },
+                            })
+                          }
+                        />
+                      </Field.Root>
+                    </SimpleGrid>
+                    <Field.Root>
+                      <Field.Label fontSize="xs">Opening message</Field.Label>
+                      <DraftInput
+                        size="sm"
+                        maxLength={240}
+                        value={site.shop?.openingMessage ?? ""}
+                        onCommit={(openingMessage) =>
+                          onChange({
+                            shop: {
+                              ...(site.shop ?? {}),
+                              openingMessage: openingMessage || undefined,
+                            },
+                          })
+                        }
+                      />
+                    </Field.Root>
+                    <TripOfferPicker
+                      offers={site.shop?.offers ?? []}
+                      sample={site.shop?.sample}
+                      catalog={offerCatalogFor(draft)}
+                      keys={keyItems.map((k) => ({ id: k.id, name: k.name }))}
+                      onChange={(offers) =>
+                        onChange({
+                          shop: {
+                            ...(site.shop ?? {}),
+                            offers: offers.length > 0 ? offers : undefined,
+                          },
+                        })
+                      }
+                      onSampleChange={(sample) =>
+                        onChange({
+                          shop: {
+                            ...(site.shop ?? {}),
+                            sample,
+                          },
+                        })
+                      }
+                    />
+                    {!dest ? (
+                      <Box pt="2" borderTopWidth="1px">
+                        <TripPhysicalMediaService
+                          stock={site.services?.physicalMedia}
+                          onChange={(physicalMedia) => updateServices({ physicalMedia })}
+                        />
+                      </Box>
+                    ) : null}
+                  </Stack>
+                </div>
+              </Collapsible.Content>
+            </Collapsible.Root>
+          ) : null}
+          {!dest && presence.services ? (
+            <Collapsible.Root
+              className="tb-collapsible"
+              lazyMount
+              unmountOnExit
+              open={openSection === "services"}
+              onOpenChange={(d) => setOpenSection(d.open ? "services" : null)}
+            >
+              <Collapsible.Trigger
+                className="tb-collapsible-trigger"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <span>{svcSummary}</span>
+                <span>{openSection === "services" ? "▾" : "▸"}</span>
+              </Collapsible.Trigger>
+              <Collapsible.Content>
+                <div className="tb-collapsible-body" onClick={(e) => e.stopPropagation()}>
+                  <Stack gap="3">
+                    <HStack gap="4" flexWrap="wrap">
+                      <Checkbox.Root
+                        checked={Boolean(site.services?.gas)}
+                        onCheckedChange={(e) =>
+                          updateServices({
+                            gas: e.checked ? { pricePerGallon: DEFAULT_GAS_PRICE } : undefined,
+                          })
+                        }
+                      >
+                        <Checkbox.HiddenInput />
+                        <Checkbox.Control />
+                        <Checkbox.Label fontSize="xs">Sells gas</Checkbox.Label>
+                      </Checkbox.Root>
+                      {site.services?.gas ? (
+                        <HStack gap="1">
+                          <Input
+                            size="xs"
+                            w="70px"
+                            type="number"
+                            step="0.5"
+                            value={site.services.gas.pricePerGallon}
+                            onChange={(e) =>
+                              updateServices({
+                                gas: { pricePerGallon: Number(e.target.value) || 0 },
+                              })
+                            }
+                          />
+                          <Text fontSize="xs" color="fg.muted">
+                            coins/gal
+                          </Text>
+                        </HStack>
+                      ) : null}
+                      <Checkbox.Root
+                        checked={Boolean(site.services?.mechanic)}
+                        onCheckedChange={(e) =>
+                          updateServices({ mechanic: e.checked ? true : undefined })
+                        }
+                      >
+                        <Checkbox.HiddenInput />
+                        <Checkbox.Control />
+                        <Checkbox.Label fontSize="xs">Mechanic</Checkbox.Label>
+                      </Checkbox.Root>
+                    </HStack>
+                    {gasStop ? (
+                      <Text fontSize="xs" color="fg.muted">
+                        No-vote fuel plan: arrives {Math.round(gasStop.arrivalPct * 100)}% ·{" "}
+                        {gasStop.stops
+                          ? `fills ${gasStop.gallons.toFixed(1)} gal for ${gasStop.cost} coins`
+                          : "drives past"}
+                      </Text>
+                    ) : null}
+                  </Stack>
+                </div>
+              </Collapsible.Content>
+            </Collapsible.Root>
+          ) : null}
         </div>
       ) : null}
 
@@ -975,206 +919,6 @@ export const TripSiteCard = memo(function TripSiteCard({
         </Collapsible.Root>
       ) : null}
 
-      {/* Collapsible: Shop */}
-      {presence.shop ? (
-        <Collapsible.Root
-          className="tb-collapsible"
-          lazyMount
-          unmountOnExit
-          open={openSection === "shop"}
-          onOpenChange={(d) => setOpenSection(d.open ? "shop" : null)}
-        >
-          <Collapsible.Trigger
-            className="tb-collapsible-trigger"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <span>{shopSummary}</span>
-            <span>{openSection === "shop" ? "▾" : "▸"}</span>
-          </Collapsible.Trigger>
-          <Collapsible.Content>
-            <div className="tb-collapsible-body" onClick={(e) => e.stopPropagation()}>
-              <Stack gap="3">
-                <HStack justify="space-between">
-                  <Text fontSize="xs" fontWeight="medium" color="fg.muted">
-                    Shop settings
-                  </Text>
-                  <Button
-                    size="2xs"
-                    variant="ghost"
-                    colorPalette="red"
-                    onClick={() => {
-                      const nextServices = { ...(site.services ?? {}) }
-                      delete nextServices.physicalMedia
-                      onChange({
-                        shop: undefined,
-                        services: Object.keys(nextServices).length > 0 ? nextServices : undefined,
-                      })
-                    }}
-                  >
-                    Remove shop
-                  </Button>
-                </HStack>
-                <SimpleGrid columns={{ base: 1, md: 2 }} gap="2">
-                  <Field.Root>
-                    <Field.Label fontSize="xs">Stand title</Field.Label>
-                    <Input
-                      size="sm"
-                      maxLength={80}
-                      value={site.shop?.title ?? ""}
-                      onChange={(e) =>
-                        onChange({
-                          shop: { ...(site.shop ?? {}), title: e.target.value || undefined },
-                        })
-                      }
-                    />
-                  </Field.Root>
-                  <Field.Root>
-                    <Field.Label fontSize="xs">Buyback rate (0–1)</Field.Label>
-                    <Input
-                      size="sm"
-                      type="number"
-                      step="0.05"
-                      min="0"
-                      max="1"
-                      value={site.shop?.buybackRate ?? ""}
-                      onChange={(e) =>
-                        onChange({
-                          shop: {
-                            ...(site.shop ?? {}),
-                            buybackRate: optionalNumber(e.target.value),
-                          },
-                        })
-                      }
-                    />
-                  </Field.Root>
-                </SimpleGrid>
-                <Field.Root>
-                  <Field.Label fontSize="xs">Opening message</Field.Label>
-                  <Input
-                    size="sm"
-                    maxLength={240}
-                    value={site.shop?.openingMessage ?? ""}
-                    onChange={(e) =>
-                      onChange({
-                        shop: {
-                          ...(site.shop ?? {}),
-                          openingMessage: e.target.value || undefined,
-                        },
-                      })
-                    }
-                  />
-                </Field.Root>
-                <TripOfferPicker
-                  offers={site.shop?.offers ?? []}
-                  sample={site.shop?.sample}
-                  catalog={offerCatalogFor(draft)}
-                  keys={keyItems.map((k) => ({ id: k.id, name: k.name }))}
-                  onChange={(offers) =>
-                    onChange({
-                      shop: {
-                        ...(site.shop ?? {}),
-                        offers: offers.length > 0 ? offers : undefined,
-                      },
-                    })
-                  }
-                  onSampleChange={(sample) =>
-                    onChange({
-                      shop: {
-                        ...(site.shop ?? {}),
-                        sample,
-                      },
-                    })
-                  }
-                />
-                {!dest ? (
-                  <Box pt="2" borderTopWidth="1px">
-                    <TripPhysicalMediaService
-                      stock={site.services?.physicalMedia}
-                      onChange={(physicalMedia) => updateServices({ physicalMedia })}
-                    />
-                  </Box>
-                ) : null}
-              </Stack>
-            </div>
-          </Collapsible.Content>
-        </Collapsible.Root>
-      ) : null}
-
-      {/* Collapsible: Services */}
-      {!dest && presence.services ? (
-        <Collapsible.Root
-          className="tb-collapsible"
-          lazyMount
-          unmountOnExit
-          open={openSection === "services"}
-          onOpenChange={(d) => setOpenSection(d.open ? "services" : null)}
-        >
-          <Collapsible.Trigger
-            className="tb-collapsible-trigger"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <span>{svcSummary}</span>
-            <span>{openSection === "services" ? "▾" : "▸"}</span>
-          </Collapsible.Trigger>
-          <Collapsible.Content>
-            <div className="tb-collapsible-body" onClick={(e) => e.stopPropagation()}>
-              <Stack gap="3">
-                <HStack gap="4" flexWrap="wrap">
-                  <Checkbox.Root
-                    checked={Boolean(site.services?.gas)}
-                    onCheckedChange={(e) =>
-                      updateServices({
-                        gas: e.checked ? { pricePerGallon: DEFAULT_GAS_PRICE } : undefined,
-                      })
-                    }
-                  >
-                    <Checkbox.HiddenInput />
-                    <Checkbox.Control />
-                    <Checkbox.Label fontSize="xs">Sells gas</Checkbox.Label>
-                  </Checkbox.Root>
-                  {site.services?.gas ? (
-                    <HStack gap="1">
-                      <Input
-                        size="xs"
-                        w="70px"
-                        type="number"
-                        step="0.5"
-                        value={site.services.gas.pricePerGallon}
-                        onChange={(e) =>
-                          updateServices({
-                            gas: { pricePerGallon: Number(e.target.value) || 0 },
-                          })
-                        }
-                      />
-                      <Text fontSize="xs" color="fg.muted">
-                        coins/gal
-                      </Text>
-                    </HStack>
-                  ) : null}
-                  <Checkbox.Root
-                    checked={Boolean(site.services?.mechanic)}
-                    onCheckedChange={(e) =>
-                      updateServices({ mechanic: e.checked ? true : undefined })
-                    }
-                  >
-                    <Checkbox.HiddenInput />
-                    <Checkbox.Control />
-                    <Checkbox.Label fontSize="xs">Mechanic</Checkbox.Label>
-                  </Checkbox.Root>
-                </HStack>
-                {gasStop ? (
-                  <Text fontSize="xs" color="fg.muted">
-                    No-vote fuel plan: arrives {Math.round(gasStop.arrivalPct * 100)}% ·{" "}
-                    {gasStop.stops
-                      ? `fills ${gasStop.gallons.toFixed(1)} gal for ${gasStop.cost} coins`
-                      : "drives past"}
-                  </Text>
-                ) : null}
-              </Stack>
-            </div>
-          </Collapsible.Content>
-        </Collapsible.Root>
-      ) : null}
     </article>
   )
 })

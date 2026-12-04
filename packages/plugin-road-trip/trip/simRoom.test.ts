@@ -250,10 +250,9 @@ describe("TripSimRoom key items and handouts (ADR 0230)", () => {
 
   it("posts a give-item handout as a road sign naming the traveler", () => {
     const map = structuredClone(SAMPLE_BRANCH_MAP)
-    map.sites.find((s) => s.id === "welcome-center")!.onVisit!.push({
-      kind: "give-item",
-      item: "road-trip:fix-a-flat",
-      to: "random",
+    map.sites.find((s) => s.id === "welcome-center")!.beats!.push({
+      at: "arrival",
+      outcomes: [{ kind: "give-item", item: "road-trip:fix-a-flat", to: "random" }],
     })
     const { sim } = room(map)
     sim.depart()

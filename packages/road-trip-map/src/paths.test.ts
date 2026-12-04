@@ -241,7 +241,7 @@ describe("branch lint (ADR 0222)", () => {
     [
       "layer-never-unlocked",
       (m) => {
-        delete m.sites[0]!.onVisit
+        delete m.sites[0]!.beats
         delete m.layers![0]!.maps
       },
     ],

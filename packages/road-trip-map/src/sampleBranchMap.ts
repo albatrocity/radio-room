@@ -88,7 +88,7 @@ export const SAMPLE_BRANCH_MAP: TripMapInput = {
       icon: "ℹ️",
       mile: 3,
       mandatory: true,
-      onVisit: [{ kind: "unlock", layer: "local-tips" }],
+      beats: [{ at: "arrival", outcomes: [{ kind: "unlock", layer: "local-tips" }] }],
     },
     {
       id: "hidden-falls",
@@ -98,7 +98,7 @@ export const SAMPLE_BRANCH_MAP: TripMapInput = {
       mile: 8,
       layer: "local-tips",
       secret: false,
-      onDepart: [{ kind: "give-key", key: "trail-pass" }],
+      beats: [{ at: "departure", outcomes: [{ kind: "give-key", key: "trail-pass" }] }],
     },
     {
       id: "gas-stop",
@@ -117,20 +117,19 @@ export const SAMPLE_BRANCH_MAP: TripMapInput = {
       mile: 27,
       layer: "local-tips",
       secret: false,
-      narrative: "The water's cold. Nobody admits it.",
-      narrativeCases: [
+      beats: [
         {
-          when: { has: "trail-pass" },
-          text: "The lifeguard spots the trail pass on the visor. \"Falls people? Take the ridge path. Tell nobody.\"",
-        },
-      ],
-      onVisit: [
-        { kind: "unlock", layer: "ridge", when: { has: "trail-pass" } },
-        {
-          kind: "give-item",
-          item: "road-trip:trip-guide",
-          to: "random",
+          at: "arrival",
           when: { not: { has: "trail-pass" } },
+          narrative: "The water's cold. Nobody admits it.",
+          outcomes: [{ kind: "give-item", item: "road-trip:trip-guide", to: "random" }],
+        },
+        {
+          at: "arrival",
+          when: { has: "trail-pass" },
+          narrative:
+            'The lifeguard spots the trail pass on the visor. "Falls people? Take the ridge path. Tell nobody."',
+          outcomes: [{ kind: "unlock", layer: "ridge" }],
         },
       ],
     },
@@ -176,14 +175,14 @@ export const SAMPLE_BRANCH_MAP: TripMapInput = {
       icon: "🎻",
       mile: 10,
       layer: "local-tips",
-      narrative: "A fiddler at the turnout plays you past.",
+      beats: [{ at: "arrival", narrative: "A fiddler at the turnout plays you past." }],
     },
     {
       id: "road-closed",
       name: "Road closed",
       icon: "🚧",
       mile: 23,
-      narrative: "Cones across the road ahead.",
+      beats: [{ at: "arrival", narrative: "Cones across the road ahead." }],
       effect: { kind: "stop" },
       resolution: [
         {

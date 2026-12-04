@@ -1,4 +1,5 @@
-import { Button, Field, HStack, Input, SimpleGrid, Stack, Text, Textarea } from "@chakra-ui/react"
+import { Button, Field, HStack, SimpleGrid, Stack, Text } from "@chakra-ui/react"
+import { DraftInput, DraftTextarea } from "./DraftField"
 import { tripKeyItemDefinitionId, type TripFlowKeyItem } from "@repo/road-trip-map"
 import type { TripKeyItemDraft } from "../../tripMap/branchesDraft"
 
@@ -32,46 +33,46 @@ export function TripKeyItemInspector({ item, outline, onChange, onRemove }: Prop
       <SimpleGrid columns={{ base: 1, md: 2 }} gap="3">
         <Field.Root>
           <Field.Label fontSize="xs">Name</Field.Label>
-          <Input
+          <DraftInput
             size="sm"
             maxLength={60}
             value={item.name}
-            onChange={(event) => onChange({ name: event.target.value })}
+            onCommit={(name) => onChange({ name })}
           />
         </Field.Root>
         <Field.Root>
           <Field.Label fontSize="xs">Icon</Field.Label>
-          <Input
+          <DraftInput
             size="sm"
             maxLength={16}
             placeholder="🔑"
             value={item.icon ?? ""}
-            onChange={(event) => onChange({ icon: event.target.value || undefined })}
+            onCommit={(icon) => onChange({ icon: icon || undefined })}
           />
         </Field.Root>
         <Field.Root>
           <Field.Label fontSize="xs">Description</Field.Label>
-          <Input
+          <DraftInput
             size="sm"
             maxLength={160}
             value={item.description ?? ""}
-            onChange={(event) => onChange({ description: event.target.value || undefined })}
+            onCommit={(description) => onChange({ description: description || undefined })}
           />
         </Field.Root>
         <Field.Root>
           <Field.Label fontSize="xs">Price (coins)</Field.Label>
-          <Input
+          <DraftInput
             size="sm"
             type="number"
             min={0}
             placeholder="0"
-            value={item.coinValue ?? ""}
-            onChange={(event) => {
-              const raw = event.target.value.trim()
-              const n = Number(raw)
+            value={item.coinValue === undefined ? "" : String(item.coinValue)}
+            onCommit={(raw) => {
+              const trimmed = raw.trim()
+              const n = Number(trimmed)
               onChange({
                 coinValue:
-                  raw === "" || !Number.isFinite(n) ? undefined : Math.max(0, Math.round(n)),
+                  trimmed === "" || !Number.isFinite(n) ? undefined : Math.max(0, Math.round(n)),
               })
             }}
           />
@@ -79,14 +80,14 @@ export function TripKeyItemInspector({ item, outline, onChange, onRemove }: Prop
       </SimpleGrid>
       <Field.Root>
         <Field.Label fontSize="xs">Found narrative</Field.Label>
-        <Textarea
+        <DraftTextarea
           size="sm"
           rows={3}
           maxLength={2000}
           placeholder="Posted when the key lands in the van, unless the outcome writes its own."
           value={item.foundNarrative ?? ""}
-          onChange={(event) =>
-            onChange({ foundNarrative: event.target.value.trim() ? event.target.value : undefined })
+          onCommit={(foundNarrative) =>
+            onChange({ foundNarrative: foundNarrative.trim() ? foundNarrative : undefined })
           }
         />
       </Field.Root>

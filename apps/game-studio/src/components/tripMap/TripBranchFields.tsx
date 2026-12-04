@@ -21,6 +21,7 @@ import {
 } from "@repo/road-trip-map"
 import { routeOptions } from "../../tripMap/branchesDraft"
 import { offerCatalogFor } from "../../tripMap/tripMapDraft"
+import { DraftInput } from "./DraftField"
 import { TripConditionField } from "./TripConditionField"
 
 /**
@@ -220,14 +221,14 @@ export function TripOutcomesEditor({
               </HStack>
             ) : null}
             {outcome.kind === "give-key" ? (
-              <Input
+              <DraftInput
                 size="sm"
                 maxLength={2000}
                 placeholder="Found narrative (or the key's own)"
                 aria-label="Found narrative"
                 value={outcome.narrative ?? ""}
-                onChange={(event) => {
-                  const narrative = event.target.value.trim() ? event.target.value : undefined
+                onCommit={(raw) => {
+                  const narrative = raw.trim() ? raw : undefined
                   if (narrative) {
                     replace(index, { ...outcome, narrative })
                     return

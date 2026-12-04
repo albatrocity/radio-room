@@ -97,22 +97,31 @@ function withoutOutcomes(
   return kept.length > 0 ? kept : undefined
 }
 
-/** Strip outcomes everywhere they're authored (visits, departures, event starts, choice options). */
+function stripBeatOutcomes<B extends { outcomes?: unknown }>(
+  beats: B[] | undefined,
+  drop: (outcome: TripOutcome) => boolean,
+): B[] | undefined {
+  if (!beats) return undefined
+  const next = beats.map((beat) => {
+    if (!beat.outcomes) return beat
+    const { outcomes, ...rest } = beat
+    const kept = withoutOutcomes(outcomes as TripOutcome[] | undefined, drop)
+    return { ...rest, ...(kept ? { outcomes: kept } : {}) } as B
+  })
+  return next.length > 0 ? next : undefined
+}
+
+/** Strip outcomes everywhere they're authored (site/event story beats and choice options). */
 function mapOutcomes(draft: TripMapInput, drop: (outcome: TripOutcome) => boolean): TripMapInput {
   const sites = draft.sites.map((site) => {
-    if (!site.onVisit && !site.onDepart) return site
-    const { onVisit, onDepart, ...rest } = site
-    const visit = withoutOutcomes(onVisit as TripOutcome[] | undefined, drop)
-    const depart = withoutOutcomes(onDepart as TripOutcome[] | undefined, drop)
-    return {
-      ...rest,
-      ...(visit ? { onVisit: visit } : {}),
-      ...(depart ? { onDepart: depart } : {}),
-    }
+    if (!site.beats?.some((b) => b.outcomes?.length)) return site
+    const beats = stripBeatOutcomes(site.beats, drop)
+    const { beats: _old, ...rest } = site
+    return { ...rest, ...(beats ? { beats } : {}) }
   })
   const events = draft.events?.map((event) => {
-    const { outcomes, ...rest } = event
-    const kept = withoutOutcomes(outcomes as TripOutcome[] | undefined, drop)
+    const { beats: oldBeats, ...rest } = event
+    const beats = stripBeatOutcomes(oldBeats, drop)
     const resolution = rest.resolution?.map((entry) =>
       entry.kind === "choice"
         ? {
@@ -126,8 +135,8 @@ function mapOutcomes(draft: TripMapInput, drop: (outcome: TripOutcome) => boolea
     )
     return {
       ...rest,
+      ...(beats ? { beats } : {}),
       ...(resolution ? { resolution } : {}),
-      ...(kept ? { outcomes: kept } : {}),
     }
   })
   return { ...draft, sites, ...(events ? { events } : {}) }

@@ -12,6 +12,7 @@ import {
 import type { EventResolution, TripMapInput, TripOutcome } from "@repo/road-trip-map"
 import { siteSlugFromName } from "../../tripMap/tripMapDraft"
 import { TripOutcomesEditor } from "./TripBranchFields"
+import { DraftInput } from "./DraftField"
 
 type Choice = Extract<EventResolution, { kind: "choice" }>
 type Option = Choice["options"][number]
@@ -52,11 +53,11 @@ export function TripChoiceEditor({
       <SimpleGrid columns={{ base: 1, md: 3 }} gap="2">
         <Field.Root gridColumn={{ md: "span 2" }}>
           <Field.Label fontSize="xs">Question</Field.Label>
-          <Input
+          <DraftInput
             size="sm"
             maxLength={120}
             value={choice.question}
-            onChange={(e) => onChange({ ...choice, question: e.target.value })}
+            onCommit={(question) => onChange({ ...choice, question })}
           />
         </Field.Root>
         <Field.Root>
@@ -95,20 +96,20 @@ export function TripChoiceEditor({
           <HStack gap="2" align="end" mb="2">
             <Field.Root flex="1">
               <Field.Label fontSize="xs">Option {index + 1}</Field.Label>
-              <Input
+              <DraftInput
                 size="sm"
                 maxLength={60}
                 value={option.label}
-                onChange={(e) => setOption(index, { label: e.target.value })}
+                onCommit={(label) => setOption(index, { label })}
               />
             </Field.Root>
             <Field.Root flex="1">
               <Field.Label fontSize="xs">Narrative when it wins</Field.Label>
-              <Input
+              <DraftInput
                 size="sm"
                 maxLength={2000}
                 value={option.narrative ?? ""}
-                onChange={(e) => setOption(index, { narrative: e.target.value || undefined })}
+                onCommit={(narrative) => setOption(index, { narrative: narrative || undefined })}
               />
             </Field.Root>
             <Button

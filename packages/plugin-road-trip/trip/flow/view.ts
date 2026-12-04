@@ -35,7 +35,9 @@ export function flowView(state: TripState, map: TripMap): TripView {
       if (runtime.phase === "parked" || runtime.phase === "visited") keep.add(site.id)
       else if (runtime.phase === "stopping" && runtime.revealed) keep.add(site.id)
     }
-    for (const run of state.beatRuns) keep.add(run.eventId)
+    for (const run of state.beatRuns) {
+    if (run.target.kind === "event") keep.add(run.target.id)
+  }
     if (state.incident) keep.add(state.incident.incident)
   }
   return {

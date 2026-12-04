@@ -530,6 +530,37 @@
   margin-bottom: 4px;
 }
 
+.tb-moment {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid #f3f4f6;
+}
+
+.tb-moment-heading {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--chakra-colors-fg, #111827);
+  margin-bottom: 8px;
+}
+
+.tb-moment-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--chakra-colors-fg-muted, #4b5563);
+}
+
+.tb-moment-note {
+  margin: -4px 0 8px;
+  font-size: 11px;
+  color: var(--chakra-colors-fg-muted, #6b7280);
+}
+
+.tb-moment-part + .tb-moment-part {
+  margin-top: 10px;
+}
+
 @media (max-width: 720px) {
   .tb-gutter {
     flex: 0 0 60px;

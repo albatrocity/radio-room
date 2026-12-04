@@ -11,7 +11,6 @@ import {
   Stack,
   TagsInput,
   Text,
-  Textarea,
 } from "@chakra-ui/react"
 import { physicalMediaStockOf } from "@repo/road-trip-map"
 import {
@@ -36,6 +35,7 @@ import {
   pickKey,
   studioBridgeUrl,
 } from "../../tripMap/tripMapDraft"
+import { DraftTextarea } from "./DraftField"
 
 type Props = {
   stock: PhysicalMediaStock | PhysicalMediaCarry | undefined
@@ -359,17 +359,16 @@ function PickRow({
           Remove
         </Button>
       </HStack>
-      <Textarea
+      <DraftTextarea
         size="xs"
         rows={2}
         value={pick.lore ?? ""}
         placeholder={
           pick.source === "local" ? "Lore (blank uses the album's library comment)" : "Lore"
         }
-        onChange={(e) => {
-          const lore = e.target.value
+        onCommit={(raw) => {
           const { lore: _old, ...rest } = pick
-          onChange(lore.trim() ? { ...rest, lore } : rest)
+          onChange(raw.trim() ? { ...rest, lore: raw } : rest)
         }}
       />
     </Stack>

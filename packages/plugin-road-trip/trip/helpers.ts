@@ -3,15 +3,15 @@ import type {
   LinearPath,
   PathMap,
   SiteNarrativeSoundTrigger,
+  StoryBeat,
   TripMap,
   TripNarrativeSoundTrigger,
   TripSite,
 } from "@repo/road-trip-map"
 import {
   FUND_PURPOSE_LABELS,
+  conditionHolds,
   formatShare,
-  narrativeCaseIndex,
-  narrativeForCase,
   resolveSiteSettings,
   siteShopRequest,
   sortedSites,
@@ -180,55 +180,63 @@ export function exitTitle(site: TripSite): string {
   return `EXIT ${Math.round(site.mile)} · ${site.name.toUpperCase()}`
 }
 
-/** A site runtime's record of which narrative cases posted (ADR 0230). */
-type PostedCases = Pick<SiteRuntime, "narrativeCase" | "departNarrativeCase">
+/** A site runtime's record of narratives that actually posted (ADR 0245). */
+type PostedNarratives = Pick<SiteRuntime, "arrivalNarrative" | "departNarrative">
 
-/** The arrival case that holds now, to record on the site as it posts (ADR 0230). */
-export function visitNarrativeCase(site: TripSite, facts: ConditionFacts): number | undefined {
-  return narrativeCaseIndex(site.narrativeCases, facts)
+/** Beats at a given moment whose `when` holds against `facts` (ADR 0245). */
+export function matchingBeats<T extends StoryBeat>(
+  beats: readonly T[] | undefined,
+  at: "arrival" | "departure",
+  facts: ConditionFacts,
+): T[] {
+  return (beats ?? []).filter((beat) => beat.at === at && conditionHolds(beat.when, facts))
 }
 
-/** The departure case that holds now, to record on the site as it posts (ADR 0230). */
-export function departNarrativeCase(site: TripSite, facts: ConditionFacts): number | undefined {
-  return narrativeCaseIndex(site.departNarrativeCases, facts)
+/** Elapsed beat indexes whose `when` holds when the stop parks or event starts (ADR 0245). */
+export function armedElapsedBeatIndexes(
+  beats: readonly StoryBeat[] | undefined,
+  facts: ConditionFacts,
+): number[] {
+  const armed: number[] = []
+  ;(beats ?? []).forEach((beat, index) => {
+    if (typeof beat.at === "number" && beat.at > 0 && conditionHolds(beat.when, facts)) {
+      armed.push(index)
+    }
+  })
+  return armed
 }
 
-function blankless<T extends { text: string }>(resolved: T | undefined): T | undefined {
-  const text = resolved?.text.trim()
-  return resolved && text ? { ...resolved, text } : undefined
+/** Format a beat's narrative as a `narrate` effect, or null if blank (ADR 0245). */
+export function beatNarrate(beat: StoryBeat, siteIcon?: string): TripEffect | null {
+  const body = beat.narrative?.trim()
+  if (!body) return null
+  if (beat.narrativeVariant === "site" && siteIcon) {
+    return { type: "narrate", body, icon: siteIcon }
+  }
+  const variant =
+    beat.narrativeVariant && beat.narrativeVariant !== "site" ? beat.narrativeVariant : undefined
+  return { type: "narrate", body, ...(variant ? { variant } : {}) }
 }
 
-function visitText(site: TripSite, caseIndex: number | undefined) {
-  return blankless(
-    narrativeForCase(
-      site.narrativeCases,
-      { text: site.narrative, variant: site.narrativeVariant },
-      caseIndex,
-    ),
-  )
-}
-
-function departText(site: TripSite, caseIndex: number | undefined) {
-  return blankless(
-    narrativeForCase(
-      site.departNarrativeCases,
-      { text: site.departNarrative, variant: site.departNarrativeVariant },
-      caseIndex,
-    ),
-  )
+/** Join non-empty narrative lines from a list of beats for recap/export. */
+export function joinBeatNarratives(beats: readonly StoryBeat[]): string | undefined {
+  const lines = beats.map((b) => b.narrative?.trim()).filter((t): t is string => Boolean(t))
+  return lines.length > 0 ? lines.join("\n\n") : undefined
 }
 
 /**
- * Chat prose for a stop: the narrative case that posted (`runtime.narrativeCase`),
- * else `narrative`. Blank copy posts nothing.
+ * Chat prose for a stop: the arrival narrative(s) that posted, else unconditional
+ * arrival beats as a fallback.
  */
-export function siteNarrative(site: TripSite, runtime?: PostedCases): string | undefined {
-  return visitText(site, runtime?.narrativeCase)?.text
+export function siteNarrative(site: TripSite, runtime?: PostedNarratives): string | undefined {
+  if (runtime) return runtime.arrivalNarrative
+  return joinBeatNarratives((site.beats ?? []).filter((b) => b.at === "arrival" && !b.when))
 }
 
-/** Chat prose for leaving a stop (ADR 0226): the departure case that posted, else `departNarrative`. */
-export function siteDepartNarrative(site: TripSite, runtime?: PostedCases): string | undefined {
-  return departText(site, runtime?.departNarrativeCase)?.text
+/** Chat prose for leaving a stop: the departure narrative(s) that posted. */
+export function siteDepartNarrative(site: TripSite, runtime?: PostedNarratives): string | undefined {
+  if (runtime) return runtime.departNarrative
+  return joinBeatNarratives((site.beats ?? []).filter((b) => b.at === "departure" && !b.when))
 }
 
 export type TripNarrativeEntry = {
@@ -248,7 +256,10 @@ export type TripNarrativeEntry = {
  */
 export function tripNarrative(
   map: TripMap,
-  sites: Record<string, { visitedAt?: number; leftAt?: number } & PostedCases>,
+  sites: Record<
+    string,
+    { visitedAt?: number; leftAt?: number; arrivalNarrative?: string; departNarrative?: string }
+  >,
 ): TripNarrativeEntry[] {
   return map.sites
     .flatMap((site) => {
@@ -268,31 +279,9 @@ export function tripNarrative(
     .sort((a, b) => a.at - b.at)
 }
 
-/** A site narrative whose system message is `site` carries the site glyph and no alert status. */
-function siteNarrate(
-  body: string,
-  icon: string,
-  variant: TripSite["narrativeVariant"],
-): TripEffect {
-  if (variant === "site") return { type: "narrate", body, icon }
-  return { type: "narrate", body, ...(variant ? { variant } : {}) }
-}
-
-/**
- * Posted beside the exit sign, not as one. Only when the van actually stops.
- * `caseIndex`: the narrative case recorded on the site as it arrived (ADR 0230).
- */
-export function narrate(site: TripSite, caseIndex?: number): TripEffect | null {
-  const resolved = visitText(site, caseIndex)
-  if (!resolved) return null
-  return siteNarrate(resolved.text, site.icon, resolved.variant)
-}
-
-/** Posted as the van pulls back onto the road, before departure outcomes. */
-export function departNarrate(site: TripSite, caseIndex?: number): TripEffect | null {
-  const resolved = departText(site, caseIndex)
-  if (!resolved) return null
-  return siteNarrate(resolved.text, site.icon, resolved.variant)
+/** Narrate effects for a list of beats on a site. */
+export function siteBeatNarrations(site: TripSite, beats: readonly StoryBeat[]): TripEffect[] {
+  return beats.map((beat) => beatNarrate(beat, site.icon)).filter((e): e is TripEffect => e !== null)
 }
 
 /**

@@ -99,17 +99,18 @@ export const INCIDENT_PRESETS: Record<IncidentId, TripEventPresetBody> = {
   "traffic-jam": {
     name: "Traffic jam",
     icon: "🚗",
-    narrative: "Hit some traffic. The van crawls along.",
-    clearedNarrative: "Traffic clears. Back to cruising speed.",
     family: "jam",
     effect: { kind: "slow", factor: INCIDENT_TIMING.jamFactor, label: "Stuck in traffic" },
     durationMinutes: INCIDENT_TIMING.jamMs / 60_000,
     resolution: [{ kind: "item" }],
+    beats: [
+      { at: "arrival", narrative: "Hit some traffic. The van crawls along." },
+      { at: "departure", narrative: "Traffic clears. Back to cruising speed." },
+    ],
   },
   "blown-tire": {
     name: "Blown tire",
     icon: "🛞",
-    narrative: "BANG. The van limps onto the shoulder.",
     family: "flat",
     effect: { kind: "stop" },
     resolution: [
@@ -122,24 +123,27 @@ export const INCIDENT_PRESETS: Record<IncidentId, TripEventPresetBody> = {
         status: "Fixing the flat",
       },
     ],
+    beats: [{ at: "arrival", narrative: "BANG. The van limps onto the shoulder." }],
   },
   "engine-failure": {
     name: "Engine failure",
     icon: "🔧",
-    narrative: "Smoke from under the hood. The van coasts to a stop.",
     family: "engine",
     effect: { kind: "stop" },
     resolution: [{ kind: "tow" }],
+    beats: [{ at: "arrival", narrative: "Smoke from under the hood. The van coasts to a stop." }],
   },
   "out-of-gas": {
     name: "Out of gas",
     icon: "⛽",
-    narrative: "The engine sputters and dies. Time to call for fuel.",
-    clearedNarrative: "Fuel's in. Full tank.",
     trigger: "fuel",
     family: "none",
     effect: { kind: "stop" },
     resolution: [{ kind: "refuel" }],
+    beats: [
+      { at: "arrival", narrative: "The engine sputters and dies. Time to call for fuel." },
+      { at: "departure", narrative: "Fuel's in. Full tank." },
+    ],
   },
 }
 
@@ -501,24 +505,147 @@ export function levyRate(cost: number, walletsTotal: number): number {
   return Math.min(1, cost / walletsTotal)
 }
 
+function liftLegacySite(raw: unknown): unknown {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return raw
+  const site = raw as Record<string, unknown>
+  const hasLegacy =
+    "narrative" in site ||
+    "narrativeVariant" in site ||
+    "narrativeCases" in site ||
+    "onVisit" in site ||
+    "departNarrative" in site ||
+    "departNarrativeVariant" in site ||
+    "departNarrativeCases" in site ||
+    "onDepart" in site
+  if (!hasLegacy) return raw
+
+  const {
+    narrative,
+    narrativeVariant,
+    narrativeCases,
+    onVisit,
+    departNarrative,
+    departNarrativeVariant,
+    departNarrativeCases,
+    onDepart,
+    beats: existingBeats,
+    ...rest
+  } = site
+
+  const lifted: Record<string, unknown>[] = Array.isArray(existingBeats)
+    ? [...(existingBeats as Record<string, unknown>[])]
+    : []
+
+  const addMoment = (
+    at: "arrival" | "departure",
+    text: unknown,
+    variant: unknown,
+    cases: unknown,
+    outcomes: unknown,
+  ) => {
+    const caseList = Array.isArray(cases)
+      ? (cases as Record<string, unknown>[]).filter((c) => c && typeof c === "object")
+      : []
+    if (typeof text === "string" && text.length > 0) {
+      const beat: Record<string, unknown> = { at, narrative: text }
+      if (variant !== undefined) beat.narrativeVariant = variant
+      if (caseList.length > 0) {
+        const conds = caseList.map((c) => c.when).filter((w) => w !== undefined)
+        if (conds.length === 1) beat.when = { not: conds[0] }
+        else if (conds.length > 1) beat.when = { not: { any: conds } }
+      }
+      lifted.push(beat)
+    }
+    for (const c of caseList) {
+      const beat: Record<string, unknown> = { at }
+      if (c.when !== undefined) beat.when = c.when
+      if (c.text !== undefined) beat.narrative = c.text
+      const v = c.variant ?? variant
+      if (v !== undefined) beat.narrativeVariant = v
+      lifted.push(beat)
+    }
+    if (Array.isArray(outcomes) && outcomes.length > 0) {
+      lifted.push({ at, outcomes })
+    }
+  }
+
+  addMoment("arrival", narrative, narrativeVariant, narrativeCases, onVisit)
+  addMoment("departure", departNarrative, departNarrativeVariant, departNarrativeCases, onDepart)
+
+  return lifted.length > 0 ? { ...rest, beats: lifted } : rest
+}
+
+function liftLegacyEvent(raw: unknown): unknown {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return raw
+  const event = raw as Record<string, unknown>
+  const rawBeats = Array.isArray(event.beats) ? (event.beats as Record<string, unknown>[]) : null
+  const hasLegacyBeat = Boolean(rawBeats?.some((b) => b && typeof b === "object" && "atMinutes" in b))
+  const hasLegacy =
+    "narrative" in event ||
+    "narrativeVariant" in event ||
+    "outcomes" in event ||
+    "clearedNarrative" in event ||
+    hasLegacyBeat
+  if (!hasLegacy) return raw
+
+  const { narrative, narrativeVariant, outcomes, clearedNarrative, beats: _old, ...rest } = event
+  const lifted: Record<string, unknown>[] = []
+
+  const hasStartText = typeof narrative === "string" && narrative.length > 0
+  const hasStartOutcomes = Array.isArray(outcomes) && outcomes.length > 0
+  if (hasStartText || hasStartOutcomes) {
+    const startBeat: Record<string, unknown> = { at: "arrival" }
+    if (hasStartText) startBeat.narrative = narrative
+    if (narrativeVariant !== undefined && hasStartText) startBeat.narrativeVariant = narrativeVariant
+    if (hasStartOutcomes) startBeat.outcomes = outcomes
+    lifted.push(startBeat)
+  }
+
+  for (const beat of rawBeats ?? []) {
+    if (beat && typeof beat === "object" && "atMinutes" in beat && !("at" in beat)) {
+      const { atMinutes, ...beatRest } = beat
+      lifted.push({ at: atMinutes, ...beatRest })
+    } else if (beat && typeof beat === "object") {
+      lifted.push(beat)
+    }
+  }
+
+  if (typeof clearedNarrative === "string" && clearedNarrative.length > 0) {
+    lifted.push({ at: "departure", narrative: clearedNarrative })
+  }
+
+  return lifted.length > 0 ? { ...rest, beats: lifted } : rest
+}
+
 /**
- * Trip maps written before ADR 0228 list `scriptedEvents: { id, atMile, incident }`.
- * Trips haven't shipped, so lift them into `events` rather than migrate.
- * Unknown incidents lift to an event with no name, which the schema rejects.
+ * Lift legacy trip maps (ADR 0228 `scriptedEvents`, ADR 0245 split site/event
+ * narrative and outcome fields) into the current schema.
  */
 export function liftLegacyTripMap<T>(raw: T): T {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return raw
-  const record = raw as Record<string, unknown>
-  if (!("scriptedEvents" in record)) return raw
-  const { scriptedEvents, ...rest } = record
-  if (!Array.isArray(scriptedEvents) || rest.events !== undefined) return rest as T
-  const lifted = scriptedEvents.map((legacy: unknown) => {
-    const { id, atMile, incident } = (legacy ?? {}) as Record<string, unknown>
-    if (typeof incident === "string" && isIncidentPresetId(incident) && typeof id === "string") {
-      const event = eventFromPreset(incident, id)
-      return { ...event, mile: atMile }
+  let record = raw as Record<string, unknown>
+  if ("scriptedEvents" in record) {
+    const { scriptedEvents, ...rest } = record
+    if (Array.isArray(scriptedEvents) && rest.events === undefined) {
+      const lifted = scriptedEvents.map((legacy: unknown) => {
+        const { id, atMile, incident } = (legacy ?? {}) as Record<string, unknown>
+        if (typeof incident === "string" && isIncidentPresetId(incident) && typeof id === "string") {
+          const event = eventFromPreset(incident, id)
+          return { ...event, mile: atMile }
+        }
+        return { id, mile: atMile }
+      })
+      record = { ...rest, events: lifted }
+    } else {
+      record = rest
     }
-    return { id, mile: atMile }
-  })
-  return { ...rest, events: lifted } as T
+  }
+  const sites = Array.isArray(record.sites) ? record.sites.map(liftLegacySite) : record.sites
+  const events = Array.isArray(record.events) ? record.events.map(liftLegacyEvent) : record.events
+  if (sites === record.sites && events === record.events && record === raw) return raw
+  return {
+    ...record,
+    ...(sites !== undefined ? { sites } : {}),
+    ...(events !== undefined ? { events } : {}),
+  } as T
 }

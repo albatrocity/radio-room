@@ -65,8 +65,13 @@
           "weights": "rarity"
         }
       },
-      "narrative": "Hank is no longer with us, but his ghost is still overcharging for repairs.",
-      "narrativeVariant": "site"
+      "beats": [
+        {
+          "at": "arrival",
+          "narrative": "Hank is no longer with us, but his ghost is still overcharging for repairs.",
+          "narrativeVariant": "site"
+        }
+      ]
     },
     {
       "name": "Harmony Fuel",
@@ -125,8 +130,7 @@
       },
       "id": "gas-n-go-2",
       "mile": 27.2,
-      "presetId": "gas-station",
-      "narrativeVariant": "site"
+      "presetId": "gas-station"
     },
     {
       "id": "sister-anne-s",
@@ -134,7 +138,6 @@
       "description": "A singular Kansas City establishment. Good coffee and records, with plenty of local selections.",
       "icon": "☕️",
       "mile": 7.2,
-      "narrative": "You enter to the smell of delicious baked goods and drop coffee. You look up to the counter and spot Stick pulling his 6th espresso shot to \"see how it tastes\". ",
       "lore": "A charming coffee and records shop sporting one of the worst websites of all time.",
       "services": {
         "physicalMedia": {
@@ -333,8 +336,13 @@
         "buybackRate": 0.4
       },
       "revealMiles": 1,
-      "departNarrativeVariant": "site",
-      "narrativeVariant": "site"
+      "beats": [
+        {
+          "at": "arrival",
+          "narrative": "You enter to the smell of delicious baked goods and drop coffee. You look up to the counter and spot Stick pulling his 6th espresso shot to \"see how it tastes\". ",
+          "narrativeVariant": "site"
+        }
+      ]
     },
     {
       "name": "Scenic Overlook",
@@ -343,11 +351,30 @@
       "id": "scenic-overlook",
       "mile": 37.2,
       "presetId": "scenic-overlook",
-      "narrative": "The \"view\" is obstructed by a newly-constructed data center.",
       "parkMinutes": 1,
-      "narrativeVariant": "site",
-      "skipPoll": {},
-      "revealMiles": 2
+      "revealMiles": 2,
+      "beats": [
+        {
+          "at": "arrival",
+          "narrative": "The \"view\" is obstructed by a newly-constructed data center.",
+          "narrativeVariant": "site"
+        },
+        {
+          "at": "departure",
+          "outcomes": [
+            {
+              "kind": "give-key",
+              "key": "key-item",
+              "narrative": "As you turn to leave, a small disc on the ground catches the light. It's a CD in an unlabeled case. You pick it up.",
+              "when": {
+                "not": {
+                  "has": "key-item"
+                }
+              }
+            }
+          ]
+        }
+      ]
     },
     {
       "name": "Gas n' Jazz",
@@ -401,8 +428,13 @@
       "id": "gas-n-go",
       "mile": 64.2,
       "presetId": "gas-station",
-      "narrative": "Smells like burnt oil, gin, and cigarettes in here. But they have a decent selection of records.",
-      "narrativeVariant": "site"
+      "beats": [
+        {
+          "at": "arrival",
+          "narrative": "Smells like burnt oil, gin, and cigarettes in here. But they have a decent selection of records.",
+          "narrativeVariant": "site"
+        }
+      ]
     },
     {
       "name": "Stinker's Gas",
@@ -567,8 +599,7 @@
         "buybackRate": 1,
         "title": "Big Terry's Truck Slop",
         "openingMessage": "A bunch of stuff for sale, not all of it's quality"
-      },
-      "narrativeVariant": "site"
+      }
     },
     {
       "id": "jarvis-electronics",
@@ -623,14 +654,41 @@
           }
         ]
       },
-      "narrative": "The van pulls into one of the 50 available parking spaces. This lot is huge: it must be an artifact from a bygone era. As you step out of the van, you spot a 4' yellow and purple slug with probing antennae: it's Jarvis. He's ecstatic at the opportunity to sell you some electronics.",
-      "narrativeVariant": "site",
-      "departNarrative": "As you start to leave Jarvis calls out: he's got some recommendations for some nearby places that he thinks \"you guys would really, really enjoy\". He hands you a map.",
-      "departNarrativeVariant": "success",
-      "onDepart": [
+      "beats": [
         {
-          "kind": "unlock",
-          "layer": "local-tips"
+          "at": "arrival",
+          "narrative": "The van pulls into one of the 50 available parking spaces. This lot is huge: it must be an artifact from a bygone era. As you step out of the van, you spot a 4' yellow and purple slug with probing antennae: it's Jarvis. He's ecstatic at the opportunity to sell you some electronics.",
+          "narrativeVariant": "site"
+        },
+        {
+          "at": 1.5,
+          "when": {
+            "has": "key-item"
+          },
+          "narrative": "Jarvis points to a CD that has fallen out of the van. \"You dropped something\". After mentioning that it's useless to us, his eyes light up. \"I bet I can figure out what's on it!\". You agree to let him try and hand over the CD.",
+          "narrativeVariant": "site",
+          "outcomes": [
+            {
+              "kind": "take-key",
+              "key": "key-item"
+            }
+          ]
+        },
+        {
+          "at": "departure",
+          "narrative": "As you start to leave Jarvis calls out: he's got some recommendations for some nearby places that he thinks \"you guys would really, really enjoy\". He hands you a map.",
+          "narrativeVariant": "success",
+          "outcomes": [
+            {
+              "kind": "unlock",
+              "layer": "local-tips"
+            }
+          ]
+        },
+        {
+          "at": 3,
+          "narrativeVariant": "site",
+          "narrative": "Jarvis glides into the shop from a back room. \"Got it!\" he proclaims. \"It was music after all, though I can't say it's to my taste.\" He hands everyone a copy of the decrypted audio CD."
         }
       ]
     },
@@ -735,9 +793,14 @@
           }
         }
       },
-      "narrative": "The van creeps up to the front of a giant warehouse. An elderly orange and white, long-haired cat sulks out of the front door. He's gruff on the inside and fluff on the outside. This must be Peepaw. He circles around the van, assessing its capabilities. \"Come inside\", he says. \"I've got what you need.\" He disappears into the warehouse.",
-      "narrativeVariant": "site",
-      "parkMinutes": 5
+      "parkMinutes": 5,
+      "beats": [
+        {
+          "at": "arrival",
+          "narrative": "The van creeps up to the front of a giant warehouse. An elderly orange and white, long-haired cat sulks out of the front door. He's gruff on the inside and fluff on the outside. This must be Peepaw. He circles around the van, assessing its capabilities. \"Come inside\", he says. \"I've got what you need.\" He disappears into the warehouse.",
+          "narrativeVariant": "site"
+        }
+      ]
     },
     {
       "id": "richard-prawn-s-super-pawn",
@@ -745,8 +808,6 @@
       "description": "A roadside pawn shop",
       "icon": "🦐",
       "mile": 71.6,
-      "narrative": "It's a tiny space, yet it's stuffed with what appears to be a century's worth of treasure. Richard Prawn is behind the counter, ecstatic to have so many potential customers at once.",
-      "narrativeVariant": "site",
       "services": {
         "physicalMedia": {
           "library": {}
@@ -820,7 +881,14 @@
           }
         ]
       },
-      "layer": "local-tips"
+      "layer": "local-tips",
+      "beats": [
+        {
+          "at": "arrival",
+          "narrative": "It's a tiny space, yet it's stuffed with what appears to be a century's worth of treasure. Richard Prawn is behind the counter, ecstatic to have so many potential customers at once.",
+          "narrativeVariant": "site"
+        }
+      ]
     },
     {
       "name": "Belfry Legacy Media",
@@ -842,11 +910,19 @@
       "id": "record-shop-2",
       "mile": 42,
       "presetId": "record-shop",
-      "narrative": "The van pulls up to the third unit in an otherwise abandoned strip mall. Sun-bleached promotional posters plaster the windows: most are over a decade old. We open the front door. Light spills in and illuminates Bertie, the manager, handing upside down from the ceiling. \"Hey y'all, welcome in. Please pull the door closed behind you.\" She hands out flashlights and encourages us to flip through her inventory.",
-      "departNarrative": "Bertie waves goodbye, causing a gust of wind to rustle the posters clinging to the storefront windows.",
       "lore": "Established by owner-operator Bertie Bat in 1996, rumors have it that the store still operates on the original inventory.",
-      "narrativeVariant": "site",
-      "departNarrativeVariant": "site"
+      "beats": [
+        {
+          "at": "arrival",
+          "narrative": "The van pulls up to the third unit in an otherwise abandoned strip mall. Sun-bleached promotional posters plaster the windows: most are over a decade old. We open the front door. Light spills in and illuminates Bertie, the manager, handing upside down from the ceiling. \"Hey y'all, welcome in. Please pull the door closed behind you.\" She hands out flashlights and encourages us to flip through her inventory.",
+          "narrativeVariant": "site"
+        },
+        {
+          "at": "departure",
+          "narrative": "Bertie waves goodbye, causing a gust of wind to rustle the posters clinging to the storefront windows.",
+          "narrativeVariant": "site"
+        }
+      ]
     },
     {
       "name": "Slimeball Records",
@@ -937,8 +1013,7 @@
       "id": "record-shop-3",
       "mile": 60.8,
       "presetId": "record-shop",
-      "layer": "local-tips",
-      "narrativeVariant": "site"
+      "layer": "local-tips"
     },
     {
       "id": "darby-s-snack-emporium",
@@ -990,8 +1065,7 @@
       "revealMiles": 1,
       "skipPoll": {
         "leadMinutes": 1
-      },
-      "narrativeVariant": "site"
+      }
     },
     {
       "id": "garage-sale",
@@ -1000,8 +1074,6 @@
       "icon": "📍",
       "mile": 99.8,
       "layer": "local-tips",
-      "narrative": "You pull up to a modest ranch house with a rat sitting outside. He welcomes you as the sale winds down: \"Hey guys I'm kinda beat but I'd really like to get rid of this stuff. Go ahead and take what you want.\" He motions towards the giant pile of junk on his lawn.",
-      "narrativeVariant": "site",
       "shop": {
         "offers": [
           {
@@ -1132,15 +1204,24 @@
         "title": "The rat's big pile of junk",
         "openingMessage": "Dig through, it's all free"
       },
-      "departNarrative": "The rat waves goodbye, happily unburdened. He picks up his to-do list and runs a line through the final remaining item: \"Swedish death cleaning\"",
-      "departNarrativeVariant": "site"
+      "beats": [
+        {
+          "at": "arrival",
+          "narrative": "You pull up to a modest ranch house with a rat sitting outside. He welcomes you as the sale winds down: \"Hey guys I'm kinda beat but I'd really like to get rid of this stuff. Go ahead and take what you want.\" He motions towards the giant pile of junk on his lawn.",
+          "narrativeVariant": "site"
+        },
+        {
+          "at": "departure",
+          "narrative": "The rat waves goodbye, happily unburdened. He picks up his to-do list and runs a line through the final remaining item: \"Swedish death cleaning\"",
+          "narrativeVariant": "site"
+        }
+      ]
     }
   ],
   "events": [
     {
       "name": "Blown tire",
       "icon": "🛞",
-      "narrative": "BANG. The van limps onto the shoulder.",
       "family": "flat",
       "effect": {
         "kind": "stop"
@@ -1162,13 +1243,17 @@
       ],
       "id": "flat-at-9",
       "presetId": "blown-tire",
-      "mile": 81.6
+      "mile": 81.6,
+      "beats": [
+        {
+          "at": "arrival",
+          "narrative": "BANG. The van limps onto the shoulder."
+        }
+      ]
     },
     {
       "name": "Traffic jam",
       "icon": "🚗",
-      "narrative": "Seems like there's some construction up ahead that's taking things down to two lanes instead of three. Seems manageable.",
-      "clearedNarrative": "Traffic clears. Back to cruising speed.",
       "family": "jam",
       "effect": {
         "kind": "slow",
@@ -1184,12 +1269,21 @@
       "id": "traffic-jam",
       "presetId": "traffic-jam",
       "mile": 51.2,
-      "narrativeVariant": "warning"
+      "beats": [
+        {
+          "at": "arrival",
+          "narrative": "Seems like there's some construction up ahead that's taking things down to two lanes instead of three. Seems manageable.",
+          "narrativeVariant": "warning"
+        },
+        {
+          "at": "departure",
+          "narrative": "Traffic clears. Back to cruising speed."
+        }
+      ]
     },
     {
       "name": "Stuck in the mud",
       "icon": "🛻",
-      "clearedNarrative": "Back on solid ground. The van returns to the highway.",
       "effect": {
         "kind": "stop"
       },
@@ -1207,8 +1301,17 @@
       "presetId": "traffic-jam",
       "mile": 8.4,
       "route": "shortcut",
-      "narrative": "For some reason, GPS routed the van through unmaintained county backroads. The van is stuck the muddy middle of a creek crossing. Some locals happen to be passing by and tow the van out with their rather large and impressive truck. They're friendly enough, but it's clear they're expecting some compensation.",
-      "narrativeVariant": "warning"
+      "beats": [
+        {
+          "at": "arrival",
+          "narrative": "For some reason, GPS routed the van through unmaintained county backroads. The van is stuck the muddy middle of a creek crossing. Some locals happen to be passing by and tow the van out with their rather large and impressive truck. They're friendly enough, but it's clear they're expecting some compensation.",
+          "narrativeVariant": "warning"
+        },
+        {
+          "at": "departure",
+          "narrative": "Back on solid ground. The van returns to the highway."
+        }
+      ]
     }
   ],
   "routes": [
@@ -1239,6 +1342,14 @@
       "unlockItems": [
         "local-map"
       ]
+    }
+  ],
+  "keyItems": [
+    {
+      "id": "key-item",
+      "name": "Encrypted CD",
+      "icon": "💽",
+      "description": "Whatever's on this thing won't play on the van's stereo"
     }
   ]
 }
