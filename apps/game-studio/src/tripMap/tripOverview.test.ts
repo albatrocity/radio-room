@@ -28,7 +28,7 @@ describe("renderTripOverviewHtml", () => {
     expect(html).toContain("Unlock layer 🗺️ Local tips")
     expect(html).toContain("Trail Pass")
     expect(html).toContain("Local Map")
-    expect(html).toContain("(if van has Trail Pass):")
+    expect(html).toContain("🔑 only if van has Trail Pass")
   })
 
   it("escapes HTML characters in authored narratives", () => {
@@ -164,5 +164,70 @@ describe("renderTripOverviewHtml", () => {
     const html = renderTripOverviewHtml(mustParse(raw), new Map())
     expect(html).toContain("Interface blur ×4 (3 min)")
     expect(html).toContain("to everyone online")
+  })
+
+  it("renders story beats as a chronological timeline with conditions and variants (ADR 0245)", () => {
+    const raw = structuredClone(SAMPLE_TRIP_MAP)
+    raw.keyItems = [{ id: "pass", name: "Backstage Pass" }]
+    raw.sites[0]!.beats = [
+      { at: "departure", narrative: "Waving goodbye." },
+      { at: 3, narrative: "Three minutes in.", narrativeVariant: "warning" },
+      { at: "arrival", narrative: "Pulling in." },
+      { at: 1, when: { not: { has: "pass" } }, narrative: "One minute in." },
+    ]
+    const html = renderTripOverviewHtml(mustParse(raw), new Map())
+    const order = ["Pulling in.", "One minute in.", "Three minutes in.", "Waving goodbye."].map((t) =>
+      html.indexOf(t),
+    )
+    expect(order.every((at) => at > 0)).toBe(true)
+    expect([...order].sort((a, b) => a - b)).toEqual(order)
+    expect(html).toContain('class="beat-at beat-at-timed">+3 min')
+    expect(html).toContain('<span class="beat-variant">warning</span>')
+    expect(html).toContain("🔑 only if van lacks Backstage Pass")
+    expect(html).toContain("Timed beats fire only while the van is parked here")
+  })
+
+  it("shows each event's trigger, layer, and key-item gate (ADR 0248)", () => {
+    const raw = structuredClone(SAMPLE_TRIP_MAP)
+    raw.keyItems = [{ id: "ticket", name: "Ticket Stub" }]
+    raw.events = [
+      ...(raw.events ?? []),
+      { id: "usher", name: "Usher", icon: "🎟️", mile: 3, when: { has: "ticket" } },
+    ]
+    const html = renderTripOverviewHtml(mustParse(raw), new Map())
+    const card = html.slice(html.indexOf('id="event-usher"'))
+    expect(card).toContain('class="trigger trigger-gated"')
+    expect(card).toContain("📍 At mile 3")
+    expect(card).toContain("🔑 only if van has Ticket Stub")
+    expect(card).toContain("Otherwise it is skipped entirely")
+    expect(html).toContain("Usher (mi 3")
+    expect(html).toContain("· only if van has Ticket Stub")
+    expect(html).toContain('class="trigger"><h5>Trigger</h5><div><strong>📍 At mile 9')
+  })
+
+  it("draws every key-item condition as an amber pill, never as plain text", () => {
+    const raw = structuredClone(SAMPLE_BRANCH_MAP)
+    raw.keyItems = [...(raw.keyItems ?? []), { id: "ticket", name: "Ticket Stub" }]
+    raw.sites[0]!.beats = [
+      ...(raw.sites[0]!.beats ?? []),
+      { at: "departure", outcomes: [{ kind: "give-key", key: "ticket" }] },
+      { at: "departure", outcomes: [{ kind: "take-key", key: "ticket", when: { has: "ticket" } }] },
+    ]
+    raw.sites[0]!.shop = {
+      offers: [{ definitionId: "road-trip:trip-guide", when: { has: "ticket" } }],
+    }
+    raw.events = [
+      ...(raw.events ?? []),
+      { id: "usher", name: "Usher", icon: "🎟️", mile: 3, when: { has: "ticket" } },
+    ]
+    const html = renderTripOverviewHtml(mustParse(raw), new Map())
+    // Flow lists (unlocked by, given/taken by, diverted by) split "(if …)" into a pill.
+    expect(html).not.toContain("(if van has")
+    expect(html).toMatch(/taken by [^<]+ <span class="cond-chip"[^>]*>🔑 if van has Ticket Stub<\/span>/)
+    // Shop offer conditions.
+    expect(html).toMatch(/\(catalog price\) <span class="cond-chip"[^>]*>🔑 if van has Ticket Stub/)
+    // The event's key-gated badge and its "otherwise" message.
+    expect(html).toContain('<span class="badge badge-key">🔑 Key-gated</span>')
+    expect(html).toContain('<span class="cond-note">Otherwise it is skipped entirely')
   })
 })

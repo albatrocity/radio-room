@@ -70,34 +70,6 @@ export const GENERIC_SITE_PRESETS: SitePreset[] = [
       role: "destination",
     },
   },
-  {
-    id: "scenic-overlook",
-    label: "Scenic overlook",
-    site: {
-      name: "Scenic Overlook",
-      description: "A gravel pull-off with a view worth the stop.",
-      icon: "🏞️",
-    },
-  },
-  {
-    id: "roadside-attraction",
-    label: "Roadside attraction",
-    site: {
-      name: "World's Largest Something",
-      description: "Hand-painted signs for the last forty miles promised this.",
-      icon: "🗿",
-    },
-  },
-  {
-    id: "mystery-stop",
-    label: "Mystery stop",
-    site: {
-      name: "Unmarked Exit",
-      description: "No sign, just a dirt road and a flickering light.",
-      icon: "❓",
-      skipPoll: { mystery: true },
-    },
-  },
 ]
 
 /** Instantiate a preset at a mile with a unique id. */

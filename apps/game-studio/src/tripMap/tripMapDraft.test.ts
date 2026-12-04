@@ -1,5 +1,7 @@
 import { ITEM_CATALOG } from "@repo/plugin-item-shops"
 import {
+  GENERIC_SITE_PRESETS,
+  isDestination,
   parseTripMap,
   roadTripItemId,
   SAMPLE_BRANCH_MAP,
@@ -16,6 +18,7 @@ import {
   addBlankEvent,
   addBlankSite,
   addEventFromPreset,
+  addSiteFromPreset,
   estimateEvent,
   EVENT_PRESET_BUTTONS,
   hasFuelEvent,
@@ -136,6 +139,36 @@ describe("addBlankSite", () => {
     expect(addBlankSite(SAMPLE_TRIP_MAP, { name: "Diner", slug: "Roadside Diner" }).ok).toBe(false)
     expect(addBlankSite(SAMPLE_TRIP_MAP, { name: "Again", slug: "gas-n-go" }).ok).toBe(false)
     expect(siteSlugFromName("Roadside Diner!")).toBe("roadside-diner")
+  })
+})
+
+describe("inserting into a layer", () => {
+  const placement = { mile: 3, layer: "secret-stops" }
+
+  it("puts blank and preset sites and events in the placement's layer", () => {
+    const blank = addBlankSite(SAMPLE_TRIP_MAP, { name: "Hidden Diner", slug: "hidden-diner" }, placement)
+    expect(blank.ok && blank.draft.sites.find((s) => s.id === "hidden-diner")).toMatchObject({
+      mile: 3,
+      layer: "secret-stops",
+    })
+    const preset = GENERIC_SITE_PRESETS.find((p) => !isDestination(p.site))!
+    const fromPreset = addSiteFromPreset(SAMPLE_TRIP_MAP, preset, placement)
+    expect(fromPreset.draft.sites.find((s) => s.id === fromPreset.siteId)?.layer).toBe("secret-stops")
+
+    const blankEvent = addBlankEvent(SAMPLE_TRIP_MAP, placement)
+    expect(blankEvent.draft.events?.find((e) => e.id === blankEvent.eventId)?.layer).toBe("secret-stops")
+    const presetEvent = addEventFromPreset(SAMPLE_TRIP_MAP, "traffic-jam", placement)
+    expect(presetEvent.draft.events?.find((e) => e.id === presetEvent.eventId)?.layer).toBe("secret-stops")
+  })
+
+  it("leaves destinations and fuel events out of layers, and omits layer when none is given", () => {
+    const dest = GENERIC_SITE_PRESETS.find((p) => isDestination(p.site))!
+    const destResult = addSiteFromPreset(SAMPLE_TRIP_MAP, dest, placement)
+    expect(destResult.draft.sites.find((s) => s.id === destResult.siteId)?.layer).toBeUndefined()
+    const fuel = addEventFromPreset(SAMPLE_TRIP_MAP, "out-of-gas", placement)
+    expect(fuel.draft.events?.find((e) => e.id === fuel.eventId)?.layer).toBeUndefined()
+    const plain = addBlankEvent(SAMPLE_TRIP_MAP, { mile: 3 })
+    expect(plain.draft.events?.find((e) => e.id === plain.eventId)).not.toHaveProperty("layer")
   })
 })
 

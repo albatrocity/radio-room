@@ -1,8 +1,10 @@
 import {
   USER_EFFECT_CATALOG,
   userEffectStacks,
+  compareBeatAt,
   describeCondition,
   describeTripFlow,
+  splitConditionalName,
   eventTrigger,
   lintTripMap,
   MAIN_ROUTE_ID,
@@ -11,7 +13,10 @@ import {
   siteRoute,
   tripKeyItemDefinitionId,
   tripMapItemShortId,
+  type EventBeat,
   type EventResolution,
+  type SiteBeat,
+  type StoryBeatAt,
   type TripEvent,
   type TripFlowOutline,
   type TripMap,
@@ -186,9 +191,127 @@ function describeOutcomeHtml(
     }
   }
   if (outcome.when) {
-    return `If ${esc(describeCondition(outcome.when, keyName))}: ${body}`
+    return `${conditionChip(describeCondition(outcome.when, keyName))} ${body}`
   }
   return body
+}
+
+/** A key-item condition: "🔑 if van has Ticket Stub". */
+function conditionChip(described: string, prefix = "if"): string {
+  return `<span class="cond-chip" title="Checked against the van's key items">🔑 ${esc(prefix)} ${esc(described)}</span>`
+}
+
+/** Flow-outline source names, with any "(if …)" condition drawn as a key pill. */
+function sourcesHtml(names: readonly string[], empty: string): string {
+  if (names.length === 0) return esc(empty)
+  return names
+    .map((text) => {
+      const { name, condition } = splitConditionalName(text)
+      return condition ? `${esc(name)} ${conditionChip(condition)}` : esc(name)
+    })
+    .join(", ")
+}
+
+/** Badge classes: layer badges purple, key-item gates amber. */
+function badgeSpan(label: string): string {
+  const kind = label.startsWith("Layer:") ? " badge-layer" : label.startsWith("🔑") ? " badge-key" : ""
+  return `<span class="badge${kind}">${esc(label)}</span>`
+}
+
+type BeatMode = "site" | "event"
+
+function beatAtChip(at: StoryBeatAt, mode: BeatMode): string {
+  if (at === "arrival") {
+    return `<span class="beat-at beat-at-start">${mode === "site" ? "Arrival" : "Start"}</span>`
+  }
+  if (at === "departure") {
+    return `<span class="beat-at beat-at-end">${mode === "site" ? "Departure" : "Cleared"}</span>`
+  }
+  return `<span class="beat-at beat-at-timed">+${esc(round1(at))} min</span>`
+}
+
+const DEFAULT_BEAT_VARIANT: Record<BeatMode, string> = { site: "site", event: "info" }
+
+/**
+ * Story beats (ADR 0245) as a chronological timeline: when each fires, its
+ * condition, its chat line (with a non-default variant), and its outcomes.
+ */
+function renderStoryBeats(
+  map: TripMap,
+  beats: readonly (SiteBeat | EventBeat)[] | undefined,
+  mode: BeatMode,
+  dir: ItemDirectory,
+): string {
+  if (!beats || beats.length === 0) return ""
+  const keyName = (id: string) => keyDisplayName(map, id)
+  const ordered = beats
+    .map((beat, index) => ({ beat, index }))
+    .sort((a, b) => compareBeatAt(a.beat.at, b.beat.at) || a.index - b.index)
+    .map(({ beat }) => beat)
+  const items = ordered
+    .map((beat) => {
+      const head = [
+        beatAtChip(beat.at, mode),
+        beat.when ? conditionChip(describeCondition(beat.when, keyName), "only if") : "",
+        beat.narrative && beat.narrativeVariant && beat.narrativeVariant !== DEFAULT_BEAT_VARIANT[mode]
+          ? `<span class="beat-variant">${esc(beat.narrativeVariant)}</span>`
+          : "",
+      ]
+        .filter(Boolean)
+        .join(" ")
+      const text = beat.narrative ? `<p class="prose beat-line">${esc(beat.narrative)}</p>` : ""
+      const outcomes =
+        beat.outcomes && beat.outcomes.length > 0
+          ? `<ul class="beat-outcomes">${beat.outcomes.map((o) => `<li>${describeOutcomeHtml(map, o, dir)}</li>`).join("")}</ul>`
+          : ""
+      const empty = !text && !outcomes ? `<p class="muted beat-line">Nothing yet.</p>` : ""
+      return `<li class="beat"><div class="beat-head">${head}</div>${text}${outcomes}${empty}</li>`
+    })
+    .join("")
+  const timed = ordered.some((b) => typeof b.at === "number")
+  const note = timed
+    ? `<p class="muted beat-note">Timed beats fire only ${mode === "site" ? "while the van is parked here; leaving early skips them" : "while the event is running; clearing it early skips them"}.</p>`
+    : ""
+  return `<div class="sub"><h5>Story</h5><ol class="beat-timeline">${items}</ol>${note}</div>`
+}
+
+/**
+ * When an event fires, what can stop it (ADR 0228, 0248): its mile or the
+ * empty tank, its layer, and its key-item gate.
+ */
+function renderEventTrigger(map: TripMap, event: TripEvent): string {
+  const keyName = (id: string) => keyDisplayName(map, id)
+  const lines: string[] = []
+  if (eventTrigger(event) === "fuel") {
+    const fuelEvents = (map.events ?? []).filter((e) => eventTrigger(e) === "fuel")
+    const order = fuelEvents.findIndex((e) => e.id === event.id)
+    const chain =
+      fuelEvents.length > 1
+        ? ` Tried ${order + 1} of ${fuelEvents.length}: the first out-of-fuel event whose condition holds runs.`
+        : ""
+    lines.push(`<div><strong>⛽ When the tank runs dry.</strong>${esc(chain)}</div>`)
+  } else {
+    lines.push(
+      `<div><strong>📍 At mile ${esc(round1(event.mile ?? 0))}</strong> on ${esc(routeDisplayName(map, siteRoute(event)))}.</div>`,
+    )
+  }
+  if (event.layer) {
+    lines.push(
+      `<div><span class="badge badge-layer">${esc(layerDisplayName(map, event.layer))}</span> Inert until this layer unlocks.</div>`,
+    )
+  }
+  if (event.when) {
+    const otherwise =
+      eventTrigger(event) === "fuel"
+        ? "Otherwise the next out-of-fuel event (or the built-in Out of Gas) runs instead."
+        : "Otherwise it is skipped entirely when the van passes: no story, effect, or resolution."
+    lines.push(
+      `<div>${conditionChip(describeCondition(event.when, keyName), "only if")} <span class="cond-note">${esc(otherwise)}</span></div>`,
+    )
+  }
+  // Amber marks a key-item gate (like the pills); purple a layer-only gate (like layer badges).
+  const tone = event.when ? " trigger-gated" : event.layer ? " trigger-layer" : ""
+  return `<div class="trigger${tone}"><h5>Trigger</h5>${lines.join("")}</div>`
 }
 
 type DiagramMarker = {
@@ -199,6 +322,8 @@ type DiagramMarker = {
   icon: string
   name: string
   layer?: string
+  /** Described key-item condition on an event (ADR 0248). */
+  gate?: string
   isDestination?: boolean
   arrivalText?: string
 }
@@ -323,6 +448,9 @@ function renderRouteDiagram(
           icon: e.icon,
           name: e.name,
           ...(e.layer ? { layer: e.layer } : {}),
+          ...(e.when
+            ? { gate: describeCondition(e.when, (id) => keyDisplayName(map, id)) }
+            : {}),
         })),
     ]
 
@@ -334,7 +462,8 @@ function renderRouteDiagram(
         const m = cluster.items[0]!
         const gated = Boolean(m.layer)
         const layerTag = m.layer ? ` [${layerDisplayName(map, m.layer)}]` : ""
-        const tip = `${m.icon} ${m.name} (mi ${round1(m.mile)}${m.arrivalText ? `, ${m.arrivalText}` : ""}${layerTag})`
+        const gateTag = m.gate ? ` · only if ${m.gate}` : ""
+        const tip = `${m.icon} ${m.name} (mi ${round1(m.mile)}${m.arrivalText ? `, ${m.arrivalText}` : ""}${layerTag}${gateTag})`
         const anchorId = m.kind === "site" ? `site-${m.id}` : `event-${m.id}`
         if (m.kind === "site") {
           const fill = m.isDestination ? "#1f6f43" : "#ffffff"
@@ -347,7 +476,7 @@ function renderRouteDiagram(
           const stroke = gated ? "#7c3aed" : "#dc2626"
           const dash = gated ? ' stroke-dasharray="2 2"' : ""
           pins.push(
-            `<a href="#${esc(anchorId)}" class="diagram-pin"><title>${esc(tip)}</title><polygon points="${cx.toFixed(1)},${(y - 6).toFixed(1)} ${(cx - 5.5).toFixed(1)},${(y + 5).toFixed(1)} ${(cx + 5.5).toFixed(1)},${(y + 5).toFixed(1)}" fill="#fef2f2" stroke="${stroke}" stroke-width="1.5"${dash} /><text x="${cx.toFixed(1)}" y="${labelY.toFixed(1)}" text-anchor="middle" font-size="9.5" fill="#991b1b">${esc(m.icon)} ${esc(m.name)}</text></a>`,
+            `<a href="#${esc(anchorId)}" class="diagram-pin"><title>${esc(tip)}</title><polygon points="${cx.toFixed(1)},${(y - 6).toFixed(1)} ${(cx - 5.5).toFixed(1)},${(y + 5).toFixed(1)} ${(cx + 5.5).toFixed(1)},${(y + 5).toFixed(1)}" fill="#fef2f2" stroke="${stroke}" stroke-width="1.5"${dash} /><text x="${cx.toFixed(1)}" y="${labelY.toFixed(1)}" text-anchor="middle" font-size="9.5" fill="#991b1b">${m.gate ? "🔑 " : ""}${esc(m.icon)} ${esc(m.name)}</text></a>`,
           )
         }
       } else {
@@ -357,7 +486,7 @@ function renderRouteDiagram(
         const tip = cluster.items
           .map(
             (m) =>
-              `${m.icon} ${m.name} (mi ${round1(m.mile)}${m.arrivalText ? `, ${m.arrivalText}` : ""}${m.layer ? ` [${layerDisplayName(map, m.layer)}]` : ""})`,
+              `${m.icon} ${m.name} (mi ${round1(m.mile)}${m.arrivalText ? `, ${m.arrivalText}` : ""}${m.layer ? ` [${layerDisplayName(map, m.layer)}]` : ""}${m.gate ? ` · only if ${m.gate}` : ""})`,
           )
           .join("\n")
         const stroke = hasGated ? "#7c3aed" : "#1f6f43"
@@ -430,6 +559,7 @@ function renderRouteDiagram(
     <span><i class="swatch swatch-vote"></i> Vote fork</span>
     <span><i class="swatch swatch-outcome"></i> Outcome / divert fork</span>
     <span><i class="swatch swatch-layer"></i> Layer-gated</span>
+    <span>🔑 Event needs a key item</span>
     <span>▲ Mile event</span>
     <span><span class="legend-cluster">N</span> Consolidated stops</span>
     <span class="legend-fuel ${fuelStatusClass}">⛽ ${esc(fuelStatusText)}</span>
@@ -451,17 +581,17 @@ function renderFlowSection(outline: TripFlowOutline, dir: ItemDirectory): string
           route.end.kind === "rejoin"
             ? `rejoins ${routeProseName(outline, route.end.route)} at mile ${round1(route.end.mile)}`
             : "ends at its own destination"
-        const entryText =
+        const entryHtml =
           route.entry.kind === "vote"
-            ? `The room votes${route.entry.mystery ? " (mystery)" : ""}; no votes = ${route.entry.default === "take" ? "take it" : "stay"}.`
+            ? esc(`The room votes${route.entry.mystery ? " (mystery)" : ""}; no votes = ${route.entry.default === "take" ? "take it" : "stay"}.`)
             : route.divertedBy.length > 0
-              ? `Taken when diverted by ${route.divertedBy.join(", ")}.`
+              ? `Taken when diverted by ${sourcesHtml(route.divertedBy, "")}.`
               : "Nothing diverts to it yet."
         const layerText = route.layer ? ` Exists only while ${route.layer} is unlocked.` : ""
         return `<div class="flow-item">
           <div class="flow-title">${esc(route.icon ?? "🛣️")} ${esc(route.name)} · ${round1(route.miles)} mi</div>
           <div class="muted">Forks off ${esc(routeProseName(outline, route.from.route))} at mile ${round1(route.from.mile)}; ${esc(endText)}.</div>
-          <div class="muted">${esc(entryText)}${esc(layerText)}</div>
+          <div class="muted">${entryHtml}${esc(layerText)}</div>
         </div>`
       })
       .join("\n")
@@ -471,13 +601,14 @@ function renderFlowSection(outline: TripFlowOutline, dir: ItemDirectory): string
   if (outline.layers.length > 0) {
     const items = outline.layers
       .map((layer) => {
-        const unlockers = [...layer.unlockedBy, ...layer.maps].join(", ") || "nothing (it never appears)"
-        const lockText = layer.lockedBy.length > 0 ? `; locked by ${layer.lockedBy.join(", ")}` : ""
+        const unlockers = sourcesHtml([...layer.unlockedBy, ...layer.maps], "nothing (it never appears)")
+        const lockText =
+          layer.lockedBy.length > 0 ? `; locked by ${sourcesHtml(layer.lockedBy, "")}` : ""
         const contents =
           [...layer.sites, ...layer.events, ...layer.forks.map((f) => `${f} fork`)].join(", ") || "Empty."
         return `<div class="flow-item">
           <div class="flow-title">${esc(layer.icon)} ${esc(layer.name)}</div>
-          <div class="muted">Unlocked by ${esc(unlockers)}${esc(lockText)}.</div>
+          <div class="muted">Unlocked by ${unlockers}${lockText}.</div>
           <div class="muted">Contains: ${esc(contents)}</div>
         </div>`
       })
@@ -490,7 +621,7 @@ function renderFlowSection(outline: TripFlowOutline, dir: ItemDirectory): string
       .map(
         (key) => `<div class="flow-item">
           <div class="flow-title">${esc(key.icon)} ${renderItemChip(tripKeyItemDefinitionId(key.id), dir, key.name)} · key item</div>
-          <div class="muted">Given by ${esc(key.givenBy.join(", ") || "nothing")}; taken by ${esc(key.takenBy.join(", ") || "nothing")}; sold at ${esc(key.soldAt.join(", ") || "no site")}; read by ${esc(key.readBy.join(", ") || "nothing")}.</div>
+          <div class="muted">Given by ${sourcesHtml(key.givenBy, "nothing")}; taken by ${sourcesHtml(key.takenBy, "nothing")}; sold at ${esc(key.soldAt.join(", ") || "no site")}; read by ${esc(key.readBy.join(", ") || "nothing")}.</div>
         </div>`,
       )
       .join("\n")
@@ -566,7 +697,7 @@ function renderSiteCard(
   </div>`)
 
   const badgeHtml = badges
-    .map((b) => `<span class="badge${b.startsWith("Layer:") ? " badge-layer" : ""}">${esc(b)}</span>`)
+    .map(badgeSpan)
     .join("")
   parts.push(`<div class="badges">${badgeHtml}</div>`)
 
@@ -589,26 +720,8 @@ function renderSiteCard(
   }
 
   // Story beats
-  if (site.beats && site.beats.length > 0) {
-    const items = site.beats
-      .map((beat) => {
-        const atLabel =
-          beat.at === "arrival"
-            ? "Arrival"
-            : beat.at === "departure"
-              ? "Departure"
-              : `+${round1(beat.at)} min`
-        const cond = beat.when ? ` (if ${esc(describeCondition(beat.when, keyName))})` : ""
-        const text = beat.narrative ? `<p class="prose">${esc(beat.narrative)}</p>` : ""
-        const outcomes =
-          beat.outcomes && beat.outcomes.length > 0
-            ? `<ul>${beat.outcomes.map((o) => `<li>${describeOutcomeHtml(map, o, dir)}</li>`).join("")}</ul>`
-            : ""
-        return `<li><strong>${atLabel}${cond}:</strong>${text}${outcomes}</li>`
-      })
-      .join("")
-    parts.push(`<div class="sub"><h5>Story</h5><ul>${items}</ul></div>`)
-  }
+  const siteStory = renderStoryBeats(map, site.beats, "site", dir)
+  if (siteStory) parts.push(siteStory)
 
   // Sounds mention only
   if (site.narrativeSounds && site.narrativeSounds.length > 0) {
@@ -650,8 +763,8 @@ function renderSiteCard(
           const chip = renderItemChip(offer.definitionId, dir)
           const price = offer.basePrice !== undefined ? `${offer.basePrice} coins` : "catalog price"
           const stock = offer.stock !== undefined ? ` · stock ${offer.stock}` : ""
-          const when = offer.when ? ` · if ${describeCondition(offer.when, keyName)}` : ""
-          return `<li>${chip} (${esc(price)}${esc(stock)}${esc(when)})</li>`
+          const when = offer.when ? ` ${conditionChip(describeCondition(offer.when, keyName))}` : ""
+          return `<li>${chip} (${esc(price)}${esc(stock)})${when}</li>`
         })
         .join("")
       shopParts.push(`<ul>${offerItems}</ul>`)
@@ -787,9 +900,7 @@ function renderEventCard(
     badges.push(`mile ${round1(event.mile ?? 0)}`)
     badges.push(routeDisplayName(map, siteRoute(event)))
   }
-  if (event.when) {
-    badges.push(`Only if ${describeCondition(event.when, (id) => keyDisplayName(map, id))}`)
-  }
+  if (event.when) badges.push("🔑 Key-gated")
   if (event.family && event.family !== "none") badges.push(`Family: ${event.family}`)
   if (event.effect) {
     if (event.effect.kind === "stop") badges.push("Effect: stop")
@@ -801,30 +912,12 @@ function renderEventCard(
   const parts: string[] = []
   parts.push(`<div class="card-header">
     <h4>${esc(event.icon)} ${esc(event.name)} <span class="id-tag">${esc(event.id)}</span></h4>
-    <div class="badges">${badges.map((b) => `<span class="badge${b.startsWith("Layer:") ? " badge-layer" : ""}">${esc(b)}</span>`).join("")}</div>
+    <div class="badges">${badges.map(badgeSpan).join("")}</div>
   </div>`)
 
-  if (event.beats && event.beats.length > 0) {
-    const keyName = (id: string) => map.keyItems?.find((k) => k.id === id)?.name ?? id
-    const items = event.beats
-      .map((beat) => {
-        const atLabel =
-          beat.at === "arrival"
-            ? "Start"
-            : beat.at === "departure"
-              ? "Cleared"
-              : `+${round1(beat.at)} min`
-        const cond = beat.when ? ` (if ${esc(describeCondition(beat.when, keyName))})` : ""
-        const text = beat.narrative ? ` ${esc(beat.narrative)}` : ""
-        const outcomes =
-          beat.outcomes && beat.outcomes.length > 0
-            ? `<ul>${beat.outcomes.map((o) => `<li>${describeOutcomeHtml(map, o, dir)}</li>`).join("")}</ul>`
-            : ""
-        return `<li><strong>${atLabel}${cond}:</strong>${text}${outcomes}</li>`
-      })
-      .join("")
-    parts.push(`<div class="sub"><h5>Story</h5><ul>${items}</ul></div>`)
-  }
+  parts.push(renderEventTrigger(map, event))
+  const eventStory = renderStoryBeats(map, event.beats, "event", dir)
+  if (eventStory) parts.push(eventStory)
   if (event.resolution && event.resolution.length > 0) {
     const items = event.resolution.map((step) => renderResolutionStep(map, step, dir)).join("")
     parts.push(`<div class="sub"><h5>Resolution</h5><ol>${items}</ol></div>`)
@@ -862,15 +955,15 @@ function renderForkCard(
     const diverted = flowRoute?.divertedBy ?? []
     const text =
       diverted.length > 0
-        ? `Taken when diverted by ${diverted.join(", ")}.`
+        ? `Taken when diverted by ${sourcesHtml(diverted, "")}.`
         : "Taken only when diverted by an outcome (nothing diverts to it yet)."
-    detailHtml = `<p class="prose">${esc(text)}</p>`
+    detailHtml = `<p class="prose">${text}</p>`
   }
 
   const gatedClass = alt.layer ? " card-gated" : ""
   const kindClass = isOutcome ? " fork-card-outcome" : " fork-card-vote"
   const badgeHtml = badges
-    .map((b) => `<span class="badge${b.startsWith("Layer:") ? " badge-layer" : ""}">${esc(b)}</span>`)
+    .map(badgeSpan)
     .join("")
 
   return `<article id="fork-${esc(alt.id)}" class="card fork-card${kindClass}${gatedClass}" data-mile="${alt.from.mile}">
@@ -1127,6 +1220,25 @@ th { background: #f9fafb; font-weight: 600; }
 .badge { font-size: 11px; padding: 2px 7px; border-radius: 999px; background: #f3f4f6; color: #374151; }
 .site-img { max-width: 240px; max-height: 160px; border-radius: 4px; margin: 6px 0; display: block; object-fit: cover; }
 .prose { font-size: 14px; white-space: pre-wrap; }
+.badge-key { background: #fef3c7; color: #92400e; border: 1px solid #f59e0b; font-weight: 600; }
+.cond-note { display: inline; font-size: 12px; line-height: 1.7; padding: 1px 7px; border-radius: 6px; background: #fffbeb; color: #92400e; border: 1px solid #fcd34d; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.cond-chip { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; background: #fef3c7; color: #92400e; border: 1px solid #f59e0b; white-space: nowrap; }
+.trigger { margin: 8px 0; padding: 8px 10px; border-radius: 8px; background: #f9fafb; border: 1px solid #e5e7eb; font-size: 13px; display: grid; gap: 4px; }
+.trigger h5 { margin: 0 0 2px; }
+.trigger-gated { background: #fffbeb; border-color: #fcd34d; }
+.trigger-layer { background: #f5f3ff; border-color: #c4b5fd; }
+.beat-timeline { list-style: none; margin: 6px 0 0; padding: 0 0 0 14px; border-left: 2px solid #d1d5db; display: grid; gap: 10px; }
+.beat { position: relative; }
+.beat::before { content: ""; position: absolute; left: -20px; top: 5px; width: 10px; height: 10px; border-radius: 999px; background: #fff; border: 2px solid #6b7280; }
+.beat-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.beat-at { font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 4px; text-transform: uppercase; letter-spacing: 0.03em; }
+.beat-at-start { background: #dcfce7; color: #166534; }
+.beat-at-timed { background: #dbeafe; color: #1e40af; }
+.beat-at-end { background: #f3f4f6; color: #374151; }
+.beat-variant { font-size: 11px; color: #6b7280; font-style: italic; }
+.beat-line { margin: 4px 0 0; }
+.beat-outcomes { margin: 4px 0 0; padding-left: 18px; font-size: 14px; }
+.beat-note { font-size: 12px; margin: 6px 0 0; }
 .meta-line { font-size: 13px; color: #374151; margin: 4px 0; }
 .checks-list { font-size: 13px; color: #92400e; }
 .item-chip {

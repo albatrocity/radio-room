@@ -9,7 +9,7 @@ import {
   pickNarrativeCase,
 } from "./conditions"
 import { siteOpenRoomShopRequest, siteShopRequest } from "./derive"
-import { describeTripFlow } from "./flowOutline"
+import { describeTripFlow, splitConditionalName } from "./flowOutline"
 import { eventFromPreset, fuelEvent } from "./incidents"
 import { lintTripMap } from "./lint"
 import { parseTripMap } from "./parseTripMap"
@@ -472,5 +472,18 @@ describe("key-item gated events (ADR 0248)", () => {
     expect(fuelEvent(map, keyItemFacts([])).id).toBe("dry")
     expect(fuelEvent(map, keyItemFacts(["ticket"])).id).toBe("can")
     expect(fuelEvent({ events: [gatedFuel] }, keyItemFacts([])).id).toBe("out-of-gas")
+  })
+})
+
+describe("splitConditionalName", () => {
+  it("splits a conditional flow source into its name and condition", () => {
+    const flow = describeTripFlow(keyedMap())
+    const layer = flow.layers.find((l) => l.id === "local-tips")!
+    const conditional = layer.unlockedBy.find((n) => n.includes("(if "))!
+    expect(splitConditionalName(conditional)).toEqual({
+      name: "Roadside Diner",
+      condition: "van has Ticket Stub",
+    })
+    expect(splitConditionalName("Welcome Center")).toEqual({ name: "Welcome Center" })
   })
 })

@@ -2,9 +2,7 @@ import {
   Box,
   Button,
   Collapsible,
-  Field,
   HStack,
-  Input,
   Popover,
   Portal,
   Stack,
@@ -20,8 +18,6 @@ import {
 } from "../../tripMap/stableProps"
 import {
   eventTrigger,
-  GENERIC_SITE_PRESETS,
-  isDestination,
   MAIN_ROUTE_ID,
   resolveSiteSettings,
   skipPollQuestion,
@@ -53,14 +49,13 @@ import {
 import {
   arrivalClock,
   estimateEvent,
-  EVENT_PRESET_BUTTONS,
-  siteSlugFromName,
   type FuelProjection,
   type InsertPlacement,
   type TripEventDraft,
   type TripSiteDraft,
 } from "../../tripMap/tripMapDraft"
 import { TripEventCard } from "./TripEventCard"
+import { TripInsertPanel, type TripInsertActions } from "./TripInsertPanel"
 import { TripRouteInspector } from "./TripRouteInspector"
 import type { TrackSelection } from "./TripRouteTrack"
 import { TripSiteCard } from "./TripSiteCard"
@@ -102,9 +97,6 @@ type Props = {
   onInsertEventPreset: (presetId: IncidentId, placement: InsertPlacement) => void
 }
 
-const NON_DEST_SITE_PRESETS = GENERIC_SITE_PRESETS.filter((p) => !isDestination(p.site))
-const MILE_EVENT_PRESETS = EVENT_PRESET_BUTTONS.filter((p) => !p.fuel)
-
 function round1(value: number): string {
   return (Math.round(value * 10) / 10).toString()
 }
@@ -127,31 +119,10 @@ function GapInsertControl({
   nextMile: number
   alwaysVisible?: boolean
   buttonLabel?: string
-  onInsertBlankSite: (
-    input: { name: string; slug: string },
-    placement: InsertPlacement,
-  ) => string | null
-  onInsertSitePreset: (preset: SitePreset, placement: InsertPlacement) => void
-  onInsertBlankEvent: (placement: InsertPlacement) => void
-  onInsertEventPreset: (presetId: IncidentId, placement: InsertPlacement) => void
-}) {
+} & TripInsertActions) {
   const [open, setOpen] = useState(false)
-  const [showBlankForm, setShowBlankForm] = useState(false)
-  const [name, setName] = useState("")
-  const [slug, setSlug] = useState("")
-  const [slugTouched, setSlugTouched] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-
   const info = gapInsertInfo(draft, routeId, prevMile, nextMile)
-  const placement: InsertPlacement = { mile: info.mile, route: routeId }
-
-  const reset = () => {
-    setShowBlankForm(false)
-    setName("")
-    setSlug("")
-    setSlugTouched(false)
-    setError(null)
-  }
+  const placement = { mile: info.mile, route: routeId }
 
   return (
     <div
@@ -160,10 +131,9 @@ function GapInsertControl({
     >
       <Popover.Root
         open={open}
-        onOpenChange={(d) => {
-          setOpen(d.open)
-          if (!d.open) reset()
-        }}
+        onOpenChange={(d) => setOpen(d.open)}
+        lazyMount
+        unmountOnExit
         positioning={{ placement: "right-start" }}
       >
         <Popover.Trigger asChild>
@@ -175,134 +145,18 @@ function GapInsertControl({
           <Popover.Positioner>
             <Popover.Content width="300px">
               <Popover.Body>
-                <Stack gap="2">
-                  <Text fontSize="xs" fontWeight="semibold">
-                    Insert at mile {round1(info.mile)}
-                  </Text>
-
-                  {!info.canInsertSite && info.siteBlockedReason ? (
-                    <Text fontSize="xs" color="orange.fg">
-                      {info.siteBlockedReason}
-                    </Text>
-                  ) : null}
-
-                  {showBlankForm ? (
-                    <Stack gap="2" borderWidth="1px" borderRadius="sm" p="2">
-                      <Field.Root>
-                        <Field.Label fontSize="xs">Site name</Field.Label>
-                        <Input
-                          size="xs"
-                          autoFocus
-                          maxLength={60}
-                          value={name}
-                          onChange={(e) => {
-                            const val = e.target.value
-                            setName(val)
-                            if (!slugTouched) setSlug(siteSlugFromName(val))
-                            setError(null)
-                          }}
-                        />
-                      </Field.Root>
-                      <Field.Root>
-                        <Field.Label fontSize="xs">Slug</Field.Label>
-                        <Input
-                          size="xs"
-                          maxLength={64}
-                          value={slug}
-                          onChange={(e) => {
-                            setSlug(e.target.value)
-                            setSlugTouched(true)
-                            setError(null)
-                          }}
-                        />
-                      </Field.Root>
-                      {error ? (
-                        <Text fontSize="xs" color="red.fg">
-                          {error}
-                        </Text>
-                      ) : null}
-                      <HStack justify="flex-end" gap="1">
-                        <Button size="2xs" variant="ghost" onClick={() => setShowBlankForm(false)}>
-                          Back
-                        </Button>
-                        <Button
-                          size="2xs"
-                          colorPalette="green"
-                          onClick={() => {
-                            const err = onInsertBlankSite({ name, slug }, placement)
-                            if (err) {
-                              setError(err)
-                            } else {
-                              setOpen(false)
-                              reset()
-                            }
-                          }}
-                        >
-                          Add site
-                        </Button>
-                      </HStack>
-                    </Stack>
-                  ) : (
-                    <>
-                      <Text fontSize="xs" color="fg.muted">
-                        Sites
-                      </Text>
-                      <HStack gap="1" flexWrap="wrap">
-                        <Button
-                          size="2xs"
-                          variant="outline"
-                          disabled={!info.canInsertSite}
-                          onClick={() => setShowBlankForm(true)}
-                        >
-                          + Blank site
-                        </Button>
-                        {NON_DEST_SITE_PRESETS.map((preset) => (
-                          <Button
-                            key={preset.id}
-                            size="2xs"
-                            variant="subtle"
-                            disabled={!info.canInsertSite}
-                            onClick={() => {
-                              onInsertSitePreset(preset, placement)
-                              setOpen(false)
-                            }}
-                          >
-                            {preset.site.icon} {preset.label}
-                          </Button>
-                        ))}
-                      </HStack>
-
-                      <Text fontSize="xs" color="fg.muted" mt="1">
-                        Events
-                      </Text>
-                      <HStack gap="1" flexWrap="wrap">
-                        <Button
-                          size="2xs"
-                          variant="outline"
-                          onClick={() => {
-                            onInsertBlankEvent(placement)
-                            setOpen(false)
-                          }}
-                        >
-                          + Blank event
-                        </Button>
-                        {MILE_EVENT_PRESETS.map((preset) => (
-                          <Button
-                            key={preset.id}
-                            size="2xs"
-                            variant="subtle"
-                            onClick={() => {
-                              onInsertEventPreset(preset.id, placement)
-                              setOpen(false)
-                            }}
-                          >
-                            {preset.icon} {preset.name}
-                          </Button>
-                        ))}
-                      </HStack>
-                    </>
-                  )}
-                </Stack>
+                <TripInsertPanel
+                  placement={placement}
+                  canInsertSite={info.canInsertSite}
+                  siteBlockedReason={info.siteBlockedReason}
+                  actions={{
+                    onInsertBlankSite,
+                    onInsertSitePreset,
+                    onInsertBlankEvent,
+                    onInsertEventPreset,
+                  }}
+                  onDone={() => setOpen(false)}
+                />
               </Popover.Body>
             </Popover.Content>
           </Popover.Positioner>

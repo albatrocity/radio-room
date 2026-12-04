@@ -81,11 +81,22 @@ export function conditionSources(map: TripMap): ConditionSourceRef[] {
   return out
 }
 
+const CONDITIONAL_NAME = /^(.*) \(if (.+)\)$/
+
 /** A source's name with its condition: "Belfry (if van has Overlook Ticket Stub)". */
 function conditionalName(map: TripMap, source: OutcomeSourceRef): string {
   if (!source.outcome.when) return source.name
   const keyName = (id: string) => map.keyItems?.find((k) => k.id === id)?.name ?? id
   return `${source.name} (if ${describeCondition(source.outcome.when, keyName)})`
+}
+
+/**
+ * Split a `conditionalName` back into its source name and described
+ * condition, so a renderer can style the condition (the overview's key pill).
+ */
+export function splitConditionalName(text: string): { name: string; condition?: string } {
+  const match = CONDITIONAL_NAME.exec(text)
+  return match ? { name: match[1]!, condition: match[2]! } : { name: text }
 }
 
 /** Every outcome in the map, with where it's authored. */

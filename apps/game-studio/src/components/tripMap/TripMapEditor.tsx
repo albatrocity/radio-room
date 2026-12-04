@@ -24,7 +24,9 @@ import { ChevronDown, GitBranch, MapPin, Zap } from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useStableCallback } from "../../tripMap/stableProps"
 import type { SiteAssetKind } from "../../tripMap/siteAssets"
-import type { TripEventDraft, TripSiteDraft } from "../../tripMap/tripMapDraft"
+import type { InsertPlacement, TripEventDraft, TripSiteDraft } from "../../tripMap/tripMapDraft"
+import type { TripInsertActions } from "./TripInsertPanel"
+import type { IncidentId, SitePreset } from "@repo/road-trip-map"
 import {
   GENERIC_SITE_PRESETS,
   describeTripFlow,
@@ -376,6 +378,46 @@ export function TripMapEditor() {
     setSelection(next)
     setScrollNonce((n) => n + 1)
   }
+  // One set of insert actions for the timeline click panel and the board's gap "+ Insert".
+  const insertBlankSite = useStableCallback(
+    (input: { name: string; slug: string }, placement: InsertPlacement) => {
+      const res = addBlankSite(draft, input, placement)
+      if (!res.ok) return res.error
+      setDraft(res.draft)
+      selectAndScroll({ kind: "site", id: res.siteId })
+      return null
+    },
+  )
+  const insertSitePreset = useStableCallback((preset: SitePreset, placement: InsertPlacement) => {
+    const next = addSiteFromPreset(draft, preset, placement)
+    setDraft(next.draft)
+    selectAndScroll({ kind: "site", id: next.siteId })
+  })
+  const insertBlankEvent = useStableCallback((placement: InsertPlacement) => {
+    const next = addBlankEvent(draft, placement)
+    setDraft(next.draft)
+    selectAndScroll({ kind: "event", id: next.eventId })
+  })
+  const insertEventPreset = useStableCallback((presetId: IncidentId, placement: InsertPlacement) => {
+    const next = addEventFromPreset(draft, presetId, placement)
+    setDraft(next.draft)
+    selectAndScroll({ kind: "event", id: next.eventId })
+  })
+  const insertBranch = useStableCallback((placement: InsertPlacement) => {
+    const next = addAltRoute(draft, placement.mile ?? 0)
+    setDraft(next.draft)
+    selectAndScroll({ kind: "route", id: next.routeId })
+  })
+  const insertActions = useMemo<TripInsertActions>(
+    () => ({
+      onInsertBlankSite: insertBlankSite,
+      onInsertSitePreset: insertSitePreset,
+      onInsertBlankEvent: insertBlankEvent,
+      onInsertEventPreset: insertEventPreset,
+      onInsertBranch: insertBranch,
+    }),
+    [insertBlankSite, insertSitePreset, insertBlankEvent, insertEventPreset, insertBranch],
+  )
   const selectSite = (siteId: string | null) => {
     selectAndScroll(siteId ? { kind: "site", id: siteId } : null)
   }
@@ -939,22 +981,7 @@ export function TripMapEditor() {
             onMoveEvent={(eventId, mile) => setDraft((d) => moveEvent(d, eventId, mile))}
             onMoveFork={(routeId, mile) => setDraft((d) => moveRouteFork(d, routeId, mile))}
             onMoveEnd={(routeId, mile) => setDraft((d) => moveRouteEnd(d, routeId, mile))}
-            onInsertAt={(routeId, mile, kind) => {
-              const placement = { mile, route: routeId }
-              if (kind === "site") {
-                const next = addSiteFromPreset(draft, GENERIC_SITE_PRESETS[0]!, placement)
-                setDraft(next.draft)
-                selectAndScroll({ kind: "site", id: next.siteId })
-              } else if (kind === "event") {
-                const next = addBlankEvent(draft, placement)
-                setDraft(next.draft)
-                selectAndScroll({ kind: "event", id: next.eventId })
-              } else {
-                const next = addAltRoute(draft, mile)
-                setDraft(next.draft)
-                selectAndScroll({ kind: "route", id: next.routeId })
-              }
-            }}
+            insertActions={insertActions}
           />
           {fuel ? <TripFuelCurve fuel={fuel} routeMiles={miles} /> : null}
         </TripTimelineFrame>
@@ -990,28 +1017,10 @@ export function TripMapEditor() {
               setDraft((d) => removeAltRoute(d, routeId))
               if (selection?.kind === "route" && selection.id === routeId) setSelection(null)
             }}
-            onInsertBlankSite={(input, placement) => {
-              const res = addBlankSite(draft, input, placement)
-              if (!res.ok) return res.error
-              setDraft(res.draft)
-              selectAndScroll({ kind: "site", id: res.siteId })
-              return null
-            }}
-            onInsertSitePreset={(preset, placement) => {
-              const next = addSiteFromPreset(draft, preset, placement)
-              setDraft(next.draft)
-              selectAndScroll({ kind: "site", id: next.siteId })
-            }}
-            onInsertBlankEvent={(placement) => {
-              const next = addBlankEvent(draft, placement)
-              setDraft(next.draft)
-              selectAndScroll({ kind: "event", id: next.eventId })
-            }}
-            onInsertEventPreset={(presetId, placement) => {
-              const next = addEventFromPreset(draft, presetId, placement)
-              setDraft(next.draft)
-              selectAndScroll({ kind: "event", id: next.eventId })
-            }}
+            onInsertBlankSite={insertActions.onInsertBlankSite}
+            onInsertSitePreset={insertActions.onInsertSitePreset}
+            onInsertBlankEvent={insertActions.onInsertBlankEvent}
+            onInsertEventPreset={insertActions.onInsertEventPreset}
           />
         </Box>
 

@@ -1,4 +1,4 @@
-import { Box, Button, HStack, Menu, Portal, Text, Tooltip } from "@chakra-ui/react"
+import { Box, Button, HStack, Popover, Portal, Text, Tooltip } from "@chakra-ui/react"
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { LuCornerRightUp } from "react-icons/lu"
 import {
@@ -10,6 +10,8 @@ import {
   type TripMapInput,
 } from "@repo/road-trip-map"
 import { routeLabel, trackLayout, type TrackRow } from "../../tripMap/branchesDraft"
+import { gapInsertInfo } from "../../tripMap/tripBoardModel"
+import { TripInsertPanel, type TripInsertActions } from "./TripInsertPanel"
 
 export type TrackSelection =
   | { kind: "site"; id: string }
@@ -34,7 +36,8 @@ type Props = {
   onMoveFork: (routeId: string, mile: number) => void
   onMoveEnd: (routeId: string, mile: number) => void
   /** Click on an empty stretch of a route line: mile is local to that route. */
-  onInsertAt?: (routeId: string, mile: number, kind: "site" | "branch" | "event") => void
+  /** Clicking a road opens the same insert panel as the board's gap "+ Insert" (with Branch). */
+  insertActions?: TripInsertActions
 }
 
 const ROW_HEIGHT = 84
@@ -177,7 +180,7 @@ export function TripRouteTrack({
   onMoveEvent,
   onMoveFork,
   onMoveEnd,
-  onInsertAt,
+  insertActions,
 }: Props) {
   const trackRef = useRef<HTMLDivElement>(null)
   const [pinDrag, setPinDrag] = useState<{
@@ -224,10 +227,19 @@ export function TripRouteTrack({
   const pct = (shared: number) => Math.min(100, Math.max(0, (shared / scale) * 100))
   const [insertMenu, setInsertMenu] = useState<{
     routeId: string
+    /** Set when the click was on a layer's band: new stops join that layer. */
+    layer?: string
     mile: number
     x: number
     y: number
   } | null>(null)
+
+  const insertLayer = insertMenu?.layer
+    ? draft.layers?.find((l) => l.id === insertMenu.layer)
+    : undefined
+  const insertInfo = insertMenu
+    ? gapInsertInfo(draft, insertMenu.routeId, insertMenu.mile, insertMenu.mile)
+    : null
 
   const sharedAt = (clientX: number) => {
     const rect = trackRef.current?.getBoundingClientRect()
@@ -428,14 +440,22 @@ export function TripRouteTrack({
                 left={`${pct(band.row.x)}%`}
                 width={`${pct(band.row.length)}%`}
                 h="20px"
-                cursor={onInsertAt && !layer ? "copy" : undefined}
+                cursor={insertActions ? "copy" : undefined}
+                title={
+                  insertActions
+                    ? layer
+                      ? `Click to add a site or event to ${layer.name} here`
+                      : "Click to add a site, event, or branch here"
+                    : undefined
+                }
                 zIndex={1}
                 onClick={(e) => {
-                  if (!onInsertAt || layer) return
+                  if (!insertActions) return
                   const shared = sharedAt(e.clientX)
                   const local = Math.min(band.row.length, Math.max(0, shared - band.row.x))
                   setInsertMenu({
                     routeId: band.row.route,
+                    layer: layer?.id,
                     mile: Math.round(local * 10) / 10,
                     x: e.clientX,
                     y: e.clientY,
@@ -662,51 +682,51 @@ export function TripRouteTrack({
         <Text>0 mi · depart</Text>
         <Text>{scale.toFixed(1)} mi</Text>
       </HStack>
-      {insertMenu && onInsertAt ? (
-        <Menu.Root
+      {insertMenu && insertActions ? (
+        <Popover.Root
           open
           onOpenChange={(details) => {
             if (!details.open) setInsertMenu(null)
           }}
+          lazyMount
+          unmountOnExit
           positioning={{ placement: "bottom-start" }}
         >
-          <Menu.Trigger asChild>
+          <Popover.Anchor asChild>
             <Box
               position="fixed"
               left={`${insertMenu.x}px`}
               top={`${insertMenu.y}px`}
               w="1px"
               h="1px"
+              pointerEvents="none"
             />
-          </Menu.Trigger>
+          </Popover.Anchor>
           <Portal>
-            <Menu.Positioner>
-              <Menu.Content minW="180px">
-                <Text px="2" py="1" fontSize="2xs" color="fg.muted">
-                  Mile {insertMenu.mile.toFixed(1)}
-                </Text>
-                <Menu.Item
-                  value="site"
-                  onClick={() => onInsertAt(insertMenu.routeId, insertMenu.mile, "site")}
-                >
-                  📍 Site
-                </Menu.Item>
-                <Menu.Item
-                  value="branch"
-                  onClick={() => onInsertAt(insertMenu.routeId, insertMenu.mile, "branch")}
-                >
-                  🛣️ Branch
-                </Menu.Item>
-                <Menu.Item
-                  value="event"
-                  onClick={() => onInsertAt(insertMenu.routeId, insertMenu.mile, "event")}
-                >
-                  ⚡ Event
-                </Menu.Item>
-              </Menu.Content>
-            </Menu.Positioner>
+            <Popover.Positioner>
+              <Popover.Content width="300px">
+                <Popover.Body>
+                  <TripInsertPanel
+                    key={`${insertMenu.routeId}:${insertMenu.layer ?? ""}:${insertMenu.mile}`}
+                    placement={{
+                      mile: insertMenu.mile,
+                      route: insertMenu.routeId,
+                      ...(insertMenu.layer ? { layer: insertMenu.layer } : {}),
+                    }}
+                    contextLabel={insertLayer ? `${insertLayer.icon} ${insertLayer.name}` : undefined}
+                    canInsertSite={insertInfo?.canInsertSite ?? true}
+                    siteBlockedReason={insertInfo?.siteBlockedReason}
+                    // A branch can't belong to a stop layer from here; offer it on plain roads only.
+                    actions={
+                      insertMenu.layer ? { ...insertActions, onInsertBranch: undefined } : insertActions
+                    }
+                    onDone={() => setInsertMenu(null)}
+                  />
+                </Popover.Body>
+              </Popover.Content>
+            </Popover.Positioner>
           </Portal>
-        </Menu.Root>
+        </Popover.Root>
       ) : null}
     </Box>
   )

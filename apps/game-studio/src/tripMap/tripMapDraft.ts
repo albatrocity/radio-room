@@ -425,6 +425,13 @@ function mileInWidestGap(draft: TripMapInput): number {
 export type InsertPlacement = {
   mile?: number
   route?: string
+  /** Put the new site or event in this layer (ADR 0222): inert until it unlocks. */
+  layer?: string
+}
+
+/** `{ layer }` when the placement names one, for spreading into a new site or event. */
+function layerOf(placement: InsertPlacement | undefined): { layer?: string } {
+  return placement?.layer ? { layer: placement.layer } : {}
 }
 
 function normalizeRoute(route: string | undefined): string | undefined {
@@ -446,7 +453,11 @@ export function addSiteFromPreset(
       ? roundMile(Math.min(Math.max(0, placement.mile), end))
       : mileInWidestGap(draft)
   const base = siteFromPreset(preset, id, mile) as TripSiteDraft
-  const site: TripSiteDraft = route ? { ...base, route } : base
+  const site: TripSiteDraft = {
+    ...base,
+    ...(route ? { route } : {}),
+    ...(isDestination(preset.site) ? {} : layerOf(placement)),
+  }
   return { draft: { ...draft, sites: [...draft.sites, site] }, siteId: id }
 }
 
@@ -486,6 +497,7 @@ export function addBlankSite(
     icon: "📍",
     mile,
     ...(route ? { route } : {}),
+    ...layerOf(placement),
   }
   return { ok: true, draft: { ...draft, sites: [...draft.sites, site] }, siteId: slug }
 }
@@ -586,8 +598,12 @@ export function addEventFromPreset(
       ? roundMile(Math.min(Math.max(0, placement.mile), end))
       : roundMile(draftRouteMiles(draft) / 2)
   const base = eventFromPreset(presetId, id, mile)
-  const event: TripEventDraft =
-    route && eventTrigger(base) === "mile" ? { ...base, route } : base
+  const mileEvent = eventTrigger(base) === "mile"
+  const event: TripEventDraft = {
+    ...base,
+    ...(route && mileEvent ? { route } : {}),
+    ...(mileEvent ? layerOf(placement) : {}),
+  }
   return { draft: { ...draft, events: [...(draft.events ?? []), event] }, eventId: id }
 }
 
@@ -613,6 +629,7 @@ export function addBlankEvent(
     mile,
     beats: [{ at: "arrival", narrative: "Something happens on the road." }],
     ...(route ? { route } : {}),
+    ...layerOf(placement),
   }
   return { draft: { ...draft, events: [...(draft.events ?? []), event] }, eventId: id }
 }

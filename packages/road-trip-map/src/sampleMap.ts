@@ -48,7 +48,6 @@ export const SAMPLE_TRIP_MAP: TripMapInput = {
     },
     {
       id: "farmers-market",
-      presetId: "roadside-attraction",
       name: "Farmers Market",
       description: "A roadside stand with honey, peaches, and hand-lettered signs.",
       icon: "🍎",

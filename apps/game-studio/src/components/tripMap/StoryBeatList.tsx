@@ -14,7 +14,7 @@ import { DraftInput, DraftTextarea } from "./DraftField"
 import { TripOutcomesEditor } from "./TripBranchFields"
 import { TripConditionField } from "./TripConditionField"
 import type { TripCardDraft } from "../../tripMap/stableProps"
-import type { ReactNode } from "react"
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react"
 
 type AnyBeat = {
   at: StoryBeatAt
@@ -37,6 +37,28 @@ function slotKind(at: StoryBeatAt): "arrival" | "elapsed" | "departure" {
   return "elapsed"
 }
 
+/** Array indexes in display order: chronological, ties in authored order. */
+function displayOrder(list: readonly { at: StoryBeatAt }[]): number[] {
+  return list
+    .map((beat, index) => ({ beat, index }))
+    .sort((a, b) => compareBeatAt(a.beat.at, b.beat.at) || a.index - b.index)
+    .map(({ index }) => index)
+}
+
+/**
+ * Timing for a beat inserted between two neighbors so it sorts between them:
+ * the shared slot when they match, else a midpoint in minutes.
+ */
+export function beatAtBetween(before: StoryBeatAt, after: StoryBeatAt): StoryBeatAt {
+  if (before === after) return before
+  const round = (n: number) => Math.round(n * 100) / 100
+  if (typeof before === "number" && typeof after === "number") return round((before + after) / 2)
+  if (before === "arrival" && typeof after === "number") return round(after / 2)
+  if (typeof before === "number" && after === "departure") return round(before + 1)
+  // Arrival then departure: stay with arrival, right after the earlier beat.
+  return before
+}
+
 function slotLabel(at: StoryBeatAt, mode: "site" | "event"): string {
   if (at === "arrival") return mode === "site" ? "Arrival" : "Start"
   if (at === "departure") return mode === "site" ? "Departure" : "Cleared"
@@ -53,45 +75,113 @@ export function StoryBeatList<B extends AnyBeat>({
   const list = beats ?? []
   const variants = mode === "site" ? SITE_NARRATIVE_VARIANTS : NARRATIVE_VARIANTS
   const defaultVariant = mode === "site" ? "site" : "info"
-  const indexed = list
-    .map((beat, index) => ({ beat, index }))
-    .sort((a, b) => compareBeatAt(a.beat.at, b.beat.at) || a.index - b.index)
+  const order = displayOrder(list)
+  const indexed = order.map((index) => ({ beat: list[index]!, index }))
+
+  // A beat to scroll to and flash once the list re-renders in its new order.
+  const containerRef = useRef<HTMLDivElement>(null)
+  const [reveal, setReveal] = useState<{ index: number; nonce: number } | null>(null)
+  const revealBeat = (index: number) => setReveal((r) => ({ index, nonce: (r?.nonce ?? 0) + 1 }))
+  const expectGrowth = useRef(false)
+  const prevLength = useRef(list.length)
+
+  // A beat added from outside (the card's "+ Add" menu) is appended: reveal it too.
+  useEffect(() => {
+    const grew = list.length === prevLength.current + 1
+    prevLength.current = list.length
+    if (grew && !expectGrowth.current) revealBeat(list.length - 1)
+    expectGrowth.current = false
+  }, [list.length])
+
+  useEffect(() => {
+    if (!reveal) return
+    const el = containerRef.current?.querySelector<HTMLElement>(
+      `[data-beat-index="${reveal.index}"]`,
+    )
+    if (!el) return
+    el.scrollIntoView({ behavior: "smooth", block: "nearest" })
+    el.classList.remove("tb-beat-flash")
+    void el.offsetWidth // restart the animation
+    el.classList.add("tb-beat-flash")
+    const timer = window.setTimeout(() => el.classList.remove("tb-beat-flash"), 1600)
+    return () => window.clearTimeout(timer)
+  }, [reveal])
 
   const commit = (next: B[]) => onChange(next.length > 0 ? next : undefined)
 
   const patchBeat = (index: number, patch: Partial<B>) => {
     const next = list.map((b, i) => (i === index ? ({ ...b, ...patch } as B) : b))
     commit(next)
+    // A new timing that moves the beat in the list: follow it there.
+    if ("at" in patch && displayOrder(next).indexOf(index) !== order.indexOf(index)) {
+      revealBeat(index)
+    }
   }
 
   const removeBeat = (index: number) => {
     commit(list.filter((_, i) => i !== index))
   }
 
+  const blankBeat = (at: StoryBeatAt) =>
+    ({
+      at,
+      ...(mode === "site" ? { narrativeVariant: "site" as SiteNarrativeVariant } : {}),
+    }) as B
+
   const addBeat = () => {
     if (list.length >= STORY_BEATS_MAX) return
-    const nextBeat = {
-      at: "arrival" as const,
-      ...(mode === "site" ? { narrativeVariant: "site" as SiteNarrativeVariant } : {}),
-    } as B
-    commit([...list, nextBeat])
+    expectGrowth.current = true
+    commit([...list, blankBeat("arrival")])
+    revealBeat(list.length)
+  }
+
+  /** Insert right after array index `afterIndex`, timed to sort before `beforeIndex`. */
+  const insertBetween = (afterIndex: number, beforeIndex: number) => {
+    if (list.length >= STORY_BEATS_MAX) return
+    const at = beatAtBetween(list[afterIndex]!.at, list[beforeIndex]!.at)
+    // Splicing just after the earlier beat keeps it first among equal timings.
+    const position = afterIndex + 1
+    expectGrowth.current = true
+    commit([...list.slice(0, position), blankBeat(at), ...list.slice(position)])
+    revealBeat(position)
   }
 
   const keyItems = (draft.keyItems ?? []).map((k) => ({ id: k.id, name: k.name }))
 
   return (
-    <Stack gap="2">
+    <Stack gap="2" ref={containerRef}>
       {indexed.length === 0 ? (
         <Text fontSize="xs" color="fg.muted">
           No story beats yet. Add arrival, timed, or departure beats.
         </Text>
       ) : (
-        indexed.map(({ beat, index }) => {
+        indexed.map(({ beat, index }, position) => {
           const kind = slotKind(beat.at)
           const elapsed = typeof beat.at === "number" ? beat.at : 1
+          const previous = position > 0 ? indexed[position - 1] : undefined
           return (
+            <Fragment key={index}>
+            {previous ? (
+              <div className="tb-beat-insert">
+                <button
+                  type="button"
+                  className="tb-beat-insert-button"
+                  disabled={list.length >= STORY_BEATS_MAX}
+                  title={
+                    list.length >= STORY_BEATS_MAX
+                      ? `At most ${STORY_BEATS_MAX} beats`
+                      : "Insert a beat here"
+                  }
+                  aria-label="Insert a beat here"
+                  onClick={() => insertBetween(previous.index, index)}
+                >
+                  +
+                </button>
+              </div>
+            ) : null}
             <Box
-              key={index}
+              data-beat-index={index}
+              className="tb-beat"
               p="2.5"
               borderWidth="1px"
               borderRadius="md"
@@ -228,6 +318,7 @@ export function StoryBeatList<B extends AnyBeat>({
                 />
               </Stack>
             </Box>
+            </Fragment>
           )
         })
       )}

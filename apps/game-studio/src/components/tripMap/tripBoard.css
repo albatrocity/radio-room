@@ -607,3 +607,68 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* Story beat list: insert-between control and the reveal flash for a new or moved beat. */
+.tb-beat {
+  scroll-margin: 12px;
+}
+
+.tb-beat-flash {
+  animation: tb-beat-flash 1.5s ease-out;
+}
+
+@keyframes tb-beat-flash {
+  0%,
+  35% {
+    box-shadow: 0 0 0 2px var(--chakra-colors-blue-solid, #3b82f6);
+  }
+  100% {
+    box-shadow: 0 0 0 2px transparent;
+  }
+}
+
+.tb-beat-insert {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: -4px 0;
+}
+
+.tb-beat-insert::before,
+.tb-beat-insert::after {
+  content: "";
+  flex: 1;
+  border-top: 1px dashed transparent;
+  transition: border-color 0.15s;
+}
+
+.tb-beat-insert:hover::before,
+.tb-beat-insert:hover::after,
+.tb-beat-insert:focus-within::before,
+.tb-beat-insert:focus-within::after {
+  border-top-color: var(--chakra-colors-border, #d1d5db);
+}
+
+.tb-beat-insert-button {
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  border: 1px solid var(--chakra-colors-border, #d1d5db);
+  background: var(--chakra-colors-bg, #fff);
+  color: var(--chakra-colors-fg-muted, #6b7280);
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0.55;
+  transition: opacity 0.15s;
+}
+
+.tb-beat-insert:hover .tb-beat-insert-button,
+.tb-beat-insert-button:focus-visible {
+  opacity: 1;
+}
+
+.tb-beat-insert-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.25;
+}
