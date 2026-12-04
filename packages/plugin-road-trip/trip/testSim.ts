@@ -56,6 +56,25 @@ export type SimEvent = {
 
 export type SimStep = { event: SimEvent; log: TripLogEntry[]; effects: TripEffect[] }
 
+/** Snapshot of all mutable `TripSim` state for checkpoint rewind (ADR 0244). */
+export type TripSimCheckpoint = {
+  state: TripState
+  legs: Leg[]
+  log: TripLogEntry[]
+  effects: { at: number; effect: TripEffect; recipients?: string[] }[]
+  now: number
+  polls: OpenPoll[]
+  votes: Record<string, SkipVotes>
+  tallies: Record<string, number[]>
+  pollBusy: boolean
+  wallets: Record<string, number>
+  pledges: FundPayment[]
+  costScale: number
+  online: string[] | null
+  given: { userId: string; item: string; qty: number }[]
+  pollSeq: number
+}
+
 /**
  * In-memory trip runtime: the same transitions, commit, and thresholds as
  * `mutateTrip`, with schedules fired in time order. Used by tests and the
@@ -380,5 +399,46 @@ export class TripSim {
 
   signs(): string[] {
     return this.effects.flatMap(({ effect }) => (effect.type === "sign" ? [effect.title] : []))
+  }
+
+  /** Capture all mutable runtime state so it can be restored later (ADR 0244). */
+  capture(): TripSimCheckpoint {
+    return structuredClone({
+      state: this.state,
+      legs: this.legs,
+      log: this.log,
+      effects: this.effects,
+      now: this.now,
+      polls: this.polls,
+      votes: this.votes,
+      tallies: this.tallies,
+      pollBusy: this.pollBusy,
+      wallets: this.wallets,
+      pledges: this.pledges,
+      costScale: this.costScale,
+      online: this.online,
+      given: this.given,
+      pollSeq: this.pollSeq,
+    })
+  }
+
+  /** Roll back all mutable runtime state to a prior checkpoint (ADR 0244). */
+  restore(checkpoint: TripSimCheckpoint): void {
+    const copy = structuredClone(checkpoint)
+    this.state = copy.state
+    this.legs = copy.legs
+    this.log = copy.log
+    this.effects = copy.effects
+    this.now = copy.now
+    this.polls = copy.polls
+    this.votes = copy.votes
+    this.tallies = copy.tallies
+    this.pollBusy = copy.pollBusy
+    this.wallets = copy.wallets
+    this.pledges = copy.pledges
+    this.costScale = copy.costScale
+    this.online = copy.online
+    this.given = copy.given
+    this.pollSeq = copy.pollSeq
   }
 }

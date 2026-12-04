@@ -249,6 +249,7 @@ This directory contains Architectural Decision Records (ADRs) for the Listening 
 | [0241](0241-scheduler-voicemail-inbox.md) | Scheduler voicemail inbox (platform-admin REST list/hide, shared `@repo/voicemail-inbox`) | Accepted |
 | [0242](0242-segment-theme-audio.md) | Segment theme audio (public CDN `themeAudioUrl`, activation hook via bridge `playUrl` ducked sidechain) | Accepted |
 | [0243](0243-studio-navidrome-login.md) | Game Studio saves one Navidrome login in `studio-library.json`, edited from a header popover; env and daemon config remain the fallback (partially supersedes [0230](0230-studio-navidrome-snapshot.md)) | Accepted |
+| [0244](0244-trip-sim-rewind-and-auto-pace.md) | Trip simulator checkpoint rewind (`capture`/`restore`) and timed auto-play pace (`1x`–`8x`) on the sim page (amends [0221](0221-game-studio-trip-simulator.md)) | Accepted |
 
 ## Creating a New ADR
 

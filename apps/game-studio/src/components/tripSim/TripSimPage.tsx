@@ -2,24 +2,43 @@ import {
   Badge,
   Box,
   Button,
-  Field,
+  Collapsible,
   HStack,
   Heading,
+  Icon,
+  Image,
   Input,
   NativeSelect,
   SimpleGrid,
   Stack,
+  Switch,
   Text,
 } from "@chakra-ui/react"
+import { CornerUpRight, MoveUp } from "lucide-react"
 import { useEffect, useState } from "react"
 import {
   INCIDENT_PRESETS,
   TRIGGERABLE_INCIDENT_IDS,
+  interpolateFuelGallons,
+  interpolateVanMile,
+  siteShopRequest,
+  siteShopTitle,
   type TripMapInput,
   type TripMapIssue,
+  type TripSite,
 } from "@repo/road-trip-map"
-import type { TripSimRoom } from "@repo/plugin-road-trip/sim"
-import { loadDraft, parseDraft } from "../../tripMap/tripMapDraft"
+import {
+  buildTripStore,
+  conditionFacts,
+  siteShopScopeId,
+  type TripSimRoom,
+} from "@repo/plugin-road-trip/sim"
+import {
+  ROAD_SIGN_FONT,
+  roadSignColors,
+} from "../../../../web/src/components/PresentationThemes/roadSignStyle"
+import { RoadTripStripView } from "../../../../web/src/components/PluginComponents/templates/roadTrip/RoadTripStripView"
+import { loadDraft, offerCatalogFor, parseDraft } from "../../tripMap/tripMapDraft"
 import { listSavedTripMaps, loadSavedTripMap } from "../../tripMap/tripMapFiles"
 import {
   buildSimTimeline,
@@ -29,13 +48,61 @@ import {
   formatElapsed,
   type SimTimelineRow,
 } from "../../tripSim/describeTripSim"
-import { clearTripSim, loadTripSim, runTripSim, useTripSim } from "../../tripSim/tripSimStore"
+import {
+  AUTO_PACES,
+  clearTripSim,
+  loadTripSim,
+  rewindTripSim,
+  runTripSim,
+  setAutoPace,
+  toggleAutoPlay,
+  useTripSim,
+} from "../../tripSim/tripSimStore"
 
 const DRAFT_SOURCE = "__draft__"
 
 function wholeNumber(value: string): number {
   const n = Math.floor(Number(value))
   return Number.isFinite(n) && n > 0 ? n : 0
+}
+
+function SidebarSection({
+  title,
+  defaultOpen = true,
+  children,
+}: {
+  title: string
+  defaultOpen?: boolean
+  children: React.ReactNode
+}) {
+  const [open, setOpen] = useState(defaultOpen)
+  return (
+    <Box borderWidth="1px" borderRadius="md" overflow="hidden">
+      <Collapsible.Root lazyMount open={open} onOpenChange={(d) => setOpen(d.open)}>
+        <HStack justify="space-between" px="3" py="2" bg="bg.subtle">
+          <Collapsible.Trigger asChild>
+            <Button
+              variant="plain"
+              size="xs"
+              p="0"
+              h="auto"
+              flex="1"
+              justifyContent="flex-start"
+              fontSize="sm"
+              fontWeight="semibold"
+            >
+              {open ? "▾" : "▸"} {title}
+            </Button>
+          </Collapsible.Trigger>
+        </HStack>
+        <Collapsible.Content>
+          <Box p="3" borderTopWidth="1px">
+            {children}
+          </Box>
+        </Collapsible.Content>
+      </Collapsible.Root>
+    </Box>
+  )
 }
 
 function MapPicker() {
@@ -77,35 +144,36 @@ function MapPicker() {
   const errors = issues.filter((i) => i.severity === "error")
 
   return (
-    <Stack gap="3" borderWidth="1px" borderRadius="md" p="4">
-      <Heading size="sm">Map</Heading>
-      <HStack gap="2" align="end" wrap="wrap">
-        <Field.Root maxW="320px">
-          <Field.Label fontSize="xs">Source</Field.Label>
-          <NativeSelect.Root size="sm">
-            <NativeSelect.Field value={source} onChange={(e) => setSource(e.target.value)}>
-              <option value={DRAFT_SOURCE}>Trip map editor draft</option>
-              {savedIds.map((id) => (
-                <option key={id} value={id}>
-                  maps/{id}.json
-                </option>
-              ))}
-            </NativeSelect.Field>
-            <NativeSelect.Indicator />
-          </NativeSelect.Root>
-        </Field.Root>
-        <Button size="sm" onClick={() => void load()} loading={loading}>
+    <Stack gap="1.5">
+      <HStack gap="2" align="center" wrap="wrap">
+        <Text fontSize="xs" fontWeight="semibold" color="fg.muted">
+          Map
+        </Text>
+        <NativeSelect.Root size="xs" maxW="260px">
+          <NativeSelect.Field
+            aria-label="Trip map source"
+            value={source}
+            onChange={(e) => setSource(e.target.value)}
+          >
+            <option value={DRAFT_SOURCE}>Trip map editor draft</option>
+            {savedIds.map((id) => (
+              <option key={id} value={id}>
+                maps/{id}.json
+              </option>
+            ))}
+          </NativeSelect.Field>
+          <NativeSelect.Indicator />
+        </NativeSelect.Root>
+        <Button size="xs" onClick={() => void load()} loading={loading}>
           Load
         </Button>
       </HStack>
       {errors.length > 0 ? (
         <Stack gap="1">
-          <Text fontSize="sm" color="red.fg">
-            The map has errors, so the simulator didn't start. Fix them in the Trip map editor.
-          </Text>
           {errors.map((issue, i) => (
-            <Text key={`${issue.code}-${i}`} fontSize="xs" color="red.fg">
-              ✖ {issue.message}
+            <Text key={i} fontSize="xs" color="fg.error">
+              {issue.path ? `${issue.path}: ` : ""}
+              {issue.message}
             </Text>
           ))}
         </Stack>
@@ -114,14 +182,126 @@ function MapPicker() {
   )
 }
 
-function Decisions({ room }: { room: TripSimRoom }) {
+function hasDecisionToMake(room: TripSimRoom): boolean {
+  return Boolean(
+    room.poll ||
+      room.openPollSiteId() ||
+      room.openPollCounts() ||
+      room.state.fund?.mode === "voluntary" ||
+      room.state.incident ||
+      room.keyItems().length > 0 ||
+      room.tripMaps().length > 0,
+  )
+}
+
+function RoadSignPoll({ room }: { room: TripSimRoom }) {
+  const poll = room.poll
   const pollSiteId = room.openPollSiteId()
-  const pollSite = room.sim.map.sites.find((s) => s.id === pollSiteId)
-  const votes = pollSiteId ? room.votesFor(pollSiteId) : null
-  // Junction and event-choice polls (ADR 0222): counts by option.
-  const otherPoll = !pollSite ? room.openPollCounts() : null
-  const otherQuestion = !pollSite ? room.sim.polls[0]?.question : undefined
-  const layers = room.layers()
+  const counts = room.openPollCounts()
+  if (!poll || !counts) return null
+
+  const presentation = poll.presentation
+  const colors = roadSignColors(presentation?.variant)
+  const eyebrow = presentation?.eyebrow
+  const headline = presentation?.headline || poll.question
+  const isLanePoll = Boolean(pollSiteId || room.openPollTarget()?.kind === "junction")
+  const paired = counts.labels.length === 2
+
+  const voteOption = (index: number) => {
+    runTripSim((r) => {
+      if (pollSiteId) {
+        r.setVotes({ stop: index === 0 ? 1 : 0, skip: index === 1 ? 1 : 0 })
+      } else {
+        r.setTally(counts.labels.map((_, j) => (j === index ? 1 : 0)))
+      }
+      return r.step()
+    })
+  }
+
+  return (
+    <Stack gap="2.5">
+      <Box bg={colors.bg} color={colors.fg} borderRadius="md" p="3px">
+        <HStack
+          gap="2"
+          px="2.5"
+          py="1.5"
+          borderRadius="sm"
+          borderWidth="1.5px"
+          borderColor={colors.rule}
+          align="center"
+        >
+          {presentation?.icon ? (
+            <Text as="span" fontSize="xl" lineHeight={1} flexShrink={0} aria-hidden>
+              {presentation.icon}
+            </Text>
+          ) : null}
+          <Box flex={1} minW={0} fontFamily={ROAD_SIGN_FONT} lineHeight="short">
+            {eyebrow ? (
+              <Text fontSize="xs" fontWeight="bold" letterSpacing="0.06em">
+                {eyebrow}
+              </Text>
+            ) : null}
+            <Text
+              fontSize="md"
+              fontWeight="bold"
+              letterSpacing="0.04em"
+              textTransform="uppercase"
+              lineClamp={2}
+            >
+              {headline}
+            </Text>
+            {presentation?.body ? (
+              <Text
+                fontSize="xs"
+                fontWeight="medium"
+                letterSpacing="normal"
+                textTransform="none"
+                lineClamp={3}
+              >
+                {presentation.body}
+              </Text>
+            ) : null}
+          </Box>
+          {presentation?.imageUrl ? (
+            <Image
+              src={presentation.imageUrl}
+              alt=""
+              boxSize="40px"
+              objectFit="cover"
+              borderRadius="sm"
+              flexShrink={0}
+            />
+          ) : null}
+        </HStack>
+      </Box>
+
+      <SimpleGrid columns={paired ? 2 : 1} gap="2">
+        {counts.labels.map((label, i) => (
+          <Button
+            key={label}
+            size="sm"
+            variant="outline"
+            justifyContent="flex-start"
+            onClick={() => voteOption(i)}
+          >
+            {isLanePoll ? (
+              <Icon as={i === 0 ? CornerUpRight : MoveUp} boxSize="4" aria-hidden />
+            ) : null}
+            {label}
+          </Button>
+        ))}
+      </SimpleGrid>
+
+      <Text fontSize="xs" color="fg.muted">
+        {presentation?.footnote
+          ? `${presentation.footnote} · Click an option to vote and advance.`
+          : "Click an option to cast 1 vote and advance. Use Next event with no vote for the default."}
+      </Text>
+    </Stack>
+  )
+}
+
+function Decisions({ room }: { room: TripSimRoom }) {
   const tripMaps = room.tripMaps()
   const keys = room.keyItems()
   const fund = room.state.fund
@@ -129,119 +309,9 @@ function Decisions({ room }: { room: TripSimRoom }) {
   const incident = room.state.incident
   const [pledge, setPledge] = useState("10")
 
-  if (
-    !pollSite &&
-    !otherPoll &&
-    !(fund?.mode === "voluntary") &&
-    !incident &&
-    layers.length === 0 &&
-    tripMaps.length === 0 &&
-    keys.length === 0
-  ) {
-    return (
-      <Text fontSize="sm" color="fg.muted">
-        Nothing to decide right now. Exit polls, voluntary funds, and incidents show their controls
-        here.
-      </Text>
-    )
-  }
-
   return (
     <Stack gap="4">
-      {pollSite && votes ? (
-        <Stack gap="2">
-          <Text fontSize="sm" fontWeight="semibold">
-            Exit poll: {pollSite.name}
-          </Text>
-          <Text fontSize="xs" color="fg.muted">
-            The poll closes with these votes on the step that closes it. A tie or no votes uses the
-            site's default.
-          </Text>
-          <HStack gap="3">
-            <Field.Root maxW="120px">
-              <Field.Label fontSize="xs">Pull off</Field.Label>
-              <Input
-                size="sm"
-                type="number"
-                min={0}
-                value={votes.stop}
-                onChange={(e) =>
-                  runTripSim((r) => r.setVotes({ ...votes, stop: wholeNumber(e.target.value) }))
-                }
-              />
-            </Field.Root>
-            <Field.Root maxW="120px">
-              <Field.Label fontSize="xs">Keep driving</Field.Label>
-              <Input
-                size="sm"
-                type="number"
-                min={0}
-                value={votes.skip}
-                onChange={(e) =>
-                  runTripSim((r) => r.setVotes({ ...votes, skip: wholeNumber(e.target.value) }))
-                }
-              />
-            </Field.Root>
-          </HStack>
-        </Stack>
-      ) : null}
-
-      {otherPoll ? (
-        <Stack gap="2">
-          <Text fontSize="sm" fontWeight="semibold">
-            Poll: {otherQuestion}
-          </Text>
-          <Text fontSize="xs" color="fg.muted">
-            The poll closes with these votes on the step that closes it. A tie or no votes uses the
-            default.
-          </Text>
-          <HStack gap="3" wrap="wrap">
-            {otherPoll.labels.map((label, i) => (
-              <Field.Root key={label} maxW="140px">
-                <Field.Label fontSize="xs">{label}</Field.Label>
-                <Input
-                  size="sm"
-                  type="number"
-                  min={0}
-                  value={otherPoll.counts[i] ?? 0}
-                  onChange={(e) =>
-                    runTripSim((r) =>
-                      r.setTally(
-                        otherPoll.labels.map((_, j) =>
-                          j === i ? wholeNumber(e.target.value) : (otherPoll.counts[j] ?? 0),
-                        ),
-                      ),
-                    )
-                  }
-                />
-              </Field.Root>
-            ))}
-          </HStack>
-        </Stack>
-      ) : null}
-
-      {layers.length > 0 ? (
-        <Stack gap="2">
-          <Text fontSize="sm" fontWeight="semibold">
-            Layers
-          </Text>
-          <HStack gap="2" wrap="wrap">
-            {layers.map((layer) => (
-              <Button
-                key={layer.id}
-                size="sm"
-                variant={layer.unlocked ? "solid" : "outline"}
-                onClick={() => runTripSim((r) => r.toggleLayer(layer.id))}
-              >
-                {layer.icon} {layer.name}: {layer.unlocked ? "unlocked" : "locked"}
-              </Button>
-            ))}
-          </HStack>
-          <Text fontSize="xs" color="fg.muted">
-            Toggle as the host would. Stops already behind the van are missed when a layer unlocks.
-          </Text>
-        </Stack>
-      ) : null}
+      <RoadSignPoll room={room} />
 
       {keys.length > 0 ? (
         <Stack gap="2">
@@ -351,6 +421,196 @@ function Decisions({ room }: { room: TripSimRoom }) {
   )
 }
 
+function LayersSidebar({ room }: { room: TripSimRoom }) {
+  const layers = room.layers()
+  return (
+    <SidebarSection title={`Layers (${layers.length})`} defaultOpen>
+      {layers.length === 0 ? (
+        <Text fontSize="xs" color="fg.muted">
+          This map has no layers.
+        </Text>
+      ) : (
+        <Stack gap="2">
+          {layers.map((layer) => (
+            <HStack key={layer.id} justify="space-between" gap="2">
+              <Text fontSize="sm" truncate>
+                {layer.icon} {layer.name}
+              </Text>
+              <Switch.Root
+                size="sm"
+                checked={layer.unlocked}
+                onCheckedChange={() => runTripSim((r) => r.toggleLayer(layer.id))}
+              >
+                <Switch.HiddenInput />
+                <Switch.Control>
+                  <Switch.Thumb />
+                </Switch.Control>
+                <Switch.Label fontSize="xs" color="fg.muted" minW="54px">
+                  {layer.unlocked ? "Unlocked" : "Locked"}
+                </Switch.Label>
+              </Switch.Root>
+            </HStack>
+          ))}
+          <Text fontSize="xs" color="fg.muted">
+            Toggle as the host would. Stops already behind the van are missed when a layer unlocks.
+          </Text>
+        </Stack>
+      )}
+    </SidebarSection>
+  )
+}
+
+function activeShopSite(room: TripSimRoom): TripSite | null {
+  const scopeId = room.state.shopScopeId ?? room.openShopScopeId
+  if (scopeId) {
+    const byScope = room.sim.map.sites.find(
+      (s) => siteShopScopeId(room.state.tripId, s.id) === scopeId,
+    )
+    if (byScope) return byScope
+  }
+  const parkedId = room.state.blockers.find((b) => b.kind === "parked")?.siteId
+  if (!parkedId) return null
+  return room.sim.map.sites.find((s) => s.id === parkedId) ?? null
+}
+
+function RecordPicksList({
+  picks,
+}: {
+  picks: readonly { id: string; title: string; artist: string; format?: string }[]
+}) {
+  const [open, setOpen] = useState(false)
+  return (
+    <Collapsible.Root lazyMount open={open} onOpenChange={(d) => setOpen(d.open)}>
+      <Collapsible.Trigger asChild>
+        <Button
+          variant="plain"
+          size="xs"
+          p="0"
+          h="auto"
+          fontSize="xs"
+          color="fg.muted"
+          fontWeight="medium"
+        >
+          {open ? "▾" : "▸"} Record picks ({picks.length})
+        </Button>
+      </Collapsible.Trigger>
+      <Collapsible.Content>
+        <Stack gap="1" pt="1.5" pl="2" borderLeftWidth="1px">
+          {picks.map((pick, i) => (
+            <Text key={`${pick.id}:${i}`} fontSize="xs" lineHeight="short">
+              <Text as="span" fontWeight="medium">
+                {pick.title}
+              </Text>
+              <Text as="span" color="fg.muted">
+                {" "}
+                — {pick.artist}
+              </Text>
+              {pick.format ? (
+                <Text as="span" color="fg.muted">
+                  {" "}
+                  ({pick.format})
+                </Text>
+              ) : null}
+            </Text>
+          ))}
+        </Stack>
+      </Collapsible.Content>
+    </Collapsible.Root>
+  )
+}
+
+function ShopSidebar({ room }: { room: TripSimRoom }) {
+  const site = activeShopSite(room)
+  const facts = conditionFacts(room.state)
+  const catalog = offerCatalogFor(room.sim.map)
+  const byId = new Map(catalog.map((o) => [o.definitionId, o]))
+
+  if (!site) {
+    return (
+      <SidebarSection title="Shop" defaultOpen>
+        <Text fontSize="xs" color="fg.muted">
+          No site shop open. Park at a stop to inspect its offerings.
+        </Text>
+      </SidebarSection>
+    )
+  }
+
+  const request = siteShopRequest(site, facts)
+  const authoredOffers = site.shop?.offers ?? []
+  const availableIds = new Set((request?.offers ?? []).map((o) => o.definitionId))
+  const physicalMedia = site.services?.physicalMedia
+  const hasAny = authoredOffers.length > 0 || !!request?.physicalMedia
+
+  return (
+    <SidebarSection title={`Shop · ${siteShopTitle(site)}`} defaultOpen>
+      {!hasAny ? (
+        <Text fontSize="xs" color="fg.muted">
+          {site.name} has no shop offerings.
+        </Text>
+      ) : (
+        <Stack gap="2">
+          {authoredOffers.length > 0 ? (
+            <Stack gap="1.5">
+              {authoredOffers.map((offer, i) => {
+                const info = byId.get(offer.definitionId)
+                const available = availableIds.has(offer.definitionId)
+                const price = offer.basePrice ?? info?.coinValue
+                return (
+                  <HStack
+                    key={`${offer.definitionId}:${i}`}
+                    justify="space-between"
+                    gap="2"
+                    fontSize="xs"
+                    opacity={available ? 1 : 0.55}
+                  >
+                    <Text truncate>
+                      {info?.name ?? offer.definitionId}
+                      {!available ? " (hidden)" : ""}
+                    </Text>
+                    <Text color="fg.muted" fontFamily="mono" flexShrink={0}>
+                      {price !== undefined ? `${price}c` : "—"}
+                    </Text>
+                  </HStack>
+                )
+              })}
+            </Stack>
+          ) : null}
+
+          {request?.physicalMedia ? (() => {
+            const picks =
+              physicalMedia && "picks" in physicalMedia ? physicalMedia.picks : undefined
+            return (
+              <Stack gap="1">
+                <Text fontSize="xs" color="fg.muted">
+                  Record bin:
+                  {physicalMedia?.library ? " library carry" : ""}
+                  {picks?.length
+                    ? `${physicalMedia?.library ? " +" : ""} ${picks.length} pick${picks.length === 1 ? "" : "s"}`
+                    : ""}
+                </Text>
+                {picks && picks.length > 0 ? <RecordPicksList picks={picks} /> : null}
+              </Stack>
+            )
+          })() : null}
+
+          {site.shop?.sample ? (
+            <Text fontSize="xs" color="fg.muted">
+              Samples {site.shop.sample.count} offer{site.shop.sample.count === 1 ? "" : "s"} per
+              visit
+            </Text>
+          ) : null}
+
+          {site.shop?.buybackRate !== undefined ? (
+            <Text fontSize="xs" color="fg.muted">
+              Buyback: {Math.round(site.shop.buybackRate * 100)}%
+            </Text>
+          ) : null}
+        </Stack>
+      )}
+    </SidebarSection>
+  )
+}
+
 function TimelineRow({
   row,
   departedAt,
@@ -389,13 +649,35 @@ function TimelineRow({
   )
 }
 
-function SimPanel({ room }: { room: TripSimRoom }) {
+function SimPanel({
+  room,
+  canRewind,
+  autoPlaying,
+  autoPace,
+  autoSimNow,
+}: {
+  room: TripSimRoom
+  canRewind: boolean
+  autoPlaying: boolean
+  autoPace: number
+  autoSimNow: number | null
+}) {
   const { state, sim } = room
   const heldKeys = describeVanKeys(room.keyItems())
   const next = room.peekNext()
-  const driving = state.status === "driving"
   const departedAt = state.departedAt
+  const driving = state.status === "driving"
   const timeline = buildSimTimeline(room.log, sim.effects)
+
+  const displayNow = autoPlaying && autoSimNow !== null ? autoSimNow : sim.now
+  const fund = sim.state.fund
+  const stripStore = buildTripStore(sim.state, sim.map, sim.current, displayNow, {
+    costScale: sim.costScale,
+    ...(fund?.mode === "voluntary" ? { poolRaised: room.poolRaised() } : {}),
+    log: sim.log,
+  })
+  const displayMile = interpolateVanMile(stripStore, displayNow)
+  const displayGallons = interpolateFuelGallons(stripStore, displayNow)
 
   return (
     <Stack gap="4">
@@ -405,12 +687,15 @@ function SimPanel({ room }: { room: TripSimRoom }) {
             <Heading size="sm">{state.map.title}</Heading>
             <Badge>{state.status}</Badge>
           </HStack>
-          <HStack gap="2">
+          <HStack gap="2" wrap="wrap">
             {state.status === "loaded" ? (
               <Button size="sm" onClick={() => runTripSim((r) => r.depart())}>
                 Depart
               </Button>
             ) : null}
+            <Button size="sm" variant="outline" disabled={!canRewind} onClick={rewindTripSim}>
+              Previous
+            </Button>
             <Button
               size="sm"
               colorPalette="blue"
@@ -419,6 +704,29 @@ function SimPanel({ room }: { room: TripSimRoom }) {
             >
               Next event
             </Button>
+            <Button
+              size="sm"
+              variant={autoPlaying ? "solid" : "outline"}
+              colorPalette={autoPlaying ? "orange" : undefined}
+              disabled={!autoPlaying && (!driving || !next)}
+              onClick={toggleAutoPlay}
+            >
+              {autoPlaying ? "Pause" : "Play"}
+            </Button>
+            <NativeSelect.Root size="sm" w="84px">
+              <NativeSelect.Field
+                aria-label="Auto-play pace"
+                value={String(autoPace)}
+                onChange={(e) => setAutoPace(Number(e.target.value))}
+              >
+                {AUTO_PACES.map((pace) => (
+                  <option key={pace} value={pace}>
+                    {pace}x
+                  </option>
+                ))}
+              </NativeSelect.Field>
+              <NativeSelect.Indicator />
+            </NativeSelect.Root>
             {driving ? (
               <Button size="sm" variant="outline" onClick={() => runTripSim((r) => r.endTrip())}>
                 End trip
@@ -429,28 +737,44 @@ function SimPanel({ room }: { room: TripSimRoom }) {
             </Button>
           </HStack>
         </HStack>
-        {heldKeys ? <Text fontSize="sm">In the van: {heldKeys}</Text> : null}
+
+        <RoadTripStripView
+          trip={stripStore}
+          mile={displayMile}
+          gallons={displayGallons}
+          now={displayNow}
+          animationsEnabled={autoPlaying}
+        />
+
         <SimpleGrid columns={{ base: 2, md: 4 }} gap="3">
-          <Stat label="Sim clock" value={formatClock(sim.now)} />
+          <Stat label="Sim clock" value={formatClock(displayNow)} />
           <Stat
             label="Since departure"
-            value={departedAt !== undefined ? `T+${formatElapsed(sim.now - departedAt)}` : "—"}
+            value={departedAt !== undefined ? formatElapsed(displayNow - departedAt) : "—"}
           />
-          <Stat label="Mile" value={`${room.mile().toFixed(1)} / ${state.routeMiles.toFixed(1)}`} />
+          <Stat
+            label="Mile"
+            value={`${displayMile.toFixed(1)} / ${state.routeMiles.toFixed(1)}`}
+          />
           <Stat label="Speed" value={`${Math.round(sim.current.mph)} mph`} />
         </SimpleGrid>
-        <Box>
+
+        <Text fontSize="xs" color="fg.muted">
+          {next
+            ? `Next: ${describeSimEvent(next, sim.map, state)} (at ${formatClock(next.at)}${
+                departedAt !== undefined ? `, T+${formatElapsed(next.at - departedAt)}` : ""
+              })`
+            : state.status === "loaded"
+              ? "Click Depart to put the van on the road."
+              : "No pending events."}
+        </Text>
+
+        {heldKeys ? (
           <Text fontSize="xs" color="fg.muted">
-            Next event
+            In the van: {heldKeys}
           </Text>
-          <Text fontSize="sm">
-            {next
-              ? `${describeSimEvent(next, sim.map, state)} · in ${formatElapsed(next.at - sim.now)} (${formatClock(next.at)})`
-              : state.status === "loaded"
-                ? "Depart to start the timeline."
-                : "Nothing pending."}
-          </Text>
-        </Box>
+        ) : null}
+
         {driving ? (
           <HStack gap="2" wrap="wrap">
             <Text fontSize="xs" color="fg.muted">
@@ -470,25 +794,31 @@ function SimPanel({ room }: { room: TripSimRoom }) {
         ) : null}
       </Stack>
 
-      <SimpleGrid columns={{ base: 1, md: 2 }} gap="4">
-        <Stack gap="3" borderWidth="1px" borderRadius="md" p="4">
-          <Heading size="sm">Decisions</Heading>
-          <Decisions room={room} />
+      <SimpleGrid columns={{ base: 1, lg: 3 }} gap="4" alignItems="start">
+        <Stack gap="4" gridColumn={{ lg: "span 2" }}>
+          {hasDecisionToMake(room) ? (
+            <Stack gap="3" borderWidth="1px" borderRadius="md" p="4">
+              <Heading size="sm">Decisions</Heading>
+              <Decisions room={room} />
+            </Stack>
+          ) : null}
+          <Stack gap="2" borderWidth="1px" borderRadius="md" p="4" maxH="420px" overflowY="auto">
+            <Heading size="sm">Timeline</Heading>
+            {timeline.length === 0 ? (
+              <Text fontSize="sm" color="fg.muted">
+                Nothing logged yet.
+              </Text>
+            ) : (
+              [...timeline].reverse().map((row, i) => (
+                <TimelineRow key={`${row.kind}:${timeline.length - i}`} row={row} departedAt={departedAt} />
+              ))
+            )}
+          </Stack>
         </Stack>
-        <Stack gap="2" borderWidth="1px" borderRadius="md" p="4" maxH="420px" overflowY="auto">
-          <Heading size="sm">Timeline</Heading>
-          <Text fontSize="xs" color="fg.muted">
-            Stops and incidents, plus narrative prose and sound effects as they fire.
-          </Text>
-          {timeline.length === 0 ? (
-            <Text fontSize="sm" color="fg.muted">
-              No events yet.
-            </Text>
-          ) : (
-            [...timeline].reverse().map((row, i) => (
-              <TimelineRow key={`${row.kind}-${row.at}-${i}`} row={row} departedAt={departedAt} />
-            ))
-          )}
+
+        <Stack gap="3" position={{ lg: "sticky" }} top="4">
+          <LayersSidebar room={room} />
+          <ShopSidebar room={room} />
         </Stack>
       </SimpleGrid>
     </Stack>
@@ -501,30 +831,28 @@ function Stat({ label, value }: { label: string; value: string }) {
       <Text fontSize="xs" color="fg.muted">
         {label}
       </Text>
-      <Text fontSize="sm" fontFamily="mono">
+      <Text fontSize="sm" fontWeight="medium" fontFamily="mono">
         {value}
       </Text>
     </Box>
   )
 }
 
-/**
- * Trip simulator (ADR 0221): step a Trip Map one timeline event at a time with
- * the real trip runtime, and mirror each step into the Room UI preview through
- * studio-bridge. Decisions are made here; the room is read-only.
- */
 export function TripSimPage() {
-  const { room } = useTripSim()
+  const { room, canRewind, autoPlaying, autoPace, autoSimNow } = useTripSim()
 
   return (
-    <Stack gap="4">
-      <Text fontSize="sm" color="fg.muted">
-        Load a map, depart, and step through its timeline. Each step updates{" "}
-        <code>studio-room</code> in the Room UI preview (run <code>make game-studio</code>). Votes,
-        chip-ins, and item uses in the room don't change the simulation; make them here.
-      </Text>
+    <Stack gap="3">
       <MapPicker />
-      {room ? <SimPanel room={room} /> : null}
+      {room ? (
+        <SimPanel
+          room={room}
+          canRewind={canRewind}
+          autoPlaying={autoPlaying}
+          autoPace={autoPace}
+          autoSimNow={autoSimNow}
+        />
+      ) : null}
     </Stack>
   )
 }

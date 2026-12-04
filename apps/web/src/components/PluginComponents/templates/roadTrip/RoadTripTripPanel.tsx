@@ -10,6 +10,7 @@ import ScrollShadowViewport from "../../../ScrollShadowViewport"
 import { useOpenTabDetail } from "../../../Modals/GameState/useOpenTabDetail"
 import type { RoadTripTripPanelComponentProps } from "../../../../types/PluginComponent"
 import { usePluginComponentContext } from "../../context"
+import { useAnimationsEnabled } from "../../../../hooks/useReducedMotion"
 import { TripRouteLine } from "./TripRouteLine"
 import {
   DEFAULT_TRIP_KEY,
@@ -129,6 +130,7 @@ export function RoadTripTripPanelTemplateComponent({
     `${pluginName ?? "road-trip"}:${tripKey}`,
     trip ? vanPhase(trip, mile) : null,
   )
+  const animationsEnabled = useAnimationsEnabled()
   const { scrollRef, contentRef } = useStickToBottom({ initial: "instant", resize: "instant" })
 
   if (!trip) {
@@ -170,7 +172,13 @@ export function RoadTripTripPanelTemplateComponent({
             </Stack>
 
             <Box px={1}>
-              <TripRouteLine trip={trip} mile={mile} size="md" motion={motion} />
+              <TripRouteLine
+                trip={trip}
+                mile={mile}
+                size="md"
+                motion={motion}
+                animationsEnabled={animationsEnabled}
+              />
             </Box>
 
             {context !== trip.mapTitle && context !== title ? (

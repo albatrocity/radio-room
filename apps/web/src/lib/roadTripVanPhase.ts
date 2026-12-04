@@ -330,3 +330,47 @@ export function stripReadout(
       return { status: VAN_PHASE_LABEL.ended }
   }
 }
+
+export type VanFlourish = "depart" | "park" | "hold"
+
+export const VAN_FLOURISH_MS: Record<VanFlourish, number> = {
+  depart: 700,
+  park: 700,
+  hold: 420,
+}
+
+export type VanMotion = {
+  /** Null until the first sync; fall back to the store's phase. */
+  phase: VanPhase | null
+  flourish: VanFlourish | null
+  flourishId: number
+}
+
+export type FuelView = {
+  gallons: number
+  tank: number
+  /** 0–1 */
+  fraction: number
+  low: boolean
+  empty: boolean
+  /** Miles left at the driving burn; null when the map burns no fuel. */
+  rangeMiles: number | null
+}
+
+export function fuelView(trip: TripStore, gallons: number): FuelView {
+  const { tank, lowPct } = trip.fuel
+  const fraction = tank > 0 ? Math.min(1, Math.max(0, gallons / tank)) : 0
+  const gpm = trip.fuel.drivingGallonsPerMile
+  return {
+    gallons,
+    tank,
+    fraction,
+    low: fraction < lowPct,
+    empty: gallons <= 0,
+    rangeMiles: gpm > 0 ? gallons / gpm : null,
+  }
+}
+
+export function sitePin(site: TripStoreSite): string {
+  return site.state === "unrevealed" ? "?" : (site.icon ?? "📍")
+}

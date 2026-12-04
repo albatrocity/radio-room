@@ -2,15 +2,9 @@ import { useEffect } from "react"
 import { useSelector } from "@xstate/react"
 import { ensureRoadTripVanMotionActor } from "../../../../actors/roadTripVanMotionRegistry"
 import { useAnimationsEnabled } from "../../../../hooks/useReducedMotion"
-import type { VanFlourish } from "../../../../machines/roadTripVanMotionMachine"
-import type { VanPhase } from "../../../../lib/roadTripVanPhase"
+import type { VanMotion, VanPhase } from "../../../../lib/roadTripVanPhase"
 
-export type VanMotion = {
-  /** Null until the first sync; fall back to the store's phase. */
-  phase: VanPhase | null
-  flourish: VanFlourish | null
-  flourishId: number
-}
+export type { VanMotion }
 
 /** Shared van motion for this trip; syncs `phase` only when it changes. */
 export function useRoadTripVanMotion(key: string, phase: VanPhase | null): VanMotion {

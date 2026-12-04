@@ -21,8 +21,8 @@ import { poolCardView } from "../presenters"
 import { dispatch, targetKey, type VoteTarget } from "./flow"
 import { buildStatusLines, buildTripStore } from "./projection"
 import { conditionFacts, type SkipVotes, type TripLogEntry } from "./state"
-import { TripSim, type OpenPoll, type SimEvent, type SimStep } from "./testSim"
-import { fundPoolTitle, giveItemsSign, narrateMessageMeta } from "./helpers"
+import { TripSim, type OpenPoll, type SimEvent, type SimStep, type TripSimCheckpoint } from "./testSim"
+import { fundPoolTitle, giveItemsSign, narrateMessageMeta, siteShopScopeId } from "./helpers"
 import { depart, endTrip, type TripEffect } from "./transitions"
 import { skipIncidentStep, triggerIncident, useIncidentItem } from "./incidents"
 import { layersToUnlock, openTripMap } from "./guide"
@@ -181,6 +181,19 @@ function tally(poll: Poll, counts: number[], closedAt: number): PollHistoryEntry
 export type SimShops = {
   open(request: OpenRoomShopRequest): void
   close(scopeId: string): void
+}
+
+/** Snapshot of all mutable `TripSimRoom` state for checkpoint rewind (ADR 0244). */
+export type TripSimRoomCheckpoint = {
+  sim: TripSimCheckpoint
+  messages: ChatMessage[]
+  sounds: { url: string }[]
+  poll: Poll | null
+  lastClosedPoll: PollHistoryEntry | null
+  effectCursor: number
+  lastMessageAt: number
+  openPoll: OpenPoll | null
+  openShopScopeId: string | null
 }
 
 /**
@@ -496,6 +509,51 @@ export class TripSimRoom {
     if (!this.shops || !this.openShopScopeId) return
     this.shops.close(this.openShopScopeId)
     this.openShopScopeId = null
+  }
+
+  /** Capture all mutable simulator + room state for rewind (ADR 0244). */
+  capture(): TripSimRoomCheckpoint {
+    return structuredClone({
+      sim: this.sim.capture(),
+      messages: this.messages,
+      sounds: this.sounds,
+      poll: this.poll,
+      lastClosedPoll: this.lastClosedPoll,
+      effectCursor: this.effectCursor,
+      lastMessageAt: this.lastMessageAt,
+      openPoll: this.openPoll,
+      openShopScopeId: this.openShopScopeId,
+    })
+  }
+
+  /** Restore a prior checkpoint and resync any sandbox shop round (ADR 0244). */
+  restore(checkpoint: TripSimRoomCheckpoint): void {
+    const prevShopScopeId = this.openShopScopeId
+    const copy = structuredClone(checkpoint)
+    this.sim.restore(copy.sim)
+    this.messages = copy.messages
+    this.sounds = copy.sounds
+    this.poll = copy.poll
+    this.lastClosedPoll = copy.lastClosedPoll
+    this.effectCursor = copy.effectCursor
+    this.lastMessageAt = copy.lastMessageAt
+    this.openPoll = copy.openPoll
+    this.openShopScopeId = copy.openShopScopeId
+    if (this.shops) {
+      if (prevShopScopeId && prevShopScopeId !== this.openShopScopeId) {
+        this.shops.close(prevShopScopeId)
+      }
+      if (this.openShopScopeId && this.openShopScopeId !== prevShopScopeId) {
+        const site = this.sim.map.sites.find(
+          (s) => siteShopScopeId(this.state.tripId, s.id) === this.openShopScopeId,
+        )
+        const request = site
+          ? siteOpenRoomShopRequest(site, this.openShopScopeId, conditionFacts(this.sim.state))
+          : null
+        if (request) this.shops.open(request)
+      }
+    }
+    this.version++
   }
 
   private syncPoll(): void {

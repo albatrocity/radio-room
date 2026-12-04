@@ -1,13 +1,7 @@
 import { assign, enqueueActions, setup } from "xstate"
-import type { VanPhase } from "../lib/roadTripVanPhase"
+import { VAN_FLOURISH_MS, type VanFlourish, type VanPhase } from "../lib/roadTripVanPhase"
 
-export type VanFlourish = "depart" | "park" | "hold"
-
-export const VAN_FLOURISH_MS: Record<VanFlourish, number> = {
-  depart: 700,
-  park: 700,
-  hold: 420,
-}
+export { VAN_FLOURISH_MS, type VanFlourish }
 
 export interface RoadTripVanMotionContext {
   animationsEnabled: boolean

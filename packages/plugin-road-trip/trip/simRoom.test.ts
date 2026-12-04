@@ -263,3 +263,60 @@ describe("TripSimRoom key items and handouts (ADR 0230)", () => {
     expect(sim.messages.map((m) => m.meta?.title)).toContain(`${userId} got Fix-a-Flat`)
   })
 })
+
+describe("TripSimRoom checkpoints and one-vote stepping (ADR 0244)", () => {
+  it("restores mile, log, votes, layer phase, and shop scope from a checkpoint", () => {
+    const opened: OpenRoomShopRequest[] = []
+    const closed: string[] = []
+    let wall = T0
+    const sim = new TripSimRoom(SAMPLE_BRANCH_MAP, {
+      roomId: "studio-room",
+      clock: () => (wall += 10),
+      shops: {
+        open: (req) => opened.push(req),
+        close: (scopeId) => closed.push(scopeId),
+      },
+    })
+    sim.depart()
+    // Step until the first poll opens
+    for (let i = 0; i < 30 && !sim.openPollTarget(); i++) sim.step()
+    const layerId = sim.layers()[0]!.id
+    const saved = sim.capture()
+    const savedMile = sim.mile()
+    const savedLogLen = sim.log.length
+    const savedPollSiteId = sim.openPollSiteId()
+    const savedLayerUnlocked = sim.layers()[0]!.unlocked
+    const savedShopScope = sim.openShopScopeId
+
+    // Mutate: unlock layer, cast a vote, step forward until parked with a shop open
+    sim.toggleLayer(layerId)
+    expect(sim.layers()[0]!.unlocked).toBe(!savedLayerUnlocked)
+    if (savedPollSiteId) sim.setVotes({ stop: 1, skip: 0 })
+    for (let i = 0; i < 40 && !sim.openShopScopeId; i++) sim.step()
+    const shopOpenedScope = sim.openShopScopeId
+    expect(sim.log.length).toBeGreaterThan(savedLogLen)
+
+    // Restore and verify everything rolls back and closes the opened shop
+    sim.restore(saved)
+    expect(sim.mile()).toBe(savedMile)
+    expect(sim.log.length).toBe(savedLogLen)
+    expect(sim.layers()[0]!.unlocked).toBe(savedLayerUnlocked)
+    expect(sim.openShopScopeId).toBe(savedShopScope)
+    if (savedPollSiteId) expect(sim.votesFor(savedPollSiteId)).toEqual({ stop: 0, skip: 0 })
+    if (shopOpenedScope) expect(closed).toContain(shopOpenedScope)
+  })
+
+  it("closes an exit poll with tally [1, 0] when casting one vote then stepping", () => {
+    const { sim } = room()
+    sim.depart()
+    for (let i = 0; i < 20 && !sim.openPollSiteId(); i++) sim.step()
+    const siteId = sim.openPollSiteId()
+    expect(siteId).toBeTruthy()
+    sim.setVotes({ stop: 1, skip: 0 })
+    sim.step()
+    expect(sim.openPollSiteId()).toBeNull()
+    expect(sim.lastClosedPoll?.results.totalVotes).toBe(1)
+    const optionTallies = Object.values(sim.lastClosedPoll?.results.optionTallies ?? {})
+    expect(optionTallies).toEqual([1, 0])
+  })
+})

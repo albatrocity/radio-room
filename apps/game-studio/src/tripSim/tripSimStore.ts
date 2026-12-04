@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react"
-import { TripSimRoom, type SimShops } from "@repo/plugin-road-trip/sim"
+import { TripSimRoom, type SimShops, type TripSimRoomCheckpoint } from "@repo/plugin-road-trip/sim"
 import {
   ROAD_TRIP_PLUGIN_NAME,
   roadTripItemId,
@@ -13,11 +13,20 @@ import { getStudio } from "../studio/studioEnvironment"
 import { startStudioGameSession } from "../studio/studioActions"
 import { postTripSim } from "./tripSimBridge"
 
+export const AUTO_PACES = [1, 1.5, 2, 4, 8] as const
+const AUTO_TICK_MS = 250
+
 /**
  * The loaded trip simulation, kept outside React so it survives switching
- * studio pages. Every change is published to studio-bridge.
+ * studio pages. Every committed change is published to studio-bridge.
  */
 let room: TripSimRoom | null = null
+let checkpoints: TripSimRoomCheckpoint[] = []
+let autoPlaying = false
+let autoPace: number = 1
+let autoSimNow: number | null = null
+let autoLastWall = 0
+let autoTimer: ReturnType<typeof setInterval> | null = null
 let version = 0
 const listeners = new Set<() => void>()
 
@@ -25,10 +34,82 @@ function bridgeUrl(): string {
   return import.meta.env.VITE_STUDIO_BRIDGE_URL ?? "http://127.0.0.1:3099"
 }
 
-function notify(): void {
+function notifyLocal(): void {
   version++
   for (const listener of listeners) listener()
+}
+
+function notify(): void {
+  notifyLocal()
   void postTripSim(bridgeUrl(), STUDIO_ROOM_ID, room ? room.snapshot() : null)
+}
+
+function stopAutoTimer(): void {
+  if (autoTimer !== null) {
+    clearInterval(autoTimer)
+    autoTimer = null
+  }
+}
+
+export function pauseAutoPlay(): void {
+  if (!autoPlaying && autoSimNow === null) return
+  stopAutoTimer()
+  autoPlaying = false
+  autoSimNow = null
+  notifyLocal()
+}
+
+function tickAutoPlay(): void {
+  if (!autoPlaying || !room || room.state.status !== "driving") {
+    pauseAutoPlay()
+    return
+  }
+  const next = room.peekNext()
+  if (!next) {
+    pauseAutoPlay()
+    return
+  }
+  const nowWall = Date.now()
+  const deltaWall = Math.max(0, nowWall - autoLastWall)
+  autoLastWall = nowWall
+  const projected = (autoSimNow ?? room.sim.now) + deltaWall * autoPace
+  if (projected >= next.at) {
+    const checkpoint = room.capture()
+    const beforeVersion = room.version
+    room.step()
+    if (room.version !== beforeVersion) checkpoints.push(checkpoint)
+    autoSimNow = room.sim.now
+    if (room.state.status !== "driving" || !room.peekNext()) {
+      stopAutoTimer()
+      autoPlaying = false
+      autoSimNow = null
+    }
+    notify()
+    return
+  }
+  autoSimNow = projected
+  notifyLocal()
+}
+
+export function startAutoPlay(): void {
+  if (autoPlaying || !room || room.state.status !== "driving" || !room.peekNext()) return
+  autoPlaying = true
+  autoSimNow = room.sim.now
+  autoLastWall = Date.now()
+  stopAutoTimer()
+  autoTimer = setInterval(tickAutoPlay, AUTO_TICK_MS)
+  notifyLocal()
+}
+
+export function toggleAutoPlay(): void {
+  if (autoPlaying) pauseAutoPlay()
+  else startAutoPlay()
+}
+
+export function setAutoPace(pace: number): void {
+  if (!(pace > 0)) return
+  autoPace = pace
+  notifyLocal()
 }
 
 /** The sandbox's Item Shops `shopAccess`, so a stop opens a real shop round in the room. */
@@ -68,6 +149,10 @@ const sandboxShops: SimShops = {
 }
 
 export function loadTripSim(map: TripMapInput): void {
+  stopAutoTimer()
+  autoPlaying = false
+  autoSimNow = null
+  checkpoints = []
   room?.closeOpenShop()
   room = new TripSimRoom(map, { roomId: STUDIO_ROOM_ID, shops: sandboxShops })
   registerTripMapItems(room)
@@ -98,17 +183,47 @@ function registerTripMapItems(sim: TripSimRoom): void {
 }
 
 export function clearTripSim(): void {
+  stopAutoTimer()
+  autoPlaying = false
+  autoSimNow = null
+  checkpoints = []
   room?.closeOpenShop()
   room = null
   notify()
 }
 
-/** Run an action on the loaded sim, then publish. */
+/** Run an action on the loaded sim, checkpointing before it, then publish. */
 export function runTripSim<T>(action: (sim: TripSimRoom) => T): T | undefined {
   if (!room) return undefined
+  const checkpoint = room.capture()
+  const beforeVersion = room.version
   const result = action(room)
+  if (room.version !== beforeVersion) {
+    checkpoints.push(checkpoint)
+    if (autoPlaying) {
+      autoSimNow = room.sim.now
+      autoLastWall = Date.now()
+      if (room.state.status !== "driving" || !room.peekNext()) {
+        stopAutoTimer()
+        autoPlaying = false
+        autoSimNow = null
+      }
+    }
+  }
   notify()
   return result
+}
+
+/** Pop the previous checkpoint, restore it, and publish to studio-bridge. */
+export function rewindTripSim(): boolean {
+  if (!room || checkpoints.length === 0) return false
+  stopAutoTimer()
+  autoPlaying = false
+  autoSimNow = null
+  const checkpoint = checkpoints.pop()!
+  room.restore(checkpoint)
+  notify()
+  return true
 }
 
 function subscribe(listener: () => void): () => void {
@@ -116,8 +231,22 @@ function subscribe(listener: () => void): () => void {
   return () => listeners.delete(listener)
 }
 
-/** The loaded sim and a version that changes on every action (for re-rendering). */
-export function useTripSim(): { room: TripSimRoom | null; version: number } {
+/** The loaded sim, rewind availability, auto-play state, and a version for re-rendering. */
+export function useTripSim(): {
+  room: TripSimRoom | null
+  version: number
+  canRewind: boolean
+  autoPlaying: boolean
+  autoPace: number
+  autoSimNow: number | null
+} {
   const v = useSyncExternalStore(subscribe, () => version)
-  return { room, version: v }
+  return {
+    room,
+    version: v,
+    canRewind: checkpoints.length > 0,
+    autoPlaying,
+    autoPace,
+    autoSimNow,
+  }
 }

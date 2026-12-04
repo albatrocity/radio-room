@@ -1,6 +1,6 @@
 import { Box, HStack, Icon } from "@chakra-ui/react"
 import { Fuel } from "lucide-react"
-import type { FuelView } from "./tripView"
+import type { FuelView } from "../../../../lib/roadTripVanPhase"
 
 const BARS = 5
 

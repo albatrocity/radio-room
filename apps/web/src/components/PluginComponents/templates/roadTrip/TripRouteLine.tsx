@@ -2,10 +2,14 @@ import { Box, Icon, Text } from "@chakra-ui/react"
 import { ClassNames, css, keyframes } from "@emotion/react"
 import { Split, Van } from "lucide-react"
 import type { TripStore } from "@repo/road-trip-map"
-import { useAnimationsEnabled } from "../../../../hooks/useReducedMotion"
-import { VAN_FLOURISH_MS, type VanFlourish } from "../../../../machines/roadTripVanMotionMachine"
-import { junctionLabel, siteLabel, sitePin } from "./tripView"
-import type { VanMotion } from "./useRoadTripVanMotion"
+import {
+  VAN_FLOURISH_MS,
+  junctionLabel,
+  siteLabel,
+  sitePin,
+  type VanFlourish,
+  type VanMotion,
+} from "../../../../lib/roadTripVanPhase"
 
 type Props = {
   trip: TripStore
@@ -13,6 +17,7 @@ type Props = {
   /** Pixel height of the line row; pins scale with it. */
   size?: "sm" | "md"
   motion?: VanMotion
+  animationsEnabled?: boolean
 }
 
 // The wrapper centers the van on its mile. These only scale and rotate, so a
@@ -80,8 +85,13 @@ const FLOURISH_ANIM: Record<VanFlourish, ReturnType<typeof css>> = {
  * Route line: travelled solid, remaining dashed, icon pins, `?` for unrevealed
  * sites, forks whose vote has opened (ADR 0222), and the van riding it.
  */
-export function TripRouteLine({ trip, mile, size = "sm", motion }: Props) {
-  const animationsEnabled = useAnimationsEnabled()
+export function TripRouteLine({
+  trip,
+  mile,
+  size = "sm",
+  motion,
+  animationsEnabled = true,
+}: Props) {
   const pct = (value: number) =>
     trip.routeMiles > 0 ? Math.min(100, Math.max(0, (value / trip.routeMiles) * 100)) : 0
   const vanPct = pct(mile)

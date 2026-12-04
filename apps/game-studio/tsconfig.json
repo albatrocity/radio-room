@@ -9,5 +9,13 @@
     "moduleResolution": "bundler",
     "noEmit": true
   },
-  "include": ["src"]
+  "include": [
+    "src",
+    "../web/src/lib/formatCountdown.ts",
+    "../web/src/lib/roadTripVanPhase.ts",
+    "../web/src/components/PresentationThemes/roadSignStyle.ts",
+    "../web/src/components/PluginComponents/templates/roadTrip/FuelGauge.tsx",
+    "../web/src/components/PluginComponents/templates/roadTrip/TripRouteLine.tsx",
+    "../web/src/components/PluginComponents/templates/roadTrip/RoadTripStripView.tsx"
+  ]
 }

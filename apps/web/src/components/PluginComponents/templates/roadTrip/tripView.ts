@@ -13,19 +13,21 @@ import { usePluginComponentContext } from "../../context"
 
 export {
   formatDriveCountdown,
+  fuelView,
   JUNCTION_STATE_LABEL,
   junctionLabel,
   junctionName,
   junctionPin,
   routeLabel,
   siteLabel,
+  sitePin,
   stripContext,
   stripReadout,
   vanItemName,
   vanPhase,
   VAN_PHASE_LABEL,
 } from "../../../../lib/roadTripVanPhase"
-export type { StripReadout, VanPhase } from "../../../../lib/roadTripVanPhase"
+export type { FuelView, StripReadout, VanPhase } from "../../../../lib/roadTripVanPhase"
 
 export const DEFAULT_TRIP_KEY = "trip"
 
@@ -61,31 +63,6 @@ export function refillingGallons(trip: TripStore, gallons: number, now: number):
   return gallons > refill.fromGallons ? Math.min(gallons, climbed) : climbed
 }
 
-export type FuelView = {
-  gallons: number
-  tank: number
-  /** 0–1 */
-  fraction: number
-  low: boolean
-  empty: boolean
-  /** Miles left at the driving burn; null when the map burns no fuel. */
-  rangeMiles: number | null
-}
-
-export function fuelView(trip: TripStore, gallons: number): FuelView {
-  const { tank, lowPct } = trip.fuel
-  const fraction = tank > 0 ? Math.min(1, Math.max(0, gallons / tank)) : 0
-  const gpm = trip.fuel.drivingGallonsPerMile
-  return {
-    gallons,
-    tank,
-    fraction,
-    low: fraction < lowPct,
-    empty: gallons <= 0,
-    rangeMiles: gpm > 0 ? gallons / gpm : null,
-  }
-}
-
 /** The next gas site the van will still pass, when it's revealed. */
 export function nextGasSite(trip: TripStore, mile: number): TripStoreSite | undefined {
   return trip.sites.find(
@@ -109,10 +86,6 @@ export function formatClock(ms: number): string {
 
 export function formatMiles(miles: number): string {
   return `${Math.round(miles * 10) / 10}`
-}
-
-export function sitePin(site: TripStoreSite): string {
-  return site.state === "unrevealed" ? "?" : (site.icon ?? "📍")
 }
 
 export const SITE_STATE_LABEL: Record<TripStoreSiteState, string> = {

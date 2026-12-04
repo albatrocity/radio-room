@@ -166,10 +166,23 @@ export function RecordLibrarySourceControl() {
   }
 
   const mode = source?.mode ?? "live"
+  const [fileOpen, setFileOpen] = useState(false)
+
+  const handleSwitchToFile = () => {
+    switchToFile()
+    if (!pathDraft.trim()) setFileOpen(true)
+  }
+
+  const applyFile = async () => {
+    const trimmed = pathDraft.trim()
+    if (!trimmed) return
+    const next = await apply("file", { path: trimmed })
+    if (next?.ok) setFileOpen(false)
+  }
 
   return (
-    <Stack gap="1" align="flex-end" maxW="md">
-      <HStack gap="1" wrap="wrap" justify="flex-end">
+    <HStack gap="2" align="center" wrap="wrap" justify="flex-end">
+      <HStack gap="1">
         <Button
           size="xs"
           variant={mode === "live" ? "subtle" : "ghost"}
@@ -184,7 +197,7 @@ export function RecordLibrarySourceControl() {
           variant={mode === "file" ? "subtle" : "ghost"}
           aria-pressed={mode === "file"}
           disabled={!!busy}
-          onClick={switchToFile}
+          onClick={handleSwitchToFile}
         >
           Database
         </Button>
@@ -274,35 +287,60 @@ export function RecordLibrarySourceControl() {
               </Popover.Content>
             </Popover.Positioner>
           </Popover.Root>
-        ) : null}
-      </HStack>
-      {mode === "file" ? (
-        <HStack gap="1" wrap="wrap" justify="flex-end">
-          <Input
-            size="xs"
-            w="xs"
-            maxW="100%"
-            value={pathDraft}
-            onChange={(e) => setPathDraft(e.target.value)}
-            placeholder="/path/to/navidrome.db"
-            aria-label="Navidrome database path"
-            disabled={!!busy}
-          />
-          <Button size="xs" variant="outline" disabled={!!busy} onClick={() => void choose()}>
-            Choose…
-          </Button>
-          <Button
-            size="xs"
-            disabled={!!busy || !pathDraft.trim()}
-            onClick={() => void apply("file", { path: pathDraft.trim() })}
+        ) : (
+          <Popover.Root
+            open={fileOpen}
+            onOpenChange={(details) => setFileOpen(details.open)}
+            positioning={{ placement: "bottom-end" }}
           >
-            Use
-          </Button>
-        </HStack>
-      ) : null}
-      <Text fontSize="xs" color={error ? "fg.error" : "fg.muted"} textAlign="right">
+            <Popover.Trigger asChild>
+              <Button size="xs" variant="outline" disabled={!!busy}>
+                File…
+              </Button>
+            </Popover.Trigger>
+            <Popover.Positioner>
+              <Popover.Content p="3" minW="320px">
+                <Stack gap="2">
+                  <Field.Root>
+                    <Field.Label fontSize="xs">Database path</Field.Label>
+                    <Input
+                      size="sm"
+                      value={pathDraft}
+                      onChange={(e) => setPathDraft(e.target.value)}
+                      placeholder="/path/to/navidrome.db"
+                      aria-label="Navidrome database path"
+                      disabled={!!busy}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") void applyFile()
+                      }}
+                    />
+                  </Field.Root>
+                  {error ? (
+                    <Text fontSize="xs" color="fg.error">
+                      {error}
+                    </Text>
+                  ) : null}
+                  <HStack justify="space-between">
+                    <Button size="xs" variant="outline" disabled={!!busy} onClick={() => void choose()}>
+                      Choose…
+                    </Button>
+                    <Button
+                      size="xs"
+                      disabled={!!busy || !pathDraft.trim()}
+                      onClick={() => void applyFile()}
+                    >
+                      Use
+                    </Button>
+                  </HStack>
+                </Stack>
+              </Popover.Content>
+            </Popover.Positioner>
+          </Popover.Root>
+        )}
+      </HStack>
+      <Text fontSize="xs" color={error ? "fg.error" : "fg.muted"} whiteSpace="nowrap">
         {error ?? statusLine(source, busy)}
       </Text>
-    </Stack>
+    </HStack>
   )
 }
