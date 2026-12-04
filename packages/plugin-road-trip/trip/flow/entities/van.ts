@@ -70,10 +70,11 @@ export const itemsGiveHandler: FlowHandler = (acc, event, ctx) => {
       ...acc.effects,
       {
         type: "give-items",
-        item: event.item,
+        ...(event.item ? { item: event.item } : {}),
+        ...(event.physicalMedia ? { physicalMedia: event.physicalMedia } : {}),
         to: event.to,
         qty: event.qty,
-        pick: `${JSON.stringify(event.by)}:${event.item}:${ctx.now}:${acc.effects.length}`,
+        pick: `${JSON.stringify(event.by)}:${event.item ?? JSON.stringify(event.physicalMedia)}:${ctx.now}:${acc.effects.length}`,
       },
     ],
   }

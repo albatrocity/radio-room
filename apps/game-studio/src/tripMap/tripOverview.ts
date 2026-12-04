@@ -153,10 +153,25 @@ function describeOutcomeHtml(
       break
     }
     case "give-item": {
-      const chip = renderItemChip(outcome.item, dir)
       const qty = outcome.qty > 1 ? `${outcome.qty}× ` : ""
       const recipient = outcome.to === "everyone" ? "everyone online" : "one random traveler"
-      body = `Give ${esc(qty)}${chip} to ${esc(recipient)}`
+      if (outcome.physicalMedia) {
+        const pm = outcome.physicalMedia
+        const cond = pm.condition ? ` (${pm.condition})` : ""
+        if (pm.mode === "pick") {
+          const what = `${pm.pick.title}${pm.pick.artist ? ` — ${pm.pick.artist}` : ""}${cond}`
+          body = `Give ${esc(qty)}💿 ${esc(what)} to ${esc(recipient)}`
+        } else {
+          const formats = pm.library.formats?.length ? pm.library.formats.join("/") : "any format"
+          const genres = pm.library.genres?.length ? ` (${pm.library.genres.join(", ")})` : ""
+          const spread =
+            outcome.to === "everyone" && pm.distinct ? " (distinct per person)" : ""
+          body = `Give ${esc(qty)}random library record [${esc(formats)}${esc(genres)}]${esc(cond)} to ${esc(recipient)}${esc(spread)}`
+        }
+      } else {
+        const chip = renderItemChip(outcome.item ?? "", dir)
+        body = `Give ${esc(qty)}${chip} to ${esc(recipient)}`
+      }
       break
     }
   }

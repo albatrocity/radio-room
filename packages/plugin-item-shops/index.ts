@@ -83,7 +83,10 @@ import {
 import { isLocalLibraryGrantShortId } from "./localLibraryGrants"
 import { LocalLibraryModule, sourceAlbumKey, sourceAlbumOf } from "./localLibrary"
 import { physicalMediaShopEconomyHooks } from "./localLibrary/shopEconomy"
-import { countMatchingPhysicalMedia } from "./localLibrary/physicalMediaStock"
+import {
+  countMatchingPhysicalMedia,
+  matchingPhysicalMedia,
+} from "./localLibrary/physicalMediaStock"
 import {
   conditionsWithinBounds,
   DEFAULT_OFFER_CONDITION_BOUNDS,
@@ -109,6 +112,8 @@ import type {
   RoomShopOffer,
   RoomShopSample,
   ValidateShopRequest,
+  ResolvePhysicalMediaGiveRequest,
+  ResolvePhysicalMediaGiveResult,
   ValidateShopResult,
 } from "@repo/types"
 import { FAMILY_PHOTO_PERSONA_SHORT_ID } from "./items/family-photo/constants"
@@ -183,6 +188,7 @@ export class ItemShopsPlugin extends BasePlugin<ItemShopsConfig> {
       validateShop: (req) => this.validateRoomShop(req),
       setSharedPlayback: (ownerId, playback) =>
         this.localLibrary.setSharedPlayback(ownerId, playback),
+      resolvePhysicalMediaGive: (req) => this.resolvePhysicalMediaGive(req),
     },
   }
 
@@ -974,6 +980,28 @@ export class ItemShopsPlugin extends BasePlugin<ItemShopsConfig> {
     const gated = composableOfferWarnings(extras, this.composableOfferOptions(room?.type))
     const warnings = [...(result.warnings ?? []), ...gated]
     return warnings.length > 0 ? { ok: true, warnings } : { ok: true }
+  }
+
+  /** `shopAccess.resolvePhysicalMediaGive`: resolve a pick or library filter into candidate SKUs (ADR 0246). */
+  private async resolvePhysicalMediaGive(
+    req: ResolvePhysicalMediaGiveRequest,
+  ): Promise<ResolvePhysicalMediaGiveResult> {
+    if (!this.context) return { ok: false, reason: "disabled" }
+    const config = await this.getConfig()
+    if (!config?.enabled) return { ok: false, reason: "disabled" }
+    const entries =
+      req.mode === "pick"
+        ? (await this.registerPicks([req.pick]), this.localLibrary.pickStock([req.pick]))
+        : matchingPhysicalMedia(this.localLibrary.derivedPhysicalMedia, req.library)
+    if (entries.length === 0) return { ok: false, reason: "unavailable" }
+    return {
+      ok: true,
+      candidates: entries.map((entry) => ({
+        definitionId: `${this.name}:${entry.definition.shortId}`,
+        name: entry.definition.name,
+        ...(entry.definition.icon ? { icon: entry.definition.icon } : {}),
+      })),
+    }
   }
 
   /** `shopAccess.openRoomShop`: a room-wide round on the caller's composed shop. */

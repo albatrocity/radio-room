@@ -251,6 +251,7 @@ This directory contains Architectural Decision Records (ADRs) for the Listening 
 | [0243](0243-studio-navidrome-login.md) | Game Studio saves one Navidrome login in `studio-library.json`, edited from a header popover; env and daemon config remain the fallback (partially supersedes [0230](0230-studio-navidrome-snapshot.md)) | Accepted |
 | [0244](0244-trip-sim-rewind-and-auto-pace.md) | Trip simulator checkpoint rewind (`capture`/`restore`) and timed auto-play pace (`1x`–`8x`) on the sim page (amends [0221](0221-game-studio-trip-simulator.md)) | Accepted |
 | [0245](0245-story-beats.md) | Unified story beats (`beats`) on sites and events: arrival, elapsed minutes, and departure with `when`, `narrative`, and `outcomes` (partially supersedes [0228](0228-trip-events.md), [0232](0232-site-departure-outcomes.md), [0235](0235-site-departure-narrative.md), [0239](0239-trip-conditions-and-key-items.md)) | Accepted |
+| [0246](0246-give-physical-media.md) | Physical media in `give-item` outcomes (`pick` and `library` modes, `distinct` per recipient, `ShopAccessCapability.resolvePhysicalMediaGive`) | Accepted |
 
 ## Creating a New ADR
 

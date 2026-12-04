@@ -100,6 +100,7 @@ import { openTripMap, revealAhead } from "./trip/guide"
 import {
   giveItemsRecipients,
   giveItemsSign,
+  pickPhysicalMediaForRecipients,
   narrateMessageMeta,
   tripNarrative,
 } from "./trip/helpers"
@@ -527,8 +528,8 @@ export class RoadTripPlugin extends BasePlugin<RoadTripConfig> {
   }
 
   /**
-   * A `give-item` outcome (ADR 0230): the item to every online traveler, or to
-   * one of them, then a road sign naming who got it.
+   * A `give-item` outcome (ADR 0230, 0246): a static item or physical media
+   * record to every online traveler, or to one of them, then a road sign.
    */
   private async giveItems(
     effect: Extract<TripEffect, { type: "give-items" }>,
@@ -537,9 +538,67 @@ export class RoadTripPlugin extends BasePlugin<RoadTripConfig> {
     if (!this.context) return
     const { api, inventory, roomId } = this.context
     const recipients = giveItemsRecipients(effect, await api.getOnlineUserIds(roomId), state.seed)
+    if (recipients.length === 0) return
+
+    if (effect.physicalMedia) {
+      const media = effect.physicalMedia
+      const resolved = await api.requestCapability(
+        "shopAccess",
+        "resolvePhysicalMediaGive",
+        media.mode === "pick"
+          ? { mode: "pick", pick: media.pick }
+          : { mode: "library", library: media.library },
+      )
+      if (!resolved.ok || !resolved.value.ok || resolved.value.candidates.length === 0) return
+      const distinct = Boolean(media.mode === "library" && media.distinct && effect.to === "everyone")
+      const picks = pickPhysicalMediaForRecipients(
+        resolved.value.candidates,
+        recipients,
+        state.seed,
+        effect.pick,
+        distinct,
+      )
+      const condition = media.condition ?? "mint"
+      const metadata = { pluginData: { "item-shops": { physicalMediaFrame: { condition } } } }
+      const given = await Promise.all(
+        recipients.map(async (userId, idx) => {
+          const candidate = picks[idx]!
+          const ok = await inventory.giveItem(
+            userId,
+            candidate.definitionId,
+            effect.qty,
+            metadata,
+            "plugin",
+          )
+          return ok ? { userId, candidate } : null
+        }),
+      )
+      const got = given.filter(
+        (entry): entry is { userId: string; candidate: (typeof picks)[number] } => entry !== null,
+      )
+      if (got.length === 0) return
+      if (distinct && got.length > 1) {
+        const what = effect.qty > 1 ? `${effect.qty}× records` : "a record"
+        await this.tripAnnounce("success", `Everyone got ${what}`, "Check your inventory.", "💿")
+        return
+      }
+      const chosen = got[0]!.candidate
+      const usernames =
+        effect.to === "random" ? await this.usernames(got.map((g) => g.userId)) : new Map<string, string>()
+      const names = got.map((g) => usernames.get(g.userId) ?? "Someone")
+      const sign = giveItemsSign(
+        effect,
+        { name: chosen.name, ...(chosen.icon ? { icon: chosen.icon } : {}) },
+        names,
+      )
+      if (sign) await this.tripAnnounce(sign.variant, sign.title, sign.body, sign.icon)
+      return
+    }
+
+    if (!effect.item) return
     const given = await Promise.all(
       recipients.map(async (userId) =>
-        (await inventory.giveItem(userId, effect.item, effect.qty, undefined, "plugin"))
+        (await inventory.giveItem(userId, effect.item!, effect.qty, undefined, "plugin"))
           ? userId
           : null,
       ),

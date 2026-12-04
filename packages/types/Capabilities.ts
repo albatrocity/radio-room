@@ -5,7 +5,12 @@
  * plugin-instance lookup.
  */
 
-import type { PhysicalMediaFormat, PhysicalMediaStock } from "./Inventory"
+import type {
+  PhysicalMediaCarry,
+  PhysicalMediaFormat,
+  PhysicalMediaPick,
+  PhysicalMediaStock,
+} from "./Inventory"
 
 /**
  * One custom offer in a room shop: any registered item by full definition id
@@ -72,6 +77,20 @@ export type ValidateShopRequest = { offers?: RoomShopOffer[]; physicalMedia?: Ph
  */
 export type SharedPlayback = { formats: PhysicalMediaFormat[]; gentle?: boolean }
 
+export type PhysicalMediaGiveCandidate = {
+  definitionId: string
+  name: string
+  icon?: string
+}
+
+export type ResolvePhysicalMediaGiveRequest =
+  | { mode: "pick"; pick: PhysicalMediaPick }
+  | { mode: "library"; library: PhysicalMediaCarry }
+
+export type ResolvePhysicalMediaGiveResult =
+  | { ok: true; candidates: PhysicalMediaGiveCandidate[] }
+  | { ok: false; reason: "disabled" | "unavailable" }
+
 /** Item Shops' room-shop access for other plugins (D13). Distinct from Item Shops' internal per-user `ItemShopsShopAccess`. */
 export interface ShopAccessCapability {
   openRoomShop(req: OpenRoomShopRequest): Promise<OpenRoomShopResult>
@@ -82,6 +101,14 @@ export interface ShopAccessCapability {
    * formats union; the caller still has to own the record.
    */
   setSharedPlayback(ownerId: string, playback: SharedPlayback): Promise<void>
+  /**
+   * Resolve physical media for a `give-item` handout (ADR 0246): registers a
+   * specific pick or filters the room's derived local library, returning
+   * candidate item definition IDs.
+   */
+  resolvePhysicalMediaGive(
+    req: ResolvePhysicalMediaGiveRequest,
+  ): Promise<ResolvePhysicalMediaGiveResult>
 }
 
 /** Every capability a plugin can declare. Add new capabilities here. */

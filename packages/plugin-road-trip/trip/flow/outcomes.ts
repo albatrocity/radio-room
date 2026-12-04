@@ -41,7 +41,8 @@ export function outcomeEvents(
         return [
           {
             type: "ITEMS_GIVE",
-            item: outcome.item,
+            ...(outcome.item ? { item: outcome.item } : {}),
+            ...(outcome.physicalMedia ? { physicalMedia: outcome.physicalMedia } : {}),
             to: outcome.to,
             qty: outcome.qty,
             by: source,

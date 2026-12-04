@@ -461,7 +461,16 @@ export class TripSimRoom {
         effect.type === "open-shop"
           ? this.shopChat(effect.siteId, at)
           : effect.type === "give-items"
-            ? giveItemsToChat(effect, recipients ?? [], simItem(this.sim.map, effect.item), at)
+            ? giveItemsToChat(
+                effect,
+                recipients ?? [],
+                effect.item
+                  ? simItem(this.sim.map, effect.item)
+                  : effect.physicalMedia?.mode === "pick"
+                    ? { name: effect.physicalMedia.pick.title, icon: "💿" }
+                    : { name: "a record", icon: "💿" },
+                at,
+              )
             : effectToChat(effect, at)
       if (!message) continue
       this.lastMessageAt = at

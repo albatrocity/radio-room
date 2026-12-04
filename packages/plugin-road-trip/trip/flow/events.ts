@@ -80,7 +80,8 @@ export type TripFlowEvent =
   /** Hand an inventory item to every online traveler, or one at random (the plugin picks). */
   | {
       type: "ITEMS_GIVE"
-      item: string
+      item?: string
+      physicalMedia?: import("@repo/road-trip-map").PhysicalMediaGive
       to: "everyone" | "random"
       qty: number
       by: OutcomeSource

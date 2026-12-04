@@ -168,7 +168,12 @@ export class TripSim {
           this.online ?? Object.keys(this.wallets),
           this.state.seed,
         )
-        for (const userId of recipients) this.giveItem(userId, effect.item, effect.qty)
+        const label =
+          effect.item ??
+          (effect.physicalMedia?.mode === "pick"
+            ? `pick:${effect.physicalMedia.pick.id}`
+            : "library:random")
+        for (const userId of recipients) this.giveItem(userId, label, effect.qty)
         this.effects.push({ at: this.now, effect, recipients })
         continue
       }

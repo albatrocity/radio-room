@@ -117,4 +117,37 @@ describe("renderTripOverviewHtml", () => {
     expect(html).toContain('id="fork-detour"')
     expect(html).toContain("card-gated")
   })
+
+  it("renders physicalMedia give-item outcomes (pick and distinct library)", () => {
+    const raw = structuredClone(SAMPLE_BRANCH_MAP)
+    raw.sites[0]!.beats = [
+      {
+        at: "arrival",
+        outcomes: [
+          {
+            kind: "give-item",
+            to: "everyone",
+            physicalMedia: {
+              mode: "pick",
+              pick: { source: "spotify", id: "sp-1", title: "Harvest", artist: "Neil Young", trackCount: 10 },
+              condition: "good",
+            },
+          },
+          {
+            kind: "give-item",
+            to: "everyone",
+            physicalMedia: {
+              mode: "library",
+              library: { formats: ["LP"] },
+              distinct: true,
+            },
+          },
+        ],
+      },
+    ]
+    const html = renderTripOverviewHtml(mustParse(raw), new Map())
+    expect(html).toContain("Harvest — Neil Young (good)")
+    expect(html).toContain("random library record [LP]")
+    expect(html).toContain("(distinct per person)")
+  })
 })

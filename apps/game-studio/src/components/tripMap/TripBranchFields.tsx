@@ -1,6 +1,7 @@
 import {
   Box,
   Button,
+  Checkbox,
   Field,
   HStack,
   Input,
@@ -15,14 +16,18 @@ import {
   roadTripItemId,
   tripKeyIdForDefinition,
   VAN_ITEM_IDS,
+  type GiveMediaCondition,
+  type PhysicalMediaGive,
   type TripCondition,
   type TripMapInput,
   type TripOutcome,
 } from "@repo/road-trip-map"
+import { PHYSICAL_MEDIA_FORMATS, type PhysicalMediaFormat } from "@repo/types"
 import { routeOptions } from "../../tripMap/branchesDraft"
 import { offerCatalogFor } from "../../tripMap/tripMapDraft"
 import { DraftInput } from "./DraftField"
 import { TripConditionField } from "./TripConditionField"
+import { PickedAlbums } from "./TripPhysicalMediaService"
 
 /**
  * Shared trip-branch fields (ADR 0222, 0230): which route and layer a site or
@@ -164,17 +169,45 @@ export function TripOutcomesEditor({
                   />
                 ) : (
                   <Select
-                    value={outcome.item}
+                    value={
+                      outcome.physicalMedia
+                        ? outcome.physicalMedia.mode === "pick"
+                          ? "pick"
+                          : "library"
+                        : "item"
+                    }
                     options={[
-                      ...(!items.some((item) => item.definitionId === outcome.item)
-                        ? [{ id: outcome.item, label: outcome.item }]
-                        : []),
-                      ...items.map((item) => ({
-                        id: item.definitionId,
-                        label: `${item.icon} ${item.name}`,
-                      })),
+                      { id: "item", label: "Catalog item" },
+                      { id: "pick", label: "Specific record" },
+                      { id: "library", label: "Random library record" },
                     ]}
-                    onChange={(item) => replace(index, { ...outcome, item })}
+                    onChange={(source) => {
+                      const base = {
+                        kind: "give-item" as const,
+                        to: outcome.to,
+                        qty: outcome.qty,
+                        ...(outcome.when ? { when: outcome.when } : {}),
+                      }
+                      if (source === "item") {
+                        replace(index, {
+                          ...base,
+                          item: items[0]?.definitionId ?? roadTripItemId(VAN_ITEM_IDS[0]!),
+                        })
+                      } else if (source === "pick") {
+                        replace(index, {
+                          ...base,
+                          physicalMedia: {
+                            mode: "pick",
+                            pick: { source: "spotify", id: "", title: "", artist: "", trackCount: 1 },
+                          },
+                        })
+                      } else {
+                        replace(index, {
+                          ...base,
+                          physicalMedia: { mode: "library", library: {} },
+                        })
+                      }
+                    }}
                   />
                 )}
               </Box>
@@ -188,37 +221,177 @@ export function TripOutcomesEditor({
               </Button>
             </HStack>
             {outcome.kind === "give-item" ? (
-              <HStack gap="2">
-                <Box flex="1">
+              <Stack gap="2">
+                {!outcome.physicalMedia ? (
                   <Select
-                    value={outcome.to}
+                    value={outcome.item ?? ""}
                     options={[
-                      { id: "everyone", label: "Everyone online" },
-                      { id: "random", label: "One traveler" },
+                      ...(outcome.item && !items.some((item) => item.definitionId === outcome.item)
+                        ? [{ id: outcome.item, label: outcome.item }]
+                        : []),
+                      ...items.map((item) => ({
+                        id: item.definitionId,
+                        label: `${item.icon} ${item.name}`,
+                      })),
                     ]}
-                    onChange={(to) =>
-                      replace(index, { ...outcome, to: to === "random" ? "random" : "everyone" })
-                    }
+                    onChange={(item) => replace(index, { ...outcome, item })}
                   />
-                </Box>
-                <Input
-                  size="sm"
-                  type="number"
-                  min={1}
-                  max={GIVE_ITEM_MAX_QTY}
-                  maxW="80px"
-                  aria-label="How many"
-                  value={outcome.qty ?? 1}
-                  onChange={(event) => {
-                    const n = Math.round(Number(event.target.value))
-                    if (!Number.isFinite(n)) return
-                    replace(index, {
-                      ...outcome,
-                      qty: Math.min(GIVE_ITEM_MAX_QTY, Math.max(1, n)),
-                    })
-                  }}
-                />
-              </HStack>
+                ) : outcome.physicalMedia.mode === "pick" ? (
+                  <Stack gap="2">
+                    <PickedAlbums
+                      maxPicks={1}
+                      picks={outcome.physicalMedia.pick.id ? [outcome.physicalMedia.pick] : []}
+                      onChange={(picks) => {
+                        const nextPick = picks[0] ?? {
+                          source: "spotify" as const,
+                          id: "",
+                          title: "",
+                          artist: "",
+                          trackCount: 1,
+                        }
+                        replace(index, {
+                          ...outcome,
+                          physicalMedia: {
+                            ...outcome.physicalMedia!,
+                            mode: "pick",
+                            pick: nextPick,
+                          },
+                        })
+                      }}
+                    />
+                  </Stack>
+                ) : (
+                  <Stack gap="2">
+                    <HStack gap="3" wrap="wrap">
+                      {PHYSICAL_MEDIA_FORMATS.map((fmt) => {
+                        const current = outcome.physicalMedia?.mode === "library"
+                          ? (outcome.physicalMedia.library.formats ?? [])
+                          : []
+                        const checked = current.includes(fmt)
+                        return (
+                          <Checkbox.Root
+                            key={fmt}
+                            size="sm"
+                            checked={checked}
+                            onCheckedChange={(d) => {
+                              if (outcome.physicalMedia?.mode !== "library") return
+                              const nextFormats: PhysicalMediaFormat[] = d.checked
+                                ? [...current, fmt]
+                                : current.filter((f) => f !== fmt)
+                              const nextLibrary = { ...outcome.physicalMedia.library }
+                              if (nextFormats.length > 0) nextLibrary.formats = nextFormats
+                              else delete nextLibrary.formats
+                              replace(index, {
+                                ...outcome,
+                                physicalMedia: {
+                                  ...outcome.physicalMedia,
+                                  library: nextLibrary,
+                                },
+                              })
+                            }}
+                          >
+                            <Checkbox.HiddenInput />
+                            <Checkbox.Control />
+                            <Checkbox.Label fontSize="xs">{fmt}</Checkbox.Label>
+                          </Checkbox.Root>
+                        )
+                      })}
+                    </HStack>
+                    <DraftInput
+                      size="xs"
+                      placeholder="Genres (comma-separated, optional)"
+                      aria-label="Library genres"
+                      value={(outcome.physicalMedia.library.genres ?? []).join(", ")}
+                      onCommit={(raw) => {
+                        if (outcome.physicalMedia?.mode !== "library") return
+                        const genres = raw
+                          .split(",")
+                          .map((g) => g.trim())
+                          .filter(Boolean)
+                        const nextLibrary = { ...outcome.physicalMedia.library }
+                        if (genres.length > 0) nextLibrary.genres = genres
+                        else delete nextLibrary.genres
+                        replace(index, {
+                          ...outcome,
+                          physicalMedia: {
+                            ...outcome.physicalMedia,
+                            library: nextLibrary,
+                          },
+                        })
+                      }}
+                    />
+                    {outcome.to === "everyone" ? (
+                      <Select
+                        value={outcome.physicalMedia.distinct ? "distinct" : "same"}
+                        options={[
+                          { id: "same", label: "Same record for everyone" },
+                          { id: "distinct", label: "Distinct record per person" },
+                        ]}
+                        onChange={(val) => {
+                          if (outcome.physicalMedia?.mode !== "library") return
+                          const distinct = val === "distinct"
+                          const nextMedia: PhysicalMediaGive = distinct
+                            ? { ...outcome.physicalMedia, distinct: true }
+                            : (({ distinct: _d, ...rest }) => rest)(outcome.physicalMedia)
+                          replace(index, { ...outcome, physicalMedia: nextMedia })
+                        }}
+                      />
+                    ) : null}
+                  </Stack>
+                )}
+                {outcome.physicalMedia ? (
+                  <Select
+                    value={outcome.physicalMedia.condition ?? "mint"}
+                    options={[
+                      { id: "mint", label: "Condition: Mint" },
+                      { id: "good", label: "Condition: Good" },
+                      { id: "poor", label: "Condition: Poor" },
+                    ]}
+                    onChange={(cond) => {
+                      if (!outcome.physicalMedia) return
+                      const condition = cond as GiveMediaCondition
+                      replace(index, {
+                        ...outcome,
+                        physicalMedia: {
+                          ...outcome.physicalMedia,
+                          ...(condition === "mint" ? { condition: undefined } : { condition }),
+                        },
+                      })
+                    }}
+                  />
+                ) : null}
+                <HStack gap="2">
+                  <Box flex="1">
+                    <Select
+                      value={outcome.to}
+                      options={[
+                        { id: "everyone", label: "Everyone online" },
+                        { id: "random", label: "One traveler" },
+                      ]}
+                      onChange={(to) =>
+                        replace(index, { ...outcome, to: to === "random" ? "random" : "everyone" })
+                      }
+                    />
+                  </Box>
+                  <Input
+                    size="sm"
+                    type="number"
+                    min={1}
+                    max={GIVE_ITEM_MAX_QTY}
+                    maxW="80px"
+                    aria-label="How many"
+                    value={outcome.qty ?? 1}
+                    onChange={(event) => {
+                      const n = Math.round(Number(event.target.value))
+                      if (!Number.isFinite(n)) return
+                      replace(index, {
+                        ...outcome,
+                        qty: Math.min(GIVE_ITEM_MAX_QTY, Math.max(1, n)),
+                      })
+                    }}
+                  />
+                </HStack>
+              </Stack>
             ) : null}
             {outcome.kind === "give-key" ? (
               <DraftInput

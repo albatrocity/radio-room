@@ -535,6 +535,58 @@ describe("RoadTripPlugin", () => {
     )
   })
 
+  it("hands physicalMedia give-item outcomes (distinct library records with condition metadata, ADR 0246)", async () => {
+    const { plugin, h } = await setup()
+    const baseRequest = h.context.api.requestCapability as Mock
+    baseRequest.mockImplementation(async (cap: string, method: string) => {
+      if (cap === "shopAccess" && method === "resolvePhysicalMediaGive") {
+        return {
+          ok: true,
+          provider: "item-shops",
+          value: {
+            ok: true,
+            candidates: [
+              { definitionId: "item-shops:pm-lp-a", name: "Album A", icon: "💿" },
+              { definitionId: "item-shops:pm-lp-b", name: "Album B", icon: "💿" },
+            ],
+          },
+        }
+      }
+      return { ok: true, provider: "item-shops", value: { ok: true } }
+    })
+    const branch = structuredClone(SAMPLE_BRANCH_MAP)
+    branch.sites[0]!.beats = [
+      {
+        at: "arrival",
+        outcomes: [
+          {
+            kind: "give-item",
+            to: "everyone",
+            physicalMedia: {
+              mode: "library",
+              library: { formats: ["LP"] },
+              distinct: true,
+              condition: "good",
+            },
+          },
+        ],
+      },
+    ]
+    await plugin.executeAction("loadMap", ADMIN, { mapJson: JSON.stringify(branch) })
+    await plugin.executeAction("depart", ADMIN)
+    await runUntil(plugin, h, T0 + 4 * MIN)
+    const giveItem = h.context.inventory.giveItem as Mock
+    expect(giveItem.mock.calls).toHaveLength(2)
+    const givenIds = giveItem.mock.calls.map((c) => c[1])
+    expect(new Set(givenIds).size).toBe(2)
+    expect(giveItem.mock.calls[0]![3]).toEqual({
+      pluginData: { "item-shops": { physicalMediaFrame: { condition: "good" } } },
+    })
+    expect(h.signs).toContainEqual(
+      expect.objectContaining({ title: "Everyone got a record" }),
+    )
+  })
+
   it("votes on a junction and an event choice through room polls (ADR 0222)", async () => {
     const { plugin, h } = await setup()
     await plugin.executeAction("loadMap", ADMIN, { mapJson: JSON.stringify(SAMPLE_BRANCH_MAP) })

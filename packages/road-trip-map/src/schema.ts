@@ -2,6 +2,7 @@ import { z } from "zod"
 import {
   PHYSICAL_MEDIA_FORMATS,
   physicalMediaCarrySchema,
+  physicalMediaPickSchema,
   physicalMediaStockSchema,
 } from "@repo/types"
 
@@ -275,37 +276,69 @@ export const GIVE_ITEM_MAX_QTY = 3
 /** Applied only when this holds as the outcome list starts (ADR 0230). */
 const outcomeWhenSchema = tripConditionSchema.optional()
 
-export const tripOutcomeSchema = z.discriminatedUnion("kind", [
-  /** Make a layer's sites and events ahead of the van live. */
-  z.object({ kind: z.literal("unlock"), layer: siteIdSchema, when: outcomeWhenSchema }),
-  /** Make a layer inert again; commitments (a decided stop, a running event) carry on. */
-  z.object({ kind: z.literal("lock"), layer: siteIdSchema, when: outcomeWhenSchema }),
-  /** Decide a fork ahead as "take". */
-  z.object({ kind: z.literal("divert"), route: siteIdSchema, when: outcomeWhenSchema }),
-  /**
-   * Put a key item (`map.keyItems`) in the van (ADR 0230). `narrative` is
-   * posted instead of the key's `foundNarrative`. A key already held stays put.
-   */
+export const giveMediaConditionSchema = z.enum(["mint", "good", "poor"])
+export type GiveMediaCondition = z.infer<typeof giveMediaConditionSchema>
+
+export const physicalMediaGiveSchema = z.discriminatedUnion("mode", [
   z.object({
-    kind: z.literal("give-key"),
-    key: siteIdSchema,
-    narrative: z.string().min(1).max(2000).optional(),
-    when: outcomeWhenSchema,
+    mode: z.literal("pick"),
+    pick: physicalMediaPickSchema,
+    condition: giveMediaConditionSchema.optional(),
   }),
-  /** Take a key item out of the van. */
-  z.object({ kind: z.literal("take-key"), key: siteIdSchema, when: outcomeWhenSchema }),
-  /**
-   * Hand an inventory item to people (ADR 0230): every online room user, or
-   * one of them at random. Key items go in the van with `give-key` instead.
-   */
   z.object({
-    kind: z.literal("give-item"),
-    item: itemDefinitionIdSchema,
-    to: z.enum(["everyone", "random"]),
-    qty: z.number().int().min(1).max(GIVE_ITEM_MAX_QTY).default(1),
-    when: outcomeWhenSchema,
+    mode: z.literal("library"),
+    library: physicalMediaCarrySchema.strict(),
+    distinct: z.boolean().optional(),
+    condition: giveMediaConditionSchema.optional(),
   }),
 ])
+export type PhysicalMediaGive = z.infer<typeof physicalMediaGiveSchema>
+
+export const tripOutcomeSchema = z
+  .discriminatedUnion("kind", [
+    /** Make a layer's sites and events ahead of the van live. */
+    z.object({ kind: z.literal("unlock"), layer: siteIdSchema, when: outcomeWhenSchema }),
+    /** Make a layer inert again; commitments (a decided stop, a running event) carry on. */
+    z.object({ kind: z.literal("lock"), layer: siteIdSchema, when: outcomeWhenSchema }),
+    /** Decide a fork ahead as "take". */
+    z.object({ kind: z.literal("divert"), route: siteIdSchema, when: outcomeWhenSchema }),
+    /**
+     * Put a key item (`map.keyItems`) in the van (ADR 0230). `narrative` is
+     * posted instead of the key's `foundNarrative`. A key already held stays put.
+     */
+    z.object({
+      kind: z.literal("give-key"),
+      key: siteIdSchema,
+      narrative: z.string().min(1).max(2000).optional(),
+      when: outcomeWhenSchema,
+    }),
+    /** Take a key item out of the van. */
+    z.object({ kind: z.literal("take-key"), key: siteIdSchema, when: outcomeWhenSchema }),
+    /**
+     * Hand an inventory item or physical media record to people (ADR 0230, 0246):
+     * every online room user, or one of them at random. Key items go in the van
+     * with `give-key` instead.
+     */
+    z.object({
+      kind: z.literal("give-item"),
+      item: itemDefinitionIdSchema.optional(),
+      physicalMedia: physicalMediaGiveSchema.optional(),
+      to: z.enum(["everyone", "random"]),
+      qty: z.number().int().min(1).max(GIVE_ITEM_MAX_QTY).default(1),
+      when: outcomeWhenSchema,
+    }),
+  ])
+  .superRefine((val, ctx) => {
+    if (val.kind !== "give-item") return
+    const hasItem = val.item !== undefined
+    const hasMedia = val.physicalMedia !== undefined
+    if (hasItem === hasMedia) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "give-item must specify either item or physicalMedia (not both)",
+      })
+    }
+  })
 export type TripOutcome = z.infer<typeof tripOutcomeSchema>
 export const tripOutcomesSchema = z.array(tripOutcomeSchema).max(8)
 

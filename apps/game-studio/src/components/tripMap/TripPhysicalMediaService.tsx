@@ -178,19 +178,21 @@ function LibraryBin({
   )
 }
 
-function PickedAlbums({
+export function PickedAlbums({
   picks,
   onChange,
+  maxPicks = MAX_RECORD_PICKS,
 }: {
   picks: PhysicalMediaPick[]
   onChange: (picks: PhysicalMediaPick[]) => void
+  maxPicks?: number
 }) {
   const bridge = studioBridgeUrl()
   const [query, setQuery] = useState("")
   const [search, setSearch] = useState<StudioRecordSearch | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [adding, setAdding] = useState<string | null>(null)
-  const full = picks.length >= MAX_RECORD_PICKS
+  const full = picks.length >= maxPicks
   const picked = new Set(picks.map((p) => `${p.source}:${p.id}`))
 
   useEffect(() => {

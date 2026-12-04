@@ -392,7 +392,7 @@ function lintKeyItems(map: TripMap): TripMapIssue[] {
       const verb = outcome.kind === "give-key" ? "gives" : "takes"
       error("unknown-key", `${name} ${verb} key item "${outcome.key}", which this trip doesn't define.`, `${path}.key`)
     }
-    if (outcome.kind === "give-item") {
+    if (outcome.kind === "give-item" && outcome.item) {
       const key = tripKeyIdForDefinition(outcome.item)
       if (key !== undefined && !keyIds.has(key)) {
         error("unknown-key", `${name} gives key item "${key}", which this trip doesn't define.`, `${path}.item`)

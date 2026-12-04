@@ -677,3 +677,60 @@ describe("site spacing", () => {
     expect(codes(result)).toContain("sites-overlap")
   })
 })
+
+describe("give-item physicalMedia (ADR 0246)", () => {
+  it("accepts pick and library physicalMedia modes and rejects both or neither", () => {
+    const pickInput = clone()
+    pickInput.sites[0]!.beats = [
+      {
+        at: "arrival",
+        outcomes: [
+          {
+            kind: "give-item",
+            to: "everyone",
+            physicalMedia: {
+              mode: "pick",
+              pick: { source: "spotify", id: "alb-1", title: "Harvest", artist: "Neil Young", trackCount: 10 },
+              condition: "good",
+            },
+          },
+          {
+            kind: "give-item",
+            to: "everyone",
+            physicalMedia: {
+              mode: "library",
+              library: { formats: ["LP", "CD"], genres: ["Country"] },
+              distinct: true,
+            },
+          },
+        ],
+      },
+    ]
+    expect(parseTripMap(pickInput).ok).toBe(true)
+
+    const bothInput = clone()
+    bothInput.sites[0]!.beats = [
+      {
+        at: "arrival",
+        outcomes: [
+          {
+            kind: "give-item",
+            to: "everyone",
+            item: "road-trip:fix-a-flat",
+            physicalMedia: { mode: "library", library: {} },
+          },
+        ],
+      },
+    ]
+    expect(parseTripMap(bothInput).ok).toBe(false)
+
+    const neitherInput = clone()
+    neitherInput.sites[0]!.beats = [
+      {
+        at: "arrival",
+        outcomes: [{ kind: "give-item", to: "everyone" }],
+      },
+    ]
+    expect(parseTripMap(neitherInput).ok).toBe(false)
+  })
+})

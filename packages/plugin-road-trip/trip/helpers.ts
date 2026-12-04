@@ -2,6 +2,7 @@ import type {
   ConditionFacts,
   LinearPath,
   PathMap,
+  PhysicalMediaGive,
   SiteNarrativeSoundTrigger,
   StoryBeat,
   TripMap,
@@ -57,7 +58,14 @@ export type TripEffect =
    * every online traveler, or to one of them. `pick` seeds the random choice
    * (`giveItemsRecipients`), so the plugin and the simulator agree.
    */
-  | { type: "give-items"; item: string; to: "everyone" | "random"; qty: number; pick: string }
+  | {
+      type: "give-items"
+      item?: string
+      physicalMedia?: PhysicalMediaGive
+      to: "everyone" | "random"
+      qty: number
+      pick: string
+    }
 
 export type TransitionContext = {
   now: number
@@ -310,6 +318,32 @@ export function giveItemsRecipients(
   if (online.length === 0) return []
   if (effect.to === "everyone") return [...online]
   return [online[seededIndex(seed, effect.pick, online.length)]!]
+}
+
+/**
+ * Deterministically assign physical media candidates to recipients (ADR 0246).
+ * When `distinct` is false (default), every recipient gets the same picked record.
+ * When `distinct` is true, recipients draw without replacement (wrapping if fewer
+ * candidates than recipients).
+ */
+export function pickPhysicalMediaForRecipients<T>(
+  candidates: readonly T[],
+  recipients: readonly string[],
+  seed: number,
+  pick: string,
+  distinct: boolean,
+): T[] {
+  if (candidates.length === 0 || recipients.length === 0) return []
+  if (!distinct || recipients.length === 1) {
+    const chosen = candidates[seededIndex(seed, `${pick}:media`, candidates.length)]!
+    return recipients.map(() => chosen)
+  }
+  const pool = [...candidates]
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = seededIndex(seed, `${pick}:media:${i}`, i + 1)
+    ;[pool[i], pool[j]] = [pool[j]!, pool[i]!]
+  }
+  return recipients.map((_, idx) => pool[idx % pool.length]!)
 }
 
 /** The road sign after a `give-items` effect ran; null when nobody got anything. */
