@@ -22,7 +22,6 @@ import {
   FUND_PURPOSE_LABELS,
   STORY_BEATS_MAX,
   VAN_CONSUMABLES,
-  describeCondition,
   eventTrigger,
   incidentFundPurposeSchema,
   itemsResolving,
@@ -39,7 +38,7 @@ import {
 import { StoryBeatList, StorySection } from "./StoryBeatList"
 import { TripPlacementFields } from "./TripBranchFields"
 import { TripChoiceEditor } from "./TripChoiceEditor"
-import { TripConditionField } from "./TripConditionField"
+import { ConditionControl } from "./TripConditionPill"
 import { DraftInput } from "./DraftField"
 import { storyKey, type TripCardDraft } from "../../tripMap/stableProps"
 
@@ -426,12 +425,8 @@ export const TripEventCard = memo(function TripEventCard({
     : "Effect: Narrative only"
 
   const keyItems = (draft.keyItems ?? []).map((k) => ({ id: k.id, name: k.name }))
-  const keyName = (id: string) => keyItems.find((k) => k.id === id)?.name ?? id
-  const requiresLabel = event.when
-    ? `Only if ${describeCondition(event.when, keyName)}`
-    : "Requires: nothing"
-
-  const gatedClass = event.layer || event.when ? " tb-card-gated" : ""
+  // Amber accent for a key-item gate (like the export), purple for a layer.
+  const gatedClass = `${event.layer ? " tb-card-gated" : ""}${event.when ? " tb-card-keyed" : ""}`
 
   return (
     <article
@@ -538,28 +533,18 @@ export const TripEventCard = memo(function TripEventCard({
           </Field.Root>
         </PillPopover>
 
-        {keyItems.length > 0 || event.when ? (
-          <PillPopover
-            label={requiresLabel}
-            className={event.when ? "tb-badge tb-badge-layer" : "tb-badge"}
-          >
-            <Stack gap="1.5">
-              <Text fontSize="xs" fontWeight="medium">
-                Key item requirement
-              </Text>
-              <TripConditionField
-                when={event.when}
-                keys={keyItems}
-                onChange={(when) => onChange({ when })}
-              />
-              <Text fontSize="xs" color="fg.muted">
-                Checked when {fuel ? "the tank runs dry" : "the van reaches this mile"}. If it
-                fails, the whole event is skipped: no story, effect, or resolution.
-                {fuel ? " The next out-of-fuel event in the list is tried instead." : ""}
-              </Text>
-            </Stack>
-          </PillPopover>
-        ) : null}
+        <ConditionControl
+          when={event.when}
+          keys={keyItems}
+          prefix="only if"
+          addLabel="Requires key item"
+          onChange={(when) => onChange({ when })}
+          help={
+            fuel
+              ? "Checked when the tank runs dry. If it fails, the next out-of-fuel event in the list (or the built-in Out of Gas) runs instead."
+              : "Checked when the van reaches this mile. If it fails, the whole event is skipped: no story, effect, or resolution."
+          }
+        />
 
         {estimate && estimate.lines.length > 0 ? (
           <span className="tb-badge tb-badge-static">

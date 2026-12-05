@@ -298,19 +298,19 @@
   font-weight: 600;
   padding: 2px 7px;
   border-radius: 999px;
-  background: #f3f4f6;
-  color: #111827;
+  background: var(--chakra-colors-bg-muted, #f3f4f6);
+  color: var(--chakra-colors-fg, #111827);
   font-variant-numeric: tabular-nums;
 }
 
 .tb-eta-pill-muted {
-  color: #6b7280;
+  color: var(--chakra-colors-fg-muted, #6b7280);
   font-weight: 500;
 }
 
 .tb-eta-mile {
   font-size: 10.5px;
-  color: #6b7280;
+  color: var(--chakra-colors-fg-muted, #6b7280);
   font-variant-numeric: tabular-nums;
 }
 
@@ -320,7 +320,7 @@
 }
 
 .tb-card {
-  border: 1px solid #d1d5db;
+  border: 1px solid var(--chakra-colors-border, #d1d5db);
   border-radius: 6px;
   padding: 12px 14px;
   background: var(--chakra-colors-bg, #ffffff);
@@ -341,12 +341,12 @@
 
 .tb-fork-card-vote {
   border-left: 4px solid #2563eb;
-  background: #eff6ff;
+  background: var(--chakra-colors-blue-subtle, #eff6ff);
 }
 
 .tb-fork-card-outcome {
   border-left: 4px dashed #b45309;
-  background: #fffbeb;
+  background: var(--chakra-colors-orange-subtle, #fffbeb);
 }
 
 .tb-card-gated {
@@ -436,7 +436,7 @@
 }
 
 .tb-prose-trigger:hover {
-  background: rgba(17, 24, 39, 0.05);
+  background: var(--chakra-colors-bg-muted, rgba(17, 24, 39, 0.05));
 }
 
 .tb-badges {
@@ -451,15 +451,15 @@
   font-size: 11px;
   padding: 2px 8px;
   border-radius: 999px;
-  background: #f3f4f6;
-  color: #374151;
-  border: 1px solid #e5e7eb;
+  background: var(--chakra-colors-bg-muted, #f3f4f6);
+  color: var(--chakra-colors-fg, #374151);
+  border: 1px solid var(--chakra-colors-border-subtle, #e5e7eb);
   cursor: pointer;
   line-height: 1.4;
 }
 
 .tb-badge:hover {
-  background: #e5e7eb;
+  background: var(--chakra-colors-bg-emphasized, #e5e7eb);
 }
 
 .tb-badge-static {
@@ -467,25 +467,25 @@
 }
 
 .tb-badge-static:hover {
-  background: #f3f4f6;
+  background: var(--chakra-colors-bg-muted, #f3f4f6);
 }
 
 .tb-badge-layer {
-  background: #ede9fe;
-  color: #5b21b6;
+  background: var(--chakra-colors-purple-subtle, #ede9fe);
+  color: var(--chakra-colors-purple-fg, #5b21b6);
   border: 1.5px solid #7c3aed;
   font-weight: 600;
 }
 
 .tb-badge-layer:hover {
-  background: #ddd6fe;
+  background: var(--chakra-colors-purple-muted, #ddd6fe);
 }
 
 .tb-collapsible {
   margin-top: 8px;
-  border: 1px solid #e5e7eb;
+  border: 1px solid var(--chakra-colors-border-subtle, #e5e7eb);
   border-radius: 5px;
-  background: #f9fafb;
+  background: var(--chakra-colors-bg-subtle, #f9fafb);
 }
 
 .tb-collapsible-trigger {
@@ -496,7 +496,7 @@
   padding: 6px 10px;
   font-size: 12.5px;
   font-weight: 600;
-  color: #374151;
+  color: var(--chakra-colors-fg, #374151);
   cursor: pointer;
   user-select: none;
   background: transparent;
@@ -505,20 +505,20 @@
 }
 
 .tb-collapsible-trigger:hover {
-  background: #f3f4f6;
+  background: var(--chakra-colors-bg-muted, #f3f4f6);
 }
 
 .tb-collapsible-body {
   padding: 10px 12px;
   background: var(--chakra-colors-bg, #ffffff);
-  border-top: 1px solid #e5e7eb;
+  border-top: 1px solid var(--chakra-colors-border-subtle, #e5e7eb);
   border-radius: 0 0 5px 5px;
 }
 
 .tb-sub-section {
   margin-top: 10px;
   padding-top: 8px;
-  border-top: 1px solid #f3f4f6;
+  border-top: 1px solid var(--chakra-colors-border-subtle, #f3f4f6);
 }
 
 .tb-sub-heading {
@@ -526,14 +526,14 @@
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  color: #4b5563;
+  color: var(--chakra-colors-fg-muted, #4b5563);
   margin-bottom: 4px;
 }
 
 .tb-moment {
   margin-top: 10px;
   padding-top: 8px;
-  border-top: 1px solid #f3f4f6;
+  border-top: 1px solid var(--chakra-colors-border-subtle, #f3f4f6);
 }
 
 .tb-moment-heading {
@@ -671,4 +671,137 @@
 .tb-beat-insert-button:disabled {
   cursor: not-allowed;
   opacity: 0.25;
+}
+
+/*
+ * Pills shared with the trip overview export: amber = key-item condition,
+ * purple = layer. Theme tokens keep them legible in light and dark mode.
+ */
+.tb-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+  padding: 1px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tb-pill-key {
+  background: var(--chakra-colors-yellow-subtle, #fef3c7);
+  color: var(--chakra-colors-yellow-fg, #92400e);
+  border: 1px solid var(--chakra-colors-yellow-emphasized, #f59e0b);
+}
+
+.tb-pill-layer {
+  background: var(--chakra-colors-purple-subtle, #ede9fe);
+  color: var(--chakra-colors-purple-fg, #5b21b6);
+  border: 1px solid var(--chakra-colors-purple-emphasized, #7c3aed);
+}
+
+.tb-pill-button {
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.tb-pill-button:hover {
+  filter: brightness(1.15);
+}
+
+.tb-pill-add {
+  font: inherit;
+  font-size: 11px;
+  padding: 1px 6px;
+  border: 1px dashed transparent;
+  border-radius: 999px;
+  background: none;
+  color: var(--chakra-colors-fg-muted, #6b7280);
+  cursor: pointer;
+}
+
+.tb-pill-add:hover {
+  border-color: var(--chakra-colors-yellow-emphasized, #f59e0b);
+  color: var(--chakra-colors-yellow-fg, #92400e);
+}
+
+/* A key-item condition note (what happens when the condition fails). */
+.tb-cond-note {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--chakra-colors-yellow-subtle, #fffbeb);
+  color: var(--chakra-colors-yellow-fg, #92400e);
+  border: 1px solid var(--chakra-colors-yellow-muted, #fcd34d);
+}
+
+/* A key-gated event card: amber accent, like the export's Trigger box. */
+.tb-card-keyed {
+  border-left: 4px solid var(--chakra-colors-yellow-emphasized, #f59e0b);
+}
+
+/* Story beats as a timeline: a rail with a dot per beat and a coloured time chip. */
+.tb-beat-timeline {
+  position: relative;
+  padding-left: 16px;
+  border-left: 2px solid var(--chakra-colors-border, #d1d5db);
+  margin-left: 4px;
+}
+
+.tb-beat-timeline > .tb-beat-row {
+  position: relative;
+}
+
+.tb-beat-timeline > .tb-beat-row::before {
+  content: "";
+  position: absolute;
+  left: -23px;
+  top: 14px;
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--chakra-colors-bg, #fff);
+  border: 2px solid var(--chakra-colors-fg-muted, #6b7280);
+}
+
+.tb-beat-at {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 1px 7px;
+  border-radius: 4px;
+  white-space: nowrap;
+}
+
+.tb-beat-at-start {
+  background: var(--chakra-colors-green-subtle, #dcfce7);
+  color: var(--chakra-colors-green-fg, #166534);
+}
+
+.tb-beat-at-timed {
+  background: var(--chakra-colors-blue-subtle, #dbeafe);
+  color: var(--chakra-colors-blue-fg, #1e40af);
+}
+
+.tb-beat-at-end {
+  background: var(--chakra-colors-gray-muted, #f3f4f6);
+  color: var(--chakra-colors-gray-fg, #374151);
+}
+
+/* Flow panel: conditional sources keep their pill inline. */
+.tb-flow-sources .tb-pill {
+  vertical-align: baseline;
+  margin-left: 2px;
+}
+
+/* Pills and the add link never stretch inside flex columns. */
+.tb-pill,
+.tb-pill-add {
+  width: fit-content;
+  flex: 0 1 auto;
 }

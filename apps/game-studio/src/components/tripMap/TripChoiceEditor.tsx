@@ -9,7 +9,7 @@ import {
   Stack,
   Text,
 } from "@chakra-ui/react"
-import type { EventResolution, TripMapInput, TripOutcome } from "@repo/road-trip-map"
+import type { EventResolution, TripOutcome } from "@repo/road-trip-map"
 import { siteSlugFromName } from "../../tripMap/tripMapDraft"
 import { TripOutcomesEditor } from "./TripBranchFields"
 import { DraftInput } from "./DraftField"

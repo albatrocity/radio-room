@@ -1,5 +1,7 @@
 import { Box, Stack, Table, Text } from "@chakra-ui/react"
-import type { TripFlowOutline } from "@repo/road-trip-map"
+import { Fragment } from "react"
+import { splitConditionalName, type TripFlowOutline } from "@repo/road-trip-map"
+import { KeyPill } from "./TripConditionPill"
 
 type Props = {
   /** Null while the draft doesn't parse. */
@@ -16,6 +18,25 @@ function round1(value: number): string {
 
 function routeName(outline: TripFlowOutline, id: string): string {
   return id === "main" ? "the main road" : (outline.routes.find((r) => r.id === id)?.name ?? id)
+}
+
+/** Source names, with any "(if …)" key-item condition drawn as the amber pill. */
+function Sources({ names, empty }: { names: readonly string[]; empty: string }) {
+  if (names.length === 0) return <>{empty}</>
+  return (
+    <span className="tb-flow-sources">
+      {names.map((text, i) => {
+        const { name, condition } = splitConditionalName(text)
+        return (
+          <Fragment key={`${text}-${i}`}>
+            {i > 0 ? ", " : null}
+            {name}
+            {condition ? <KeyPill>if {condition}</KeyPill> : null}
+          </Fragment>
+        )
+      })}
+    </span>
+  )
 }
 
 /**
@@ -62,7 +83,11 @@ export function TripFlowPanel({
             {route.entry.kind === "vote"
               ? `The room votes${route.entry.mystery ? " (mystery)" : ""}; no votes = ${route.entry.default === "take" ? "take it" : "stay"}.`
               : route.divertedBy.length > 0
-                ? `Taken when diverted by ${route.divertedBy.join(", ")}.`
+                ? (
+                    <>
+                      Taken when diverted by <Sources names={route.divertedBy} empty="" />.
+                    </>
+                  )
                 : "Nothing diverts to it yet."}
             {route.layer ? ` Exists only while ${route.layer} is unlocked.` : ""}
           </Text>
@@ -75,8 +100,13 @@ export function TripFlowPanel({
           </Text>
           <Text color="fg.muted">
             Unlocked by{" "}
-            {[...layer.unlockedBy, ...layer.maps].join(", ") || "nothing (it never appears)"}
-            {layer.lockedBy.length > 0 ? `; locked by ${layer.lockedBy.join(", ")}` : ""}.
+            <Sources names={[...layer.unlockedBy, ...layer.maps]} empty="nothing (it never appears)" />
+            {layer.lockedBy.length > 0 ? (
+              <>
+                ; locked by <Sources names={layer.lockedBy} empty="" />
+              </>
+            ) : null}
+            .
           </Text>
           <Text color="fg.muted">
             {[...layer.sites, ...layer.events, ...layer.forks.map((f) => `${f} fork`)].join(", ") ||
@@ -90,8 +120,8 @@ export function TripFlowPanel({
             {key.icon} {key.name} · key item
           </Text>
           <Text color="fg.muted">
-            Given by {key.givenBy.join(", ") || "nothing"}; taken by{" "}
-            {key.takenBy.join(", ") || "nothing"}; sold at {key.soldAt.join(", ") || "no site"};
+            Given by <Sources names={key.givenBy} empty="nothing" />; taken by{" "}
+            <Sources names={key.takenBy} empty="nothing" />; sold at {key.soldAt.join(", ") || "no site"};
             read by {key.readBy.join(", ") || "nothing"}.
           </Text>
         </Box>

@@ -12,7 +12,7 @@ import {
 } from "@repo/road-trip-map"
 import { DraftInput, DraftTextarea } from "./DraftField"
 import { TripOutcomesEditor } from "./TripBranchFields"
-import { TripConditionField } from "./TripConditionField"
+import { ConditionControl } from "./TripConditionPill"
 import type { TripCardDraft } from "../../tripMap/stableProps"
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react"
 
@@ -59,11 +59,12 @@ export function beatAtBetween(before: StoryBeatAt, after: StoryBeatAt): StoryBea
   return before
 }
 
-function slotLabel(at: StoryBeatAt, mode: "site" | "event"): string {
-  if (at === "arrival") return mode === "site" ? "Arrival" : "Start"
-  if (at === "departure") return mode === "site" ? "Departure" : "Cleared"
-  return `+${at} min`
-}
+/** Chip colours per slot, matching the trip overview export's timeline. */
+const TIMING_CHIP = {
+  arrival: { bg: "green.subtle", color: "green.fg" },
+  elapsed: { bg: "blue.subtle", color: "blue.fg" },
+  departure: { bg: "gray.muted", color: "gray.fg" },
+} as const
 
 export function StoryBeatList<B extends AnyBeat>({
   mode,
@@ -155,7 +156,8 @@ export function StoryBeatList<B extends AnyBeat>({
           No story beats yet. Add arrival, timed, or departure beats.
         </Text>
       ) : (
-        indexed.map(({ beat, index }, position) => {
+        <Stack gap="2" className="tb-beat-timeline">
+        {indexed.map(({ beat, index }, position) => {
           const kind = slotKind(beat.at)
           const elapsed = typeof beat.at === "number" ? beat.at : 1
           const previous = position > 0 ? indexed[position - 1] : undefined
@@ -181,7 +183,7 @@ export function StoryBeatList<B extends AnyBeat>({
             ) : null}
             <Box
               data-beat-index={index}
-              className="tb-beat"
+              className="tb-beat tb-beat-row"
               p="2.5"
               borderWidth="1px"
               borderRadius="md"
@@ -191,12 +193,19 @@ export function StoryBeatList<B extends AnyBeat>({
               <Stack gap="2">
                 <HStack justify="space-between" align="center" wrap="wrap" gap="2">
                   <HStack gap="2" align="center" wrap="wrap">
-                    <Text fontSize="xs" fontWeight="semibold" color="fg.muted">
-                      {slotLabel(beat.at, mode)}
-                    </Text>
-                    <NativeSelect.Root size="xs" w="140px">
+                    {/* The timing select doubles as the timeline's coloured time chip. */}
+                    <NativeSelect.Root size="xs" w="auto">
                       <NativeSelect.Field
                         aria-label="Beat timing"
+                        {...TIMING_CHIP[kind]}
+                        fontSize="10.5px"
+                        fontWeight="700"
+                        letterSpacing="0.04em"
+                        textTransform="uppercase"
+                        borderColor="transparent"
+                        ps="2"
+                        pe="6"
+                        h="6"
                         value={kind}
                         onChange={(e) => {
                           const v = e.target.value
@@ -241,24 +250,29 @@ export function StoryBeatList<B extends AnyBeat>({
                         </Text>
                       </HStack>
                     )}
+                    <ConditionControl
+                      when={beat.when}
+                      keys={keyItems}
+                      onChange={(when) => patchBeat(index, { when } as Partial<B>)}
+                      help={
+                        beat.at === "departure"
+                          ? `Checked as the ${mode === "site" ? "van leaves" : "event clears"}. If it fails, this beat is skipped.`
+                          : `Checked as the ${mode === "site" ? "van parks" : "event starts"}. If it fails, this beat is skipped.`
+                      }
+                    />
                   </HStack>
                   <Button
                     size="2xs"
                     variant="ghost"
                     colorPalette="red"
+                    aria-label="Remove beat"
+                    title="Remove beat"
                     onClick={() => removeBeat(index)}
                   >
-                    Remove
+                    ✕
                   </Button>
                 </HStack>
 
-                {keyItems.length > 0 ? (
-                  <TripConditionField
-                    when={beat.when}
-                    keys={keyItems}
-                    onChange={(when) => patchBeat(index, { when } as Partial<B>)}
-                  />
-                ) : null}
 
                 <Field.Root>
                   <HStack justify="space-between" w="full" mb="1">
@@ -308,7 +322,6 @@ export function StoryBeatList<B extends AnyBeat>({
                 <TripOutcomesEditor
                   draft={draft}
                   label="Outcomes"
-                  helper="Applied when this beat fires."
                   outcomes={(beat.outcomes ?? []) as TripOutcome[]}
                   onChange={(outcomes) =>
                     patchBeat(index, {
@@ -320,7 +333,8 @@ export function StoryBeatList<B extends AnyBeat>({
             </Box>
             </Fragment>
           )
-        })
+        })}
+        </Stack>
       )}
 
       <Box>

@@ -19,7 +19,8 @@ import {
   previewOfferSample,
   type OfferOption,
 } from "../../tripMap/tripMapDraft"
-import { TripConditionField, type ConditionKey } from "./TripConditionField"
+import type { ConditionKey } from "./TripConditionField"
+import { ConditionControl } from "./TripConditionPill"
 
 const PLUGIN_LABEL: Record<OfferOption["plugin"], string> = {
   "item-shops": "Item Shops",
@@ -299,14 +300,13 @@ export function TripOfferPicker({
                       onChange={(e) => patchAt(index, { stock: optionalNumber(e.target.value) })}
                     />
                   </HStack>
-                  <Box mt="2">
-                    <Text fontSize="xs" color="fg.muted" mb="1">
-                      When
-                    </Text>
-                    <TripConditionField
+                  <Box mt="1.5">
+                    <ConditionControl
                       when={offer.when}
                       keys={keys}
+                      prefix="sold only if"
                       onChange={(when) => setWhen(index, when)}
+                      help="Checked when the shop opens. If it fails, this offer isn't on the shelf."
                     />
                   </Box>
                 </Box>

@@ -29,7 +29,7 @@ import { PHYSICAL_MEDIA_FORMATS, type PhysicalMediaFormat } from "@repo/types"
 import { routeOptions } from "../../tripMap/branchesDraft"
 import { offerCatalogFor } from "../../tripMap/tripMapDraft"
 import { DraftInput } from "./DraftField"
-import { TripConditionField } from "./TripConditionField"
+import { ConditionControl } from "./TripConditionPill"
 import { PickedAlbums } from "./TripPhysicalMediaService"
 import type { TripCardDraft } from "../../tripMap/stableProps"
 
@@ -98,7 +98,7 @@ function Select({
   onChange: (value: string) => void
 }) {
   return (
-    <NativeSelect.Root size="sm">
+    <NativeSelect.Root size="xs">
       <NativeSelect.Field value={value} onChange={(e) => onChange(e.target.value)}>
         {options.map((option) => (
           <option key={option.id} value={option.id}>
@@ -167,7 +167,8 @@ export function TripOutcomesEditor({
 }: {
   draft: TripCardDraft
   label: string
-  helper: string
+  /** Optional note under the add buttons; story beats omit it (the beat says when). */
+  helper?: string
   outcomes: TripOutcome[]
   onChange: (outcomes: TripOutcome[] | undefined) => void
 }) {
@@ -189,8 +190,8 @@ export function TripOutcomesEditor({
       {outcomes.map((outcome, index) => {
         const rowKinds = kinds.includes(outcome.kind) ? kinds : [outcome.kind, ...kinds]
         return (
-          <Stack key={index} gap="2" borderWidth="1px" borderRadius="md" p="2">
-            <HStack gap="2" align="start">
+          <Stack key={index} gap="1.5" borderWidth="1px" borderColor="border.subtle" borderRadius="md" p="1.5">
+            <HStack gap="1.5" align="center">
               <Box flex="1">
                 <Select
                   value={outcome.kind}
@@ -280,9 +281,11 @@ export function TripOutcomesEditor({
                 size="2xs"
                 variant="ghost"
                 colorPalette="red"
+                aria-label="Remove outcome"
+                title="Remove outcome"
                 onClick={() => set(outcomes.filter((_, i) => i !== index))}
               >
-                Remove
+                ✕
               </Button>
             </HStack>
             {outcome.kind === "apply-effect" ? (
@@ -525,7 +528,7 @@ export function TripOutcomesEditor({
             ) : null}
             {outcome.kind === "give-key" ? (
               <DraftInput
-                size="sm"
+                size="xs"
                 maxLength={2000}
                 placeholder="Found narrative (or the key's own)"
                 aria-label="Found narrative"
@@ -541,11 +544,15 @@ export function TripOutcomesEditor({
                 }}
               />
             ) : null}
-            <TripConditionField
-              when={outcome.when}
-              keys={keys}
-              onChange={(when) => replace(index, withWhen(outcome, when))}
-            />
+            <Box>
+              <ConditionControl
+                when={outcome.when}
+                keys={keys}
+                prefix="if"
+                onChange={(when) => replace(index, withWhen(outcome, when))}
+                help="Checked against the van as this list starts, so a key given earlier in the same list doesn't count yet."
+              />
+            </Box>
           </Stack>
         )
       })}
@@ -554,8 +561,9 @@ export function TripOutcomesEditor({
           {kinds.map((kind) => (
             <Button
               key={kind}
-              size="xs"
-              variant="subtle"
+              size="2xs"
+              variant="ghost"
+              color="fg.muted"
               disabled={outcomes.length >= 8}
               onClick={() => {
                 const fresh = newOutcome(draft, kind)
@@ -567,14 +575,13 @@ export function TripOutcomesEditor({
           ))}
         </HStack>
       ) : null}
-      <Text fontSize="xs" color="fg.muted">
-        {kinds.length > 0
-          ? helper
-          : "Add a layer, an alternate route, or a key item to give this outcomes."}
-        {outcomes.some((outcome) => outcome.when)
-          ? " A condition is checked as this list starts, so a key given here doesn't satisfy a later one."
-          : ""}
-      </Text>
+      {kinds.length === 0 || helper ? (
+        <Text fontSize="xs" color="fg.muted">
+          {kinds.length > 0
+            ? helper
+            : "Add a layer, an alternate route, or a key item to give this outcomes."}
+        </Text>
+      ) : null}
     </Stack>
   )
 }
