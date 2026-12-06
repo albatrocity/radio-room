@@ -729,6 +729,11 @@
   color: var(--chakra-colors-yellow-fg, #92400e);
 }
 
+.tb-pill-add-layer:hover {
+  border-color: var(--chakra-colors-purple-emphasized, #7c3aed);
+  color: var(--chakra-colors-purple-fg, #5b21b6);
+}
+
 /* A key-item condition note (what happens when the condition fails). */
 .tb-cond-note {
   font-size: 11px;

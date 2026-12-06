@@ -12,6 +12,7 @@ import {
 import { MAIN_ROUTE_ID, type TripMapInput } from "@repo/road-trip-map"
 import { routeLengthOf, routeOptions, type TripRouteDraft } from "../../tripMap/branchesDraft"
 import { DraftInput } from "./DraftField"
+import { LayerGateControl } from "./TripConditionPill"
 
 type Props = {
   draft: TripMapInput
@@ -53,6 +54,16 @@ export function TripRouteInspector({ draft, route, onChange, onRemove }: Props) 
           Remove
         </Button>
       </HStack>
+
+      <LayerGateControl
+        layer={route.layer}
+        layers={(draft.layers ?? []).map((layer) => ({
+          id: layer.id,
+          name: layer.name,
+          icon: layer.icon,
+        }))}
+        onChange={(layer) => onChange({ layer })}
+      />
 
       <SimpleGrid columns={{ base: 1, md: 3 }} gap="3">
         <Field.Root>
@@ -193,7 +204,7 @@ export function TripRouteInspector({ draft, route, onChange, onRemove }: Props) 
         </Text>
       ) : null}
 
-      <SimpleGrid columns={{ base: 1, md: 3 }} gap="3">
+      <SimpleGrid columns={{ base: 1, md: vote ? 2 : 1 }} gap="3">
         <Field.Root>
           <Field.Label fontSize="xs">How the van takes it</Field.Label>
           <NativeSelect.Root size="sm">
@@ -210,23 +221,6 @@ export function TripRouteInspector({ draft, route, onChange, onRemove }: Props) 
             >
               <option value="vote">The room votes at the junction</option>
               <option value="outcome">Only when something diverts to it</option>
-            </NativeSelect.Field>
-            <NativeSelect.Indicator />
-          </NativeSelect.Root>
-        </Field.Root>
-        <Field.Root>
-          <Field.Label fontSize="xs">Fork exists while</Field.Label>
-          <NativeSelect.Root size="sm">
-            <NativeSelect.Field
-              value={route.layer ?? ""}
-              onChange={(e) => onChange({ layer: e.target.value || undefined })}
-            >
-              <option value="">Always</option>
-              {(draft.layers ?? []).map((layer) => (
-                <option key={layer.id} value={layer.id}>
-                  {layer.icon} {layer.name} is unlocked
-                </option>
-              ))}
             </NativeSelect.Field>
             <NativeSelect.Indicator />
           </NativeSelect.Root>

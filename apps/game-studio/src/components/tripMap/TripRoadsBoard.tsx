@@ -54,6 +54,7 @@ import {
   type TripEventDraft,
   type TripSiteDraft,
 } from "../../tripMap/tripMapDraft"
+import { LayerPill } from "./TripConditionPill"
 import { TripEventCard } from "./TripEventCard"
 import { TripInsertPanel, type TripInsertActions } from "./TripInsertPanel"
 import { TripRouteInspector } from "./TripRouteInspector"
@@ -794,6 +795,13 @@ export function TripRoadsBoard({
                                         Focus route →
                                       </Button>
                                     </HStack>
+                                    {layerName ? (
+                                      <Box mb="1">
+                                        <LayerPill>
+                                          only while {layerName} is unlocked
+                                        </LayerPill>
+                                      </Box>
+                                    ) : null}
                                     <Text fontSize="xs" color="fg.muted">
                                       {entry.route.entry.kind === "vote"
                                         ? `Vote fork · default: ${entry.route.entry.default}`

@@ -20,7 +20,18 @@ import {
   Text,
   Textarea,
 } from "@chakra-ui/react"
-import { ChevronDown, GitBranch, MapPin, Zap } from "lucide-react"
+import {
+  ChevronDown,
+  ClipboardCopy,
+  ClipboardPaste,
+  FileDown,
+  FolderOpen,
+  GitBranch,
+  MapPin,
+  RotateCcw,
+  Save,
+  Zap,
+} from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useStableCallback } from "../../tripMap/stableProps"
 import type { SiteAssetKind } from "../../tripMap/siteAssets"
@@ -174,8 +185,8 @@ function SidebarSection({
 /**
  * Trip Map editor v1 (M8): route, site pins, inspector, site art published to the
  * CDN, shop and offers picker, projections, fuel curve and gas bill, trip
- * events (ADR 0228) with cost estimates, trip settings, lint, and Copy JSON /
- * save `maps/<id>.json`. Runs no plugin code;
+ * events (ADR 0228) with cost estimates, trip settings, lint, and the sticky
+ * File menu (copy, save, export, open, import, reset). Runs no plugin code;
  * only pure `@repo/road-trip-map` modules.
  */
 const LINT_DEBOUNCE_MS = 250
@@ -282,6 +293,7 @@ export function TripMapEditor() {
   const [departAt, setDepartAt] = useState(() => Date.now())
   const [roomType, setRoomType] = useState<TripRoomType>("radio")
   const [importText, setImportText] = useState("")
+  const [importOpen, setImportOpen] = useState(false)
   const [savedIds, setSavedIds] = useState<string[]>([])
   const [costScale, setCostScale] = useState(1)
   const [scaleLocations, setScaleLocations] = useState(false)
@@ -473,80 +485,138 @@ export function TripMapEditor() {
     if (result.ok) setSavedIds(await listSavedTripMaps())
   }
 
-  const importJson = (text: string) => {
+  const importJson = (text: string): boolean => {
     try {
       setDraft(liftDraft(JSON.parse(text)))
       setSelection(null)
       setImportText("")
+      return true
     } catch (error) {
       toaster.create({ title: "Not valid JSON", description: String(error), type: "error" })
+      return false
     }
   }
 
   return (
     <Stack gap="4">
-      <HStack justify="space-between" flexWrap="wrap" gap="2">
-        <Heading size="md">Trip map editor</Heading>
-        <HStack gap="2" flexWrap="wrap">
+      <HStack
+        justify="space-between"
+        align="center"
+        flexWrap="wrap"
+        gap="2"
+        position="sticky"
+        top="0"
+        zIndex="sticky"
+        bg="bg"
+        py="2"
+        borderBottomWidth="1px"
+      >
+        <HStack gap="3" flexWrap="wrap">
+          <Heading size="md">Trip map editor</Heading>
           <Badge
             colorPalette={errors.length > 0 ? "red" : warnings.length > 0 ? "yellow" : "green"}
           >
             {errors.length} errors · {warnings.length} warnings
           </Badge>
-          <Button
-            size="xs"
-            variant="outline"
-            disabled={exportBlocked}
-            title={exportBlocked ? "Finish or discard uploads first" : undefined}
-            onClick={() => void copyJson()}
-          >
-            Copy JSON
-          </Button>
-          <Button
-            size="xs"
-            variant="outline"
-            disabled={!resolved}
-            title={!resolved ? "Fix schema errors to export an overview." : undefined}
-            onClick={exportOverview}
-          >
-            Export overview
-          </Button>
-          <Button
-            size="xs"
-            variant="outline"
-            disabled={exportBlocked}
-            title={exportBlocked ? "Finish or discard uploads first" : undefined}
-            onClick={() => void saveFile()}
-          >
-            Save maps/{draft.id}.json
-          </Button>
-          <Button
-            size="xs"
-            variant="outline"
-            colorPalette="red"
-            onClick={() => {
-              if (
-                !window.confirm(
-                  "Clear every site, event, route, layer, map, and key item? Trip and van settings stay.",
-                )
-              ) {
-                return
-              }
-              setDraft((current) => ({
-                ...current,
-                sites: [],
-                events: undefined,
-                routes: undefined,
-                layers: undefined,
-                maps: undefined,
-                keyItems: undefined,
-              }))
-              setSelection(null)
-              setHiddenLayers(new Set())
-            }}
-          >
-            Reset map
-          </Button>
+        </HStack>
+        <HStack gap="2" flexWrap="wrap">
+          <Menu.Root>
+            <Menu.Trigger asChild>
+              <Button size="sm" variant="subtle">
+                <Icon as={FolderOpen} boxSize="4" />
+                File
+                <Icon as={ChevronDown} boxSize="3.5" />
+              </Button>
+            </Menu.Trigger>
+            <Portal>
+              <Menu.Positioner>
+                <Menu.Content minW="220px" maxH="360px" overflowY="auto">
+                  <Menu.ItemGroup>
+                    <Menu.ItemGroupLabel>Open</Menu.ItemGroupLabel>
+                    {savedIds.length === 0 ? (
+                      <Menu.Item value="open-empty" disabled>
+                        No saved maps
+                      </Menu.Item>
+                    ) : (
+                      savedIds.map((id) => (
+                        <Menu.Item
+                          key={id}
+                          value={`open:${id}`}
+                          onClick={() => {
+                            void loadSavedTripMap(id).then((text) => text && importJson(text))
+                          }}
+                        >
+                          {id}.json
+                        </Menu.Item>
+                      ))
+                    )}
+                  </Menu.ItemGroup>
+                  <Menu.Separator />
+                  <Menu.Item value="import" onClick={() => setImportOpen(true)}>
+                    <Icon as={ClipboardPaste} boxSize="4" />
+                    Import JSON…
+                  </Menu.Item>
+                  <Menu.Separator />
+                  <Menu.Item
+                    value="copy-json"
+                    disabled={exportBlocked}
+                    title={exportBlocked ? "Finish or discard uploads first" : undefined}
+                    onClick={() => void copyJson()}
+                  >
+                    <Icon as={ClipboardCopy} boxSize="4" />
+                    Copy JSON
+                  </Menu.Item>
+                  <Menu.Item
+                    value="save"
+                    disabled={exportBlocked}
+                    title={exportBlocked ? "Finish or discard uploads first" : undefined}
+                    onClick={() => void saveFile()}
+                  >
+                    <Icon as={Save} boxSize="4" />
+                    Save maps/{draft.id}.json
+                  </Menu.Item>
+                  <Menu.Item
+                    value="export-overview"
+                    disabled={!resolved}
+                    title={!resolved ? "Fix schema errors to export an overview." : undefined}
+                    onClick={exportOverview}
+                  >
+                    <Icon as={FileDown} boxSize="4" />
+                    Export overview
+                  </Menu.Item>
+                  <Menu.Separator />
+                  <Menu.Item
+                    value="reset-map"
+                    color="fg.error"
+                    _hover={{ bg: "bg.error", color: "fg.error" }}
+                    onClick={() => {
+                      if (
+                        !window.confirm(
+                          "Clear every site, event, route, layer, map, and key item? Trip and van settings stay.",
+                        )
+                      ) {
+                        return
+                      }
+                      setDraft((current) => ({
+                        ...current,
+                        sites: [],
+                        events: undefined,
+                        routes: undefined,
+                        layers: undefined,
+                        maps: undefined,
+                        keyItems: undefined,
+                      }))
+                      setSelection(null)
+                      setHiddenLayers(new Set())
+                    }}
+                  >
+                    <Icon as={RotateCcw} boxSize="4" />
+                    Reset map
+                  </Menu.Item>
+                </Menu.Content>
+              </Menu.Positioner>
+            </Portal>
+          </Menu.Root>
         </HStack>
       </HStack>
 
@@ -1026,8 +1096,8 @@ export function TripMapEditor() {
 
         <Box
           position={{ lg: "sticky" }}
-          top={{ lg: "16px" }}
-          maxH={{ lg: "calc(100vh - 32px)" }}
+          top={{ lg: "60px" }}
+          maxH={{ lg: "calc(100vh - 76px)" }}
           overflowY={{ lg: "auto" }}
           pr={{ lg: "1" }}
           minH="0"
@@ -1315,44 +1385,6 @@ export function TripMapEditor() {
             )}
           </SidebarSection>
 
-          <SidebarSection title="Files">
-            {savedIds.length > 0 ? (
-              <NativeSelect.Root size="sm" mb="2">
-                <NativeSelect.Field
-                  value=""
-                  onChange={(e) => {
-                    const id = e.target.value
-                    if (!id) return
-                    void loadSavedTripMap(id).then((text) => text && importJson(text))
-                  }}
-                >
-                  <option value="">Open maps/…</option>
-                  {savedIds.map((id) => (
-                    <option key={id} value={id}>
-                      {id}.json
-                    </option>
-                  ))}
-                </NativeSelect.Field>
-                <NativeSelect.Indicator />
-              </NativeSelect.Root>
-            ) : null}
-            <Textarea
-              size="xs"
-              rows={3}
-              placeholder="Paste map JSON to import…"
-              value={importText}
-              onChange={(e) => setImportText(e.target.value)}
-            />
-            <Button
-              size="xs"
-              mt="2"
-              variant="outline"
-              disabled={!importText.trim()}
-              onClick={() => importJson(importText)}
-            >
-              Import
-            </Button>
-          </SidebarSection>
             </Stack>
           </SidebarSection>
         </Stack>
@@ -1465,6 +1497,50 @@ export function TripMapEditor() {
                     }}
                   />
                 ) : null}
+              </Dialog.Body>
+            </Dialog.Content>
+          </Dialog.Positioner>
+        </Portal>
+      </Dialog.Root>
+
+      <Dialog.Root
+        open={importOpen}
+        onOpenChange={(details) => {
+          setImportOpen(details.open)
+          if (!details.open) setImportText("")
+        }}
+        size="md"
+      >
+        <Portal>
+          <Dialog.Backdrop />
+          <Dialog.Positioner>
+            <Dialog.Content>
+              <Dialog.Header>
+                <Dialog.Title>Import map JSON</Dialog.Title>
+                <Dialog.CloseTrigger asChild>
+                  <CloseButton size="sm" />
+                </Dialog.CloseTrigger>
+              </Dialog.Header>
+              <Dialog.Body>
+                <Stack gap="3">
+                  <Textarea
+                    size="sm"
+                    rows={8}
+                    placeholder="Paste map JSON…"
+                    value={importText}
+                    onChange={(e) => setImportText(e.target.value)}
+                  />
+                  <Button
+                    size="sm"
+                    alignSelf="flex-start"
+                    disabled={!importText.trim()}
+                    onClick={() => {
+                      if (importJson(importText)) setImportOpen(false)
+                    }}
+                  >
+                    Import
+                  </Button>
+                </Stack>
               </Dialog.Body>
             </Dialog.Content>
           </Dialog.Positioner>
