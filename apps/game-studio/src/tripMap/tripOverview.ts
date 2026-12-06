@@ -1277,10 +1277,10 @@ th { background: #f9fafb; font-weight: 600; }
 .route-tab { border: 1px solid #d1d5db; background: #f9fafb; color: #374151; border-radius: 999px; padding: 3px 10px; font-size: 12px; cursor: pointer; }
 .route-tab[data-active="true"] { background: #1f6f43; border-color: #1f6f43; color: #ffffff; font-weight: 600; }
 .roads-section { margin-top: 28px; }
-.roads-board { display: flex; align-items: stretch; gap: 14px; }
+.roads-board { display: flex; align-items: stretch; gap: 14px; overflow-anchor: none; }
 .road-lane[data-focused="true"] { flex: 1 1 0; min-width: 0; }
 .road-lane[data-focused="true"] > .lane-rail { display: none; }
-.road-lane[data-focused="false"] { position: relative; flex: 0 0 42px; display: flex; flex-direction: column; align-items: center; }
+.road-lane[data-focused="false"] { position: relative; flex: 0 0 42px; display: flex; flex-direction: column; align-items: center; overflow: hidden; min-height: 0; }
 .road-lane[data-focused="false"] > .lane-expanded { display: none; }
 .lane-rail {
   width: 38px;
@@ -1470,6 +1470,8 @@ const DIAGRAM_SCRIPT = `
 (function () {
   var cachedMainHeight = 0;
   var cachedForkOffsets = {};
+  var focusedRoute = 'main';
+  var returnShift = 0;
 
   function alignRails() {
     var board = document.querySelector('[data-roads-board]');
@@ -1480,29 +1482,32 @@ const DIAGRAM_SCRIPT = `
     var mainRail = mainLane.querySelector('.lane-rail');
 
     if (!mainFocused) {
-      if (cachedMainHeight > 0) {
-        board.style.minHeight = cachedMainHeight + 'px';
-      }
+      board.style.minHeight = '';
+      document.querySelectorAll('.lane-expanded').forEach(function (el) { el.style.marginTop = ''; });
+      var focusedLane = board.querySelector('[data-road-lane][data-focused="true"]');
+      var focusedId = focusedLane ? focusedLane.getAttribute('data-road-lane') : null;
+      var offset = focusedId ? cachedForkOffsets[focusedId] : undefined;
       if (mainRail && cachedMainHeight > 0) {
+        var shift = typeof offset === 'number' ? Math.max(0, offset - 48) : 0;
+        returnShift = shift;
+        mainRail.style.position = 'absolute';
+        mainRail.style.top = (-shift) + 'px';
+        mainRail.style.left = '2px';
         mainRail.style.height = cachedMainHeight + 'px';
         mainRail.style.marginTop = '0px';
       }
-      document.querySelectorAll('[data-road-lane]').forEach(function (lane) {
-        var id = lane.getAttribute('data-road-lane');
-        var expanded = lane.querySelector('.lane-expanded');
-        if (!expanded || id === 'main') return;
-        if (lane.getAttribute('data-focused') === 'true' && typeof cachedForkOffsets[id] === 'number') {
-          expanded.style.marginTop = Math.max(0, cachedForkOffsets[id] - 48) + 'px';
-        } else {
-          expanded.style.marginTop = '';
-        }
-      });
       return;
     }
 
     board.style.minHeight = '';
     document.querySelectorAll('.lane-expanded').forEach(function (el) { el.style.marginTop = ''; });
-    if (mainRail) mainRail.style.height = '';
+    if (mainRail) {
+      mainRail.style.position = '';
+      mainRail.style.top = '';
+      mainRail.style.left = '';
+      mainRail.style.height = '';
+      mainRail.style.marginTop = '';
+    }
 
     var spine = mainLane.querySelector('[data-road-spine="main"]');
     if (!spine) return;
@@ -1548,7 +1553,10 @@ const DIAGRAM_SCRIPT = `
   }
 
   function focusRoute(routeId) {
+    if (!routeId || routeId === focusedRoute) return;
+    var previous = focusedRoute;
     if (cachedMainHeight === 0) alignRails();
+    focusedRoute = routeId;
     document.querySelectorAll('[data-road-lane]').forEach(function (lane) {
       lane.setAttribute('data-focused', lane.getAttribute('data-road-lane') === routeId ? 'true' : 'false');
     });
@@ -1556,6 +1564,11 @@ const DIAGRAM_SCRIPT = `
       tab.setAttribute('data-active', tab.getAttribute('data-focus-route') === routeId ? 'true' : 'false');
     });
     alignRails();
+    if (routeId === 'main' && previous !== 'main' && returnShift > 0) {
+      var shift = returnShift;
+      returnShift = 0;
+      window.scrollTo(0, window.scrollY + shift);
+    }
   }
 
   document.addEventListener('click', function (e) {

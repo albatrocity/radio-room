@@ -7,7 +7,7 @@
     "driveMinutes": 120,
     "baseMph": 60,
     "tanksPerTrip": 1.8,
-    "deadlineAt": "2026-11-19T19:12:00.000Z"
+    "deadlineAt": "2026-12-18T04:30:00.000Z"
   },
   "tuning": {
     "tankGallons": 15,
@@ -389,7 +389,6 @@
           "pricePerGallon": 8
         },
         "physicalMedia": {
-          "library": {},
           "picks": [
             {
               "source": "spotify",
@@ -611,7 +610,7 @@
               "artist": "Believercise",
               "year": 1982,
               "trackCount": 11,
-              "format": "LP"
+              "format": "CD"
             },
             {
               "source": "local",
@@ -675,7 +674,7 @@
       "name": "Big Terry's Truck Stop",
       "description": "Clean bathrooms, hot showers, cold chicken fried steak",
       "icon": "🚛",
-      "mile": 46.4,
+      "mile": 45.5,
       "parkMinutes": 5,
       "services": {
         "gas": {
@@ -809,7 +808,7 @@
           "when": {
             "has": "key-item"
           },
-          "narrative": "Jarvis points to a CD that has fallen out of the van. \"You dropped something\". After mentioning that it's useless to us, his eyes light up. \"I bet I can figure out what's on it!\". You agree to let him try and hand over the CD.",
+          "narrative": "Jarvis points to a CD that has fallen out of the van. \"You dropped something\". After mentioning that it's useless to us, his eyes light up. \"I bet I can figure out what's on it!\" You agree to let him try and hand over the CD.",
           "narrativeVariant": "site",
           "outcomes": [
             {
@@ -1044,6 +1043,17 @@
           "at": "arrival",
           "narrative": "It's a tiny space, yet it's stuffed with what appears to be a century's worth of treasure. Richard Prawn is behind the counter, ecstatic to have so many potential customers at once.",
           "narrativeVariant": "site"
+        },
+        {
+          "at": "departure",
+          "narrativeVariant": "site",
+          "narrative": "Richard is pretty hip to the goings-on in the area. \"You all headed to that big concert at the Tyson-Verizon Palantir Center? I know a quicker way to get there than GPS usually routes. You'll take a different route here down the road a bit. Your call.\"",
+          "outcomes": [
+            {
+              "kind": "unlock",
+              "layer": "local-tips-3"
+            }
+          ]
         }
       ]
     },
@@ -1053,12 +1063,44 @@
       "icon": "🦇",
       "services": {
         "physicalMedia": {
-          "library": {
-            "formats": [
-              "CD",
-              "TAPE"
-            ]
-          }
+          "picks": [
+            {
+              "source": "local",
+              "id": "26cW0NkZGF8fD9yhk5gR78",
+              "title": "Sgt. Pepper's Lonely Hearts Club Band (Original Motion Picture Soundtrack)",
+              "artist": "Various Artists",
+              "year": 1978,
+              "trackCount": 29,
+              "format": "CD"
+            },
+            {
+              "source": "local",
+              "id": "1Cjr2G0pfPlbgT5OZJ1khp",
+              "title": "In Pieces",
+              "artist": "Garth Brooks",
+              "year": 1993,
+              "trackCount": 10,
+              "format": "CD"
+            },
+            {
+              "source": "local",
+              "id": "4W9R09kR4KoFPt0UDWSadG",
+              "title": "Believercise",
+              "artist": "Believercise",
+              "year": 1982,
+              "trackCount": 11,
+              "format": "CD"
+            },
+            {
+              "source": "local",
+              "id": "7MBffOYoRwkAV1sI9W5vb2",
+              "title": "21 Number Ones",
+              "artist": "Kenny Rogers",
+              "year": 2006,
+              "trackCount": 22,
+              "format": "CD"
+            }
+          ]
         }
       },
       "shop": {
@@ -1095,7 +1137,7 @@
               "artist": "Don QuiKoné",
               "year": 2024,
               "trackCount": 2,
-              "format": "45"
+              "format": "CD"
             },
             {
               "source": "local",
@@ -1522,7 +1564,7 @@
               "trackCount": 10,
               "imageUrl": "https://i.scdn.co/image/ab67616d0000b2732088112ea9cf2508ff950559",
               "lore": "Released 1970 on Rhino/Warner Records. ℗ 2001 Warner Records Inc. Manufactured and Marketed by Warner Strategic Marketing.",
-              "format": "LP"
+              "format": "CD"
             },
             {
               "source": "spotify",
@@ -1533,7 +1575,7 @@
               "trackCount": 8,
               "imageUrl": "https://i.scdn.co/image/ab67616d0000b2734d3659e33c2d63d5b54d1f2c",
               "lore": "Released 1970 on Rhino/Warner Records. ℗ 1970 Warner Records Inc. Marketed by Rhino Entertainment Company, a Warner Music Group Company.",
-              "format": "LP"
+              "format": "CD"
             },
             {
               "source": "spotify",
@@ -1544,10 +1586,52 @@
               "trackCount": 10,
               "imageUrl": "https://i.scdn.co/image/ab67616d0000b27342138ccd68ce6d0f04f5013d",
               "lore": "Released 1978 on Grateful Dead/Rhino. ℗ 1978 Grateful Dead Productions. Marketed by Rhino Entertainment Company, a Warner Music Group Company",
-              "format": "LP"
+              "format": "CD"
             }
           ]
         }
+      }
+    },
+    {
+      "id": "starfish-auto",
+      "name": "Starfish Auto",
+      "description": "A full service auto shop specializing in large vehicle modifications",
+      "icon": "⭐️🚘",
+      "mile": 2.5,
+      "route": "shortcut-2",
+      "services": {
+        "mechanic": true,
+        "gas": {
+          "pricePerGallon": 5
+        }
+      },
+      "shop": {
+        "offers": [
+          {
+            "definitionId": "road-trip:aero-spoiler"
+          },
+          {
+            "definitionId": "road-trip:turbocharger"
+          },
+          {
+            "definitionId": "road-trip:road-grip-tires"
+          },
+          {
+            "definitionId": "road-trip:obnoxious-horn"
+          },
+          {
+            "definitionId": "road-trip:aaa-card"
+          },
+          {
+            "definitionId": "road-trip:fix-a-flat"
+          },
+          {
+            "definitionId": "road-trip:cb-radio"
+          },
+          {
+            "definitionId": "road-trip:gas-canister"
+          }
+        ]
       }
     }
   ],
@@ -1699,6 +1783,24 @@
         "question": "GPS is incessantly trying to reroute around traffic"
       },
       "icon": "⛕"
+    },
+    {
+      "id": "shortcut-2",
+      "name": "Señor Prawns Shortcut",
+      "icon": "🛣️",
+      "driveMinutes": 10,
+      "from": {
+        "mile": 75.5
+      },
+      "end": {
+        "kind": "rejoin",
+        "mile": 95.8
+      },
+      "entry": {
+        "kind": "vote",
+        "default": "stay"
+      },
+      "layer": "local-tips-3"
     }
   ],
   "layers": [
@@ -1717,6 +1819,11 @@
       "maps": [
         "local-map"
       ]
+    },
+    {
+      "id": "local-tips-3",
+      "name": "Señor Prawn's Shortcut",
+      "icon": "🗺️"
     }
   ],
   "keyItems": [

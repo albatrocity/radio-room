@@ -1,5 +1,5 @@
-import { Box, Button, HStack, Popover, Portal, Text, Tooltip } from "@chakra-ui/react"
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { Box, HStack, Popover, Portal, Text, Tooltip } from "@chakra-ui/react"
+import { memo, useMemo, useRef, useState, type ReactNode } from "react"
 import { LuCornerRightUp } from "react-icons/lu"
 import {
   MAIN_ROUTE_ID,
@@ -10,8 +10,14 @@ import {
   type TripMapInput,
 } from "@repo/road-trip-map"
 import { routeLabel, trackLayout, type TrackRow } from "../../tripMap/branchesDraft"
+import {
+  isOutlineCondensed,
+  TRACK_LINE_Y,
+  TRACK_ROW_HEIGHT,
+} from "../../tripMap/tripOutlineMotion"
 import { gapInsertInfo } from "../../tripMap/tripBoardModel"
 import { TripInsertPanel, type TripInsertActions } from "./TripInsertPanel"
+import "./tripBoard.css"
 
 export type TrackSelection =
   | { kind: "site"; id: string }
@@ -38,114 +44,11 @@ type Props = {
   /** Click on an empty stretch of a route line: mile is local to that route. */
   /** Clicking a road opens the same insert panel as the board's gap "+ Insert" (with Branch). */
   insertActions?: TripInsertActions
-}
-
-const ROW_HEIGHT = 84
-const LINE_Y = 34
-const MIN_ZOOM = 1
-const MAX_ZOOM = 8
-const ZOOM_LEVELS = [1, 1.5, 2, 3, 4, 6, 8]
-
-function nextZoomLevel(current: number, direction: 1 | -1): number {
-  if (direction > 0) return ZOOM_LEVELS.find((level) => level > current + 0.001) ?? MAX_ZOOM
-  for (let i = ZOOM_LEVELS.length - 1; i >= 0; i--) {
-    const level = ZOOM_LEVELS[i]!
-    if (level < current - 0.001) return level
-  }
-  return MIN_ZOOM
-}
-
-/**
- * Scrolls the route track and the gas curve together. Zoom widens them past
- * the pane so pins that share a mile can be dragged apart.
- */
-export function TripTimelineFrame({ children }: { children: ReactNode }) {
-  const scrollerRef = useRef<HTMLDivElement>(null)
-  const zoomRef = useRef(MIN_ZOOM)
-  const pendingScroll = useRef<{ ratio: number; viewportX: number } | null>(null)
-  const [zoom, setZoom] = useState(MIN_ZOOM)
-
-  const queueZoom = (next: number, ratio: number, viewportX: number) => {
-    const clamped = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, next))
-    if (clamped === zoomRef.current) return
-    pendingScroll.current = { ratio, viewportX }
-    zoomRef.current = clamped
-    setZoom(clamped)
-  }
-  const queueZoomRef = useRef(queueZoom)
-  queueZoomRef.current = queueZoom
-
-  useLayoutEffect(() => {
-    const pending = pendingScroll.current
-    const scroller = scrollerRef.current
-    if (!pending || !scroller) return
-    pendingScroll.current = null
-    scroller.scrollLeft = pending.ratio * scroller.scrollWidth - pending.viewportX
-  }, [zoom])
-
-  useEffect(() => {
-    const el = scrollerRef.current
-    if (!el) return
-    const onWheel = (event: WheelEvent) => {
-      if (!event.ctrlKey && !event.metaKey) return
-      event.preventDefault()
-      const viewportX = event.clientX - el.getBoundingClientRect().left
-      const ratio = el.scrollWidth > 0 ? (el.scrollLeft + viewportX) / el.scrollWidth : 0
-      const factor = event.deltaY < 0 ? 1.1 : 1 / 1.1
-      queueZoomRef.current(zoomRef.current * factor, ratio, viewportX)
-    }
-    el.addEventListener("wheel", onWheel, { passive: false })
-    return () => el.removeEventListener("wheel", onWheel)
-  }, [])
-
-  const zoomAroundCenter = (next: number) => {
-    const el = scrollerRef.current
-    const ratio =
-      el && el.scrollWidth > 0 ? (el.scrollLeft + el.clientWidth / 2) / el.scrollWidth : 0
-    queueZoom(next, ratio, el ? el.clientWidth / 2 : 0)
-  }
-
-  return (
-    <Box>
-      <HStack gap="1" mb="2" justify="flex-end">
-        <Text fontSize="xs" color="fg.muted">
-          Zoom
-        </Text>
-        <Button
-          size="xs"
-          variant="outline"
-          aria-label="Zoom out"
-          disabled={zoom <= MIN_ZOOM}
-          onClick={() => zoomAroundCenter(nextZoomLevel(zoom, -1))}
-        >
-          −
-        </Button>
-        <Text fontSize="xs" minW="9" textAlign="center" fontVariantNumeric="tabular-nums">
-          {Math.round(zoom * 100)}%
-        </Text>
-        <Button
-          size="xs"
-          variant="outline"
-          aria-label="Zoom in"
-          disabled={zoom >= MAX_ZOOM}
-          onClick={() => zoomAroundCenter(nextZoomLevel(zoom, 1))}
-        >
-          +
-        </Button>
-        <Button
-          size="xs"
-          variant="ghost"
-          disabled={zoom === MIN_ZOOM}
-          onClick={() => zoomAroundCenter(MIN_ZOOM)}
-        >
-          Fit
-        </Button>
-      </HStack>
-      <Box ref={scrollerRef} overflowX="auto">
-        <Box w={`${zoom * 100}%`}>{children}</Box>
-      </Box>
-    </Box>
-  )
+  /**
+   * Scrub the roads board to a shared-scale mile. Hit targets are inert until the
+   * outline ancestor has `data-condensed="true"` (CSS); no React relayout on stick.
+   */
+  onScrubSharedMile?: (sharedMile: number) => void
 }
 
 type Band = { key: string; row: TrackRow; layer?: string; top: number }
@@ -169,8 +72,11 @@ type Pin = {
  * as its own row starting at its fork, and each layer's stops as a thin
  * sub-row under their route. Site pins sit above a line, mile events below;
  * forks and rejoins drag along their road.
+ *
+ * Sticky condensation is a CSS transform on an ancestor (`data-condensed`), not
+ * a layout change here — keeps large maps from re-rendering every pin on scroll.
  */
-export function TripRouteTrack({
+export const TripRouteTrack = memo(function TripRouteTrack({
   draft,
   resolved,
   selection,
@@ -181,8 +87,11 @@ export function TripRouteTrack({
   onMoveFork,
   onMoveEnd,
   insertActions,
+  onScrubSharedMile,
 }: Props) {
   const trackRef = useRef<HTMLDivElement>(null)
+  const rowHeight = TRACK_ROW_HEIGHT
+  const lineY = TRACK_LINE_Y
   const [pinDrag, setPinDrag] = useState<{
     key: string
     startX: number
@@ -197,6 +106,7 @@ export function TripRouteTrack({
     x: number
     moved: boolean
   } | null>(null)
+  const scrubbingRef = useRef(false)
   const { rows, scale } = useMemo(() => trackLayout(draft), [draft])
   const events = (draft.events ?? []).filter(
     (event) => eventTrigger(event) === "mile" && event.mile !== undefined,
@@ -205,7 +115,7 @@ export function TripRouteTrack({
   const routeOf = (item: { route?: string }) => item.route ?? MAIN_ROUTE_ID
   const bands: Band[] = []
   for (const row of rows) {
-    bands.push({ key: row.route, row, top: bands.length * ROW_HEIGHT })
+    bands.push({ key: row.route, row, top: bands.length * rowHeight })
     const layers = (draft.layers ?? []).filter(
       (layer) =>
         draft.sites.some((s) => s.layer === layer.id && routeOf(s) === row.route) ||
@@ -216,13 +126,14 @@ export function TripRouteTrack({
         key: `${row.route}:${layer.id}`,
         row,
         layer: layer.id,
-        top: bands.length * ROW_HEIGHT,
+        top: bands.length * rowHeight,
       })
     }
   }
   const bandOf = (route: string, layer?: string) =>
     bands.find((b) => b.row.route === route && b.layer === (layer ?? undefined))
-  const height = bands.length * ROW_HEIGHT
+  const height = bands.length * rowHeight
+  const canInsert = Boolean(insertActions)
 
   const pct = (shared: number) => Math.min(100, Math.max(0, (shared / scale) * 100))
   const [insertMenu, setInsertMenu] = useState<{
@@ -302,6 +213,7 @@ export function TripRouteTrack({
     return (
       <Box
         key={key}
+        className="trip-track-handle"
         position="absolute"
         top={`${y}px`}
         left={`${pct(displayX)}%`}
@@ -319,7 +231,7 @@ export function TripRouteTrack({
         borderWidth={isSelected(select) ? "2px" : "1px"}
         borderColor={isSelected(select) ? "blue.solid" : "border.emphasized"}
         onPointerDown={(e) => {
-          if (!onCommitX) {
+          if (!onCommitX || isOutlineCondensed(e.currentTarget)) {
             onSelect(select)
             return
           }
@@ -361,7 +273,7 @@ export function TripRouteTrack({
           if (handleDrag?.key === key) setHandleDrag(null)
         }}
       >
-        {children}
+        <span className="trip-track-pin-icon">{children}</span>
       </Box>
     )
   }
@@ -378,7 +290,7 @@ export function TripRouteTrack({
         >
           {rows.map((row) => {
             const band = bandOf(row.route)!
-            const y = band.top + LINE_Y
+            const y = band.top + lineY
             const lines: ReactNode[] = []
             if (row.fork) {
               const parent = bandOf(row.fork.route)
@@ -387,7 +299,7 @@ export function TripRouteTrack({
                   <line
                     key={`${row.route}-fork`}
                     x1={pct(row.x)}
-                    y1={parent.top + LINE_Y}
+                    y1={parent.top + lineY}
                     x2={pct(row.x)}
                     y2={y}
                     stroke="currentColor"
@@ -408,7 +320,7 @@ export function TripRouteTrack({
                     x1={pct(row.x + row.length)}
                     y1={y}
                     x2={pct(targetRow.x + end.mile)}
-                    y2={target.top + LINE_Y}
+                    y2={target.top + lineY}
                     stroke="currentColor"
                     strokeDasharray="3 3"
                     vectorEffect="non-scaling-stroke"
@@ -434,37 +346,75 @@ export function TripRouteTrack({
           const isHiddenLayer = Boolean(layer && hiddenLayers?.has(layer.id))
           return (
             <Box key={`line-${band.key}`} opacity={isHiddenLayer ? 0.5 : 1}>
-              <Box
-                position="absolute"
-                top={`${band.top + LINE_Y - 10}px`}
-                left={`${pct(band.row.x)}%`}
-                width={`${pct(band.row.length)}%`}
-                h="20px"
-                cursor={insertActions ? "copy" : undefined}
-                title={
-                  insertActions
-                    ? layer
+              {canInsert ? (
+                <Box
+                  className="trip-track-insert"
+                  position="absolute"
+                  top={`${band.top + lineY - 10}px`}
+                  left={`${pct(band.row.x)}%`}
+                  width={`${pct(band.row.length)}%`}
+                  h="20px"
+                  cursor="copy"
+                  title={
+                    layer
                       ? `Click to add a site or event to ${layer.name} here`
                       : "Click to add a site, event, or branch here"
-                    : undefined
-                }
-                zIndex={1}
-                onClick={(e) => {
-                  if (!insertActions) return
-                  const shared = sharedAt(e.clientX)
-                  const local = Math.min(band.row.length, Math.max(0, shared - band.row.x))
-                  setInsertMenu({
-                    routeId: band.row.route,
-                    layer: layer?.id,
-                    mile: Math.round(local * 10) / 10,
-                    x: e.clientX,
-                    y: e.clientY,
-                  })
-                }}
-              />
+                  }
+                  zIndex={1}
+                  onClick={(e) => {
+                    if (!insertActions || isOutlineCondensed(e.currentTarget)) return
+                    const shared = sharedAt(e.clientX)
+                    const local = Math.min(band.row.length, Math.max(0, shared - band.row.x))
+                    setInsertMenu({
+                      routeId: band.row.route,
+                      layer: layer?.id,
+                      mile: Math.round(local * 10) / 10,
+                      x: e.clientX,
+                      y: e.clientY,
+                    })
+                  }}
+                />
+              ) : null}
+              {onScrubSharedMile ? (
+                <Box
+                  className="trip-track-scrub"
+                  position="absolute"
+                  top={`${band.top}px`}
+                  left={`${pct(band.row.x)}%`}
+                  width={`${pct(band.row.length)}%`}
+                  h={`${rowHeight}px`}
+                  zIndex={1}
+                  touchAction="none"
+                  title="Drag or click to scroll the roads board"
+                  onPointerDown={(e) => {
+                    e.currentTarget.setPointerCapture(e.pointerId)
+                    scrubbingRef.current = true
+                    e.currentTarget.dataset.scrubbing = "true"
+                    onScrubSharedMile(sharedAt(e.clientX))
+                  }}
+                  onPointerMove={(e) => {
+                    if (!scrubbingRef.current) return
+                    onScrubSharedMile(sharedAt(e.clientX))
+                  }}
+                  onPointerUp={(e) => {
+                    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                      e.currentTarget.releasePointerCapture(e.pointerId)
+                    }
+                    scrubbingRef.current = false
+                    delete e.currentTarget.dataset.scrubbing
+                  }}
+                  onPointerCancel={(e) => {
+                    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                      e.currentTarget.releasePointerCapture(e.pointerId)
+                    }
+                    scrubbingRef.current = false
+                    delete e.currentTarget.dataset.scrubbing
+                  }}
+                />
+              ) : null}
               <Box
                 position="absolute"
-                top={`${band.top + LINE_Y}px`}
+                top={`${band.top + lineY}px`}
                 left={`${pct(band.row.x)}%`}
                 width={`${pct(band.row.length)}%`}
                 borderTopWidth={layer ? "1px" : "3px"}
@@ -475,8 +425,9 @@ export function TripRouteTrack({
                 pointerEvents="none"
               />
               <HStack
+                className="trip-track-chrome"
                 position="absolute"
-                top={`${band.top + LINE_Y + 4}px`}
+                top={`${band.top + lineY + 4}px`}
                 left={`${pct(band.row.x)}%`}
                 gap="1"
                 zIndex={1}
@@ -497,8 +448,9 @@ export function TripRouteTrack({
                     .map((site) => (
                       <Box
                         key={`tick-${site.id}`}
+                        className="trip-track-chrome"
                         position="absolute"
-                        top={`${band.top + LINE_Y - 6}px`}
+                        top={`${band.top + lineY - 6}px`}
                         left={`${pct(band.row.x + revealMileAtBaseSpeed(resolved, site))}%`}
                         h="15px"
                         borderLeftWidth="1px"
@@ -515,8 +467,9 @@ export function TripRouteTrack({
                 const pinBox = (
                 <Box
                   key={pin.key}
+                  className="trip-track-stop"
                   position="absolute"
-                  top={pin.below ? `${band.top + LINE_Y + 4}px` : `${band.top}px`}
+                  top={pin.below ? `${band.top + lineY + 4}px` : `${band.top}px`}
                   left={`${pct(band.row.x + displayMile)}%`}
                   transform="translateX(-50%)"
                   textAlign="center"
@@ -525,7 +478,7 @@ export function TripRouteTrack({
                   touchAction="none"
                   zIndex={activeDrag ? 4 : 3}
                   onPointerDown={(e) => {
-                    if (!pin.draggable) {
+                    if (!pin.draggable || isOutlineCondensed(e.currentTarget)) {
                       onSelect(pin.select)
                       return
                     }
@@ -572,6 +525,7 @@ export function TripRouteTrack({
                 >
                   {pin.below ? (
                     <Box
+                      className="trip-track-chrome"
                       mx="auto"
                       h="8px"
                       w="0"
@@ -581,9 +535,10 @@ export function TripRouteTrack({
                     />
                   ) : null}
                   <Text
+                    className="trip-track-pin-icon"
                     fontSize={pin.below ? "md" : "xl"}
                     lineHeight="1"
-                    px="1"
+                    px="0.5"
                     borderRadius="md"
                     borderWidth={isSelected(pin.select) ? "2px" : pin.below ? "1px" : "0"}
                     borderColor={isSelected(pin.select) ? "blue.solid" : "orange.muted"}
@@ -593,6 +548,7 @@ export function TripRouteTrack({
                   </Text>
                   {!pin.below ? (
                     <Box
+                      className="trip-track-chrome"
                       mx="auto"
                       mt="2px"
                       h="10px"
@@ -601,6 +557,7 @@ export function TripRouteTrack({
                     />
                   ) : null}
                   <Text
+                    className="trip-track-chrome"
                     fontSize="2xs"
                     color={pin.below ? "orange.fg" : "fg.muted"}
                     whiteSpace="nowrap"
@@ -639,7 +596,7 @@ export function TripRouteTrack({
                 `fork:${route.id}`,
                 "◆",
                 row.x,
-                parent.top + LINE_Y,
+                parent.top + lineY,
                 `${route.name} forks here (drag)`,
                 select,
                 (sharedX) => onMoveFork(route.id, sharedX - parentRow.x),
@@ -656,7 +613,7 @@ export function TripRouteTrack({
                   `end:${route.id}`,
                   <LuCornerRightUp style={{ display: "block" }} />,
                   targetRow.x + end.mile,
-                  target.top + LINE_Y,
+                  target.top + lineY,
                   `${route.name} rejoins here (drag)`,
                   select,
                   (sharedX) => onMoveEnd(route.id, sharedX - targetRow.x),
@@ -669,7 +626,7 @@ export function TripRouteTrack({
                 `flag:${route.id}`,
                 "🏁",
                 row.x + row.length,
-                own.top + LINE_Y,
+                own.top + lineY,
                 `${route.name} ends at its own destination`,
                 select,
               ),
@@ -678,7 +635,7 @@ export function TripRouteTrack({
           return out
         })}
       </Box>
-      <HStack justify="space-between" fontSize="xs" color="fg.muted" px="1">
+      <HStack className="trip-track-chrome" justify="space-between" fontSize="xs" color="fg.muted" px="1">
         <Text>0 mi · depart</Text>
         <Text>{scale.toFixed(1)} mi</Text>
       </HStack>
@@ -730,4 +687,4 @@ export function TripRouteTrack({
       ) : null}
     </Box>
   )
-}
+})

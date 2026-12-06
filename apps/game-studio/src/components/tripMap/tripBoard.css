@@ -2,6 +2,9 @@
   display: flex;
   align-items: stretch;
   gap: 14px;
+  /* Lane swaps change the board height by the fork offset. Don't let the
+     browser pick a new scroll anchor and slide the viewport when that happens. */
+  overflow-anchor: none;
 }
 
 @keyframes tb-lane-enter {
@@ -43,6 +46,9 @@
   display: flex;
   flex-direction: column;
   align-items: center;
+  /* Rails are shifted to the fork; clip the miles that sit above the focused route. */
+  overflow: hidden;
+  min-height: 0;
 }
 
 .tb-lane[data-focused="false"] > .tb-lane-rail {
@@ -809,4 +815,44 @@
 .tb-pill-add {
   width: fit-content;
   flex: 0 1 auto;
+}
+
+/*
+ * Sticky strip: scale the same track (GPU) instead of re-laying out pins.
+ * Labels and stems hide. Stop and fork glyphs counter-scale to a small mark
+ * so they stay readable inside the ~80px strip. Scrub hit-targets turn on;
+ * insert/drag stay off.
+ */
+.trip-track-scrub {
+  pointer-events: none;
+}
+
+[data-condensed="true"] .trip-track-scrub {
+  pointer-events: auto;
+  cursor: ew-resize;
+}
+
+[data-condensed="true"] .trip-track-scrub[data-scrubbing="true"] {
+  cursor: grabbing;
+}
+
+[data-condensed="true"] .trip-track-insert {
+  pointer-events: none !important;
+}
+
+[data-condensed="true"] .trip-track-chrome {
+  opacity: 0;
+  pointer-events: none;
+}
+
+[data-condensed="true"] .trip-track-stop,
+[data-condensed="true"] .trip-track-handle {
+  pointer-events: none;
+}
+
+/* Parent scale shrinks the track; boost glyphs back to ~14px on screen. */
+[data-condensed="true"] .trip-track-pin-icon {
+  display: inline-block;
+  transform: scale(calc(0.7 / var(--trip-strip-scale, 1)));
+  transform-origin: center center;
 }

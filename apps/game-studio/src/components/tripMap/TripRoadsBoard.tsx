@@ -202,6 +202,11 @@ export function TripRoadsBoard({
   const boardRef = useRef<HTMLDivElement>(null)
   const cachedMainHeightRef = useRef<number>(0)
   const cachedForkOffsetsRef = useRef<Record<string, number>>({})
+  const scrolledFocusRef = useRef(MAIN_ROUTE_ID)
+  // Pixels the main rail was shifted up while a shortcut was focused. Added back
+  // to the scroll position when returning, so the fork stays on screen after the
+  // board grows to the full main road.
+  const returnShiftRef = useRef(0)
 
   // Stable per-card props: memoized cards re-render only when their own data changes.
   const cardDraft = useCardDraft(draft)
@@ -329,25 +334,27 @@ export function TripRoadsBoard({
 
       const mainFocused = mainLane.getAttribute("data-focused") === "true"
       if (!mainFocused) {
-        const cachedH = cachedMainHeightRef.current
-        if (cachedH > 0) {
-          board.style.minHeight = `${cachedH}px`
-          if (mainRail) {
-            mainRail.style.height = `${cachedH}px`
-            mainRail.style.marginTop = "0px"
-          }
-        }
-        board.querySelectorAll<HTMLElement>("[data-road-lane]").forEach((lane) => {
-          const id = lane.getAttribute("data-road-lane")
-          const expanded = lane.querySelector<HTMLElement>(".tb-lane-expanded")
-          if (!expanded || !id || id === MAIN_ROUTE_ID) return
-          const offset = cachedForkOffsetsRef.current[id]
-          if (lane.getAttribute("data-focused") === "true" && typeof offset === "number") {
-            expanded.style.marginTop = `${Math.max(0, offset - 48)}px`
-          } else {
-            expanded.style.marginTop = ""
-          }
+        // Keep the focused route at the top of the board. Shift the parent rail
+        // up so its fork still meets that content, instead of padding the route
+        // down by the fork mile (a long blank gap on late shortcuts).
+        board.style.minHeight = ""
+        board.querySelectorAll<HTMLElement>(".tb-lane-expanded").forEach((el) => {
+          el.style.marginTop = ""
         })
+        const cachedH = cachedMainHeightRef.current
+        const focusedId = board
+          .querySelector<HTMLElement>('[data-road-lane][data-focused="true"]')
+          ?.getAttribute("data-road-lane")
+        const offset = focusedId ? cachedForkOffsetsRef.current[focusedId] : undefined
+        if (mainRail && cachedH > 0) {
+          const shift = typeof offset === "number" ? Math.max(0, offset - 48) : 0
+          returnShiftRef.current = shift
+          mainRail.style.position = "absolute"
+          mainRail.style.top = `${-shift}px`
+          mainRail.style.left = "2px"
+          mainRail.style.height = `${cachedH}px`
+          mainRail.style.marginTop = "0px"
+        }
 
         // Align any child routes that fork off the currently focused alternate route
         const activeSpine = board.querySelector<HTMLElement>(`[data-road-spine="${activeRoute}"]`)
@@ -378,7 +385,13 @@ export function TripRoadsBoard({
       board.querySelectorAll<HTMLElement>(".tb-lane-expanded").forEach((el) => {
         el.style.marginTop = ""
       })
-      if (mainRail) mainRail.style.height = ""
+      if (mainRail) {
+        mainRail.style.position = ""
+        mainRail.style.top = ""
+        mainRail.style.left = ""
+        mainRail.style.height = ""
+        mainRail.style.marginTop = ""
+      }
 
       if (mainSpine.offsetHeight <= 0) return
       cachedMainHeightRef.current = Math.round(mainLane.getBoundingClientRect().height)
@@ -411,6 +424,34 @@ export function TripRoadsBoard({
       window.removeEventListener("resize", alignRails)
     }
   }, [activeRoute, rows.length, draft.sites.length, draft.events?.length])
+
+  // After the fork offset is applied, bring a newly focused route's content up
+  // under the file bar. The rail shift keeps it at the top of the board, but
+  // the click may have happened far down the previous road.
+  useLayoutEffect(() => {
+    if (scrolledFocusRef.current === activeRoute) return
+    const previous = scrolledFocusRef.current
+    scrolledFocusRef.current = activeRoute
+    if (activeRoute === MAIN_ROUTE_ID) {
+      if (previous === MAIN_ROUTE_ID) return
+      const shift = returnShiftRef.current
+      returnShiftRef.current = 0
+      if (shift > 0) window.scrollTo({ top: window.scrollY + shift, behavior: "auto" })
+      return
+    }
+    const head = boardRef.current?.querySelector<HTMLElement>(
+      `[data-road-lane="${activeRoute}"] .tb-lane-head`,
+    )
+    if (!head) return
+    const scrollToHead = () => {
+      const top = head.getBoundingClientRect().top + window.scrollY - 80
+      window.scrollTo({ top: Math.max(0, top), behavior: "auto" })
+    }
+    scrollToHead()
+    // Route settings open on the same click and push the spine down after this layout.
+    const frame = requestAnimationFrame(scrollToHead)
+    return () => cancelAnimationFrame(frame)
+  }, [activeRoute])
 
   const fuelEvents = (draft.events ?? []).filter((e) => eventTrigger(e) === "fuel")
 

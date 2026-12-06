@@ -117,14 +117,14 @@ import {
 } from "../../tripMap/siteAssets"
 import { useSiteAssetUpload } from "./useSiteAssetUpload"
 import { NarrativeSoundsEditor } from "./NarrativeSoundsEditor"
-import { TripFuelCurve } from "./TripFuelCurve"
 import { TripFlowPanel } from "./TripFlowPanel"
 import { TripLayerInspector } from "./TripLayerInspector"
 import { DraftInput } from "./DraftField"
 import { TripKeyItemInspector } from "./TripKeyItemInspector"
 import { TripMapItemInspector } from "./TripMapItemInspector"
 import { TripRoadsBoard } from "./TripRoadsBoard"
-import { TripRouteTrack, TripTimelineFrame, type TrackSelection } from "./TripRouteTrack"
+import { TripOutline } from "./TripOutline"
+import { type TrackSelection } from "./TripRouteTrack"
 import { TripVanPlayback } from "./TripVanPlayback"
 
 function toLocalInput(ms: number): string {
@@ -1146,23 +1146,21 @@ export function TripMapEditor() {
         ))}
       </HStack>
 
-      <Box borderWidth="1px" borderRadius="md" p="3">
-        <TripTimelineFrame>
-          <TripRouteTrack
-            draft={draft}
-            resolved={resolved}
-            selection={selection}
-            hiddenLayers={hiddenLayers}
-            onSelect={selectAndScroll}
-            onMoveSite={(siteId, mile) => setDraft((d) => moveSite(d, siteId, mile))}
-            onMoveEvent={(eventId, mile) => setDraft((d) => moveEvent(d, eventId, mile))}
-            onMoveFork={(routeId, mile) => setDraft((d) => moveRouteFork(d, routeId, mile))}
-            onMoveEnd={(routeId, mile) => setDraft((d) => moveRouteEnd(d, routeId, mile))}
-            insertActions={insertActions}
-          />
-          {fuel ? <TripFuelCurve fuel={fuel} routeMiles={miles} /> : null}
-        </TripTimelineFrame>
-      </Box>
+      <TripOutline
+        draft={draft}
+        resolved={resolved}
+        selection={selection}
+        hiddenLayers={hiddenLayers}
+        rootRef={editorRootRef}
+        fuel={fuel}
+        routeMiles={miles}
+        onSelect={selectAndScroll}
+        onMoveSite={(siteId, mile) => setDraft((d) => moveSite(d, siteId, mile))}
+        onMoveEvent={(eventId, mile) => setDraft((d) => moveEvent(d, eventId, mile))}
+        onMoveFork={(routeId, mile) => setDraft((d) => moveRouteFork(d, routeId, mile))}
+        onMoveEnd={(routeId, mile) => setDraft((d) => moveRouteEnd(d, routeId, mile))}
+        insertActions={insertActions}
+      />
 
       <SimpleGrid columns={{ base: 1, lg: 3 }} gap="4" alignItems="start">
         <Box gridColumn={{ lg: "span 2" }}>
@@ -1203,8 +1201,8 @@ export function TripMapEditor() {
 
         <Box
           position={{ lg: "sticky" }}
-          top={{ lg: "60px" }}
-          maxH={{ lg: "calc(100vh - 76px)" }}
+          top={{ lg: "calc(60px + var(--trip-mini-h, 0px) + var(--trip-mini-gap, 0px))" }}
+          maxH={{ lg: "calc(100vh - 76px - var(--trip-mini-h, 0px) - var(--trip-mini-gap, 0px))" }}
           overflowY={{ lg: "auto" }}
           pr={{ lg: "1" }}
           minH="0"
