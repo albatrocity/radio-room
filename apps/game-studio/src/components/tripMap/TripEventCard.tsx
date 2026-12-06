@@ -15,7 +15,7 @@ import {
   Text,
   Textarea,
 } from "@chakra-ui/react"
-import { memo, useState, type ReactNode } from "react"
+import { memo, useEffect, useState, type ReactNode } from "react"
 import {
   EVENT_FAMILIES,
   EVENT_FAMILY_LABELS,
@@ -30,6 +30,11 @@ import {
   type EventResolution,
 } from "@repo/road-trip-map"
 import { routeLabel } from "../../tripMap/branchesDraft"
+import {
+  isRedoKey,
+  isUndoKey,
+  useTripMapHistoryControls,
+} from "../../tripMap/tripMapHistory"
 import { eventSectionPresence } from "../../tripMap/tripBoardModel"
 import {
   type EventEstimate,
@@ -159,6 +164,12 @@ function InlineText({
 }) {
   const [editing, setEditing] = useState(false)
   const [draftVal, setDraftVal] = useState(value)
+  const history = useTripMapHistoryControls()
+
+  // Undo/redo (or an external draft write) updates `value` while still editing.
+  useEffect(() => {
+    if (editing) setDraftVal(value)
+  }, [value, editing])
 
   const start = (e: React.MouseEvent) => {
     e.stopPropagation()
@@ -169,6 +180,26 @@ function InlineText({
   const commit = () => {
     setEditing(false)
     if (draftVal !== value) onCommit(draftVal)
+  }
+
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (isUndoKey(e.nativeEvent) || isRedoKey(e.nativeEvent)) {
+      e.preventDefault()
+      e.stopPropagation()
+      if (draftVal !== value) {
+        setDraftVal(value)
+        return
+      }
+      if (isUndoKey(e.nativeEvent)) history?.undo()
+      else history?.redo()
+      return
+    }
+    if (e.key === "Escape") {
+      setEditing(false)
+      setDraftVal(value)
+      return
+    }
+    if (!multiline && e.key === "Enter") commit()
   }
 
   if (editing) {
@@ -183,12 +214,7 @@ function InlineText({
           onClick={(e) => e.stopPropagation()}
           onChange={(e) => setDraftVal(e.target.value)}
           onBlur={commit}
-          onKeyDown={(e) => {
-            if (e.key === "Escape") {
-              setEditing(false)
-              setDraftVal(value)
-            }
-          }}
+          onKeyDown={onKeyDown}
         />
       )
     }
@@ -201,13 +227,7 @@ function InlineText({
         onClick={(e) => e.stopPropagation()}
         onChange={(e) => setDraftVal(e.target.value)}
         onBlur={commit}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") commit()
-          if (e.key === "Escape") {
-            setEditing(false)
-            setDraftVal(value)
-          }
-        }}
+        onKeyDown={onKeyDown}
       />
     )
   }

@@ -1,5 +1,10 @@
 import { Input, Textarea, type InputProps, type TextareaProps } from "@chakra-ui/react"
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react"
+import {
+  isRedoKey,
+  isUndoKey,
+  useTripMapHistoryControls,
+} from "../../tripMap/tripMapHistory"
 
 /** How long typing must pause before a text field writes the map draft. */
 export const DRAFT_TEXT_COMMIT_MS = 300
@@ -19,12 +24,7 @@ function useDraftText(value: string, onCommit: (next: string) => void, delayMs: 
   const onCommitRef = useRef(onCommit)
   valueRef.current = value
   onCommitRef.current = onCommit
-
-  useEffect(() => {
-    if (focused.current) return
-    setLocal(value)
-    lastCommitted.current = value
-  }, [value])
+  const history = useTripMapHistoryControls()
 
   const clearTimer = () => {
     if (timer.current) {
@@ -32,6 +32,22 @@ function useDraftText(value: string, onCommit: (next: string) => void, delayMs: 
       timer.current = null
     }
   }
+
+  useEffect(() => {
+    // Parent echo of our own commit: don't reset local while focused.
+    if (value === lastCommitted.current) {
+      if (!focused.current) {
+        setLocal(value)
+        lastCommitted.current = value
+      }
+      return
+    }
+    // External change (undo/redo): adopt even while focused, cancel pending.
+    clearTimer()
+    pending.current = null
+    setLocal(value)
+    lastCommitted.current = value
+  }, [value])
 
   const commit = (next: string) => {
     clearTimer()
@@ -50,6 +66,23 @@ function useDraftText(value: string, onCommit: (next: string) => void, delayMs: 
     },
     [],
   )
+
+  const onHistoryKey = (event: ReactKeyboardEvent) => {
+    const native = event.nativeEvent
+    if (!isUndoKey(native) && !isRedoKey(native)) return
+    event.preventDefault()
+    event.stopPropagation()
+    const dirty = pending.current !== null && pending.current !== lastCommitted.current
+    if (dirty) {
+      clearTimer()
+      pending.current = null
+      setLocal(lastCommitted.current)
+      return
+    }
+    if (!history) return
+    if (isUndoKey(native)) history.undo()
+    else history.redo()
+  }
 
   return {
     value: local,
@@ -71,6 +104,7 @@ function useDraftText(value: string, onCommit: (next: string) => void, delayMs: 
       clearTimer()
       timer.current = setTimeout(() => commit(next), delayMs)
     },
+    onKeyDown: onHistoryKey,
   }
 }
 
@@ -84,6 +118,7 @@ export function DraftInput({
   value,
   onCommit,
   delayMs = DRAFT_TEXT_COMMIT_MS,
+  onKeyDown,
   ...rest
 }: DraftProps & Omit<InputProps, "value" | "onChange">) {
   const draft = useDraftText(value, onCommit, delayMs)
@@ -94,6 +129,10 @@ export function DraftInput({
       onFocus={draft.onFocus}
       onBlur={draft.onBlur}
       onChange={(event) => draft.onChange(event.target.value)}
+      onKeyDown={(event) => {
+        draft.onKeyDown(event)
+        onKeyDown?.(event)
+      }}
     />
   )
 }
@@ -102,6 +141,7 @@ export function DraftTextarea({
   value,
   onCommit,
   delayMs = DRAFT_TEXT_COMMIT_MS,
+  onKeyDown,
   ...rest
 }: DraftProps & Omit<TextareaProps, "value" | "onChange">) {
   const draft = useDraftText(value, onCommit, delayMs)
@@ -112,6 +152,10 @@ export function DraftTextarea({
       onFocus={draft.onFocus}
       onBlur={draft.onBlur}
       onChange={(event) => draft.onChange(event.target.value)}
+      onKeyDown={(event) => {
+        draft.onKeyDown(event)
+        onKeyDown?.(event)
+      }}
     />
   )
 }

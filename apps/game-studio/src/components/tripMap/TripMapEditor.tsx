@@ -28,12 +28,20 @@ import {
   FolderOpen,
   GitBranch,
   MapPin,
+  Redo2,
   RotateCcw,
   Save,
+  Undo2,
   Zap,
 } from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useStableCallback } from "../../tripMap/stableProps"
+import {
+  isRedoKey,
+  isUndoKey,
+  TripMapHistoryContext,
+  useTripMapHistory,
+} from "../../tripMap/tripMapHistory"
 import type { SiteAssetKind } from "../../tripMap/siteAssets"
 import type { InsertPlacement, TripEventDraft, TripSiteDraft } from "../../tripMap/tripMapDraft"
 import type { TripInsertActions } from "./TripInsertPanel"
@@ -287,8 +295,37 @@ function BlankSitePopover({
 
 type MapSelection = TrackSelection
 
+function selectionStillExists(draft: TripMapInput, selection: MapSelection): boolean {
+  if (!selection) return true
+  switch (selection.kind) {
+    case "site":
+      return draft.sites.some((s) => s.id === selection.id)
+    case "event":
+      return (draft.events ?? []).some((e) => e.id === selection.id)
+    case "route":
+      return (draft.routes ?? []).some((r) => r.id === selection.id)
+    case "layer":
+      return (draft.layers ?? []).some((l) => l.id === selection.id)
+    case "map":
+      return (draft.maps ?? []).some((m) => m.id === selection.id)
+    case "key":
+      return (draft.keyItems ?? []).some((k) => k.id === selection.id)
+  }
+}
+
+const MOD_SHORTCUT = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform)
+  ? "⌘"
+  : "Ctrl+"
+
 export function TripMapEditor() {
-  const [draft, setDraft] = useState<TripMapInput>(loadDraft)
+  const {
+    draft,
+    setDraft,
+    undo,
+    redo,
+    canUndo,
+    canRedo,
+  } = useTripMapHistory(loadDraft)
   const [selection, setSelection] = useState<MapSelection>(null)
   const [departAt, setDepartAt] = useState(() => Date.now())
   const [roomType, setRoomType] = useState<TripRoomType>("radio")
@@ -304,6 +341,32 @@ export function TripMapEditor() {
   const [assetStatus, setAssetStatus] = useState<SiteAssetStatus | null>(null)
   const [pendingSounds, setPendingSounds] = useState<PendingNarrativeSounds>({})
   const { pendingAssets, uploadAsset, discardPending } = useSiteAssetUpload(setDraft)
+  const editorRootRef = useRef<HTMLDivElement | null>(null)
+  // Set by undo/redo so the next draft commit re-anchors Scale locations.
+  const pendingScaleAnchor = useRef(false)
+
+  const undoEdit = useCallback(() => {
+    pendingScaleAnchor.current = true
+    undo()
+  }, [undo])
+  const redoEdit = useCallback(() => {
+    pendingScaleAnchor.current = true
+    redo()
+  }, [redo])
+  const historyControls = useMemo(
+    () => ({ undo: undoEdit, redo: redoEdit }),
+    [undoEdit, redoEdit],
+  )
+
+  // Drop a selection whose entity disappeared (add → undo, delete, import).
+  // After undo/redo, re-anchor Scale locations to the restored draft.
+  useEffect(() => {
+    setSelection((current) => (selectionStillExists(draft, current) ? current : null))
+    if (pendingScaleAnchor.current) {
+      pendingScaleAnchor.current = false
+      if (scaleLocations) scaleFrom.current = structuredClone(draft)
+    }
+  }, [draft, scaleLocations])
 
   // Stable board callbacks: the board's site and event cards are memoized (see stableProps).
   const walletShare = useCallback(
@@ -497,8 +560,30 @@ export function TripMapEditor() {
     }
   }
 
+  // Bubble phase so focused DraftInput / click-to-edit fields can stopPropagation
+  // after discarding uncommitted text (or undoing themselves). preventDefault still
+  // cancels the browser's number-input step.
+  useEffect(() => {
+    const root = editorRootRef.current
+    if (!root) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (isUndoKey(event)) {
+        event.preventDefault()
+        undoEdit()
+        return
+      }
+      if (isRedoKey(event)) {
+        event.preventDefault()
+        redoEdit()
+      }
+    }
+    root.addEventListener("keydown", onKeyDown)
+    return () => root.removeEventListener("keydown", onKeyDown)
+  }, [undoEdit, redoEdit])
+
   return (
-    <Stack gap="4">
+    <TripMapHistoryContext.Provider value={historyControls}>
+    <Stack gap="4" ref={editorRootRef}>
       <HStack
         justify="space-between"
         align="center"
@@ -520,6 +605,28 @@ export function TripMapEditor() {
           </Badge>
         </HStack>
         <HStack gap="2" flexWrap="wrap">
+          <Button
+            size="sm"
+            variant="subtle"
+            disabled={!canUndo}
+            aria-label={`Undo (${MOD_SHORTCUT}Z)`}
+            title={`Undo (${MOD_SHORTCUT}Z)`}
+            onClick={undoEdit}
+          >
+            <Icon as={Undo2} boxSize="4" />
+            Undo
+          </Button>
+          <Button
+            size="sm"
+            variant="subtle"
+            disabled={!canRedo}
+            aria-label={`Redo (${MOD_SHORTCUT}Shift+Z)`}
+            title={`Redo (${MOD_SHORTCUT}Shift+Z)`}
+            onClick={redoEdit}
+          >
+            <Icon as={Redo2} boxSize="4" />
+            Redo
+          </Button>
           <Menu.Root>
             <Menu.Trigger asChild>
               <Button size="sm" variant="subtle">
@@ -1547,5 +1654,6 @@ export function TripMapEditor() {
         </Portal>
       </Dialog.Root>
     </Stack>
+    </TripMapHistoryContext.Provider>
   )
 }
