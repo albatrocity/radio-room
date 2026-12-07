@@ -827,6 +827,19 @@
   pointer-events: none;
 }
 
+.trip-track-join {
+  opacity: 0.5;
+}
+
+.trip-track-join[data-focused="true"] {
+  opacity: 1;
+}
+
+.trip-track-join[data-focused="true"] line {
+  stroke: var(--chakra-colors-blue-solid, #2563eb);
+  stroke-width: 2.5;
+}
+
 [data-condensed="true"] .trip-track-scrub {
   pointer-events: auto;
   cursor: ew-resize;

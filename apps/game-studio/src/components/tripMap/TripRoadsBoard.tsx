@@ -96,6 +96,8 @@ type Props = {
   onInsertSitePreset: (preset: SitePreset, placement: InsertPlacement) => void
   onInsertBlankEvent: (placement: InsertPlacement) => void
   onInsertEventPreset: (presetId: IncidentId, placement: InsertPlacement) => void
+  /** Lane expanded on the board, so the diagram can mark that route. */
+  onFocusedRouteChange?: (routeId: string) => void
 }
 
 function round1(value: number): string {
@@ -196,6 +198,7 @@ export function TripRoadsBoard({
   onInsertSitePreset,
   onInsertBlankEvent,
   onInsertEventPreset,
+  onFocusedRouteChange,
 }: Props) {
   const [focusedRoute, setFocusedRoute] = useState<string>(MAIN_ROUTE_ID)
   const [routeSettingsOpen, setRouteSettingsOpen] = useState(false)
@@ -256,6 +259,10 @@ export function TripRoadsBoard({
 
   // Ensure focusedRoute still exists if a route was removed
   const activeRoute = rows.some((r) => r.route === focusedRoute) ? focusedRoute : MAIN_ROUTE_ID
+
+  useEffect(() => {
+    onFocusedRouteChange?.(activeRoute)
+  }, [activeRoute, onFocusedRouteChange])
 
   // Focus the lane of the selected entity when selection changes
   useEffect(() => {

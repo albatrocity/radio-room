@@ -106,6 +106,8 @@ type Props = {
   onMoveFork: (routeId: string, mile: number) => void
   onMoveEnd: (routeId: string, mile: number) => void
   insertActions?: TripInsertActions
+  /** Route whose lane is expanded on the roads board. */
+  focusedRoute: string
 }
 
 /**
@@ -129,6 +131,7 @@ export function TripOutline({
   onMoveFork,
   onMoveEnd,
   insertActions,
+  focusedRoute,
 }: Props) {
   const shellRef = useRef<HTMLDivElement>(null)
   const bandRef = useRef<HTMLDivElement>(null)
@@ -576,6 +579,7 @@ export function TripOutline({
                     onMoveEnd={onMoveEnd}
                     insertActions={insertActions}
                     onScrubSharedMile={scrubTo}
+                    focusedRoute={focusedRoute}
                   />
                 </Box>
               </Box>

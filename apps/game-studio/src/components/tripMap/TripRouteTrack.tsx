@@ -44,6 +44,8 @@ type Props = {
   /** Click on an empty stretch of a route line: mile is local to that route. */
   /** Clicking a road opens the same insert panel as the board's gap "+ Insert" (with Branch). */
   insertActions?: TripInsertActions
+  /** Lane expanded on the roads board. An alternate route's line is drawn heavier. */
+  focusedRoute?: string
   /**
    * Scrub the roads board to a shared-scale mile. Hit targets are inert until the
    * outline ancestor has `data-condensed="true"` (CSS); no React relayout on stick.
@@ -88,6 +90,7 @@ export const TripRouteTrack = memo(function TripRouteTrack({
   onMoveEnd,
   insertActions,
   onScrubSharedMile,
+  focusedRoute = MAIN_ROUTE_ID,
 }: Props) {
   const trackRef = useRef<HTMLDivElement>(null)
   const rowHeight = TRACK_ROW_HEIGHT
@@ -162,6 +165,8 @@ export const TripRouteTrack = memo(function TripRouteTrack({
     select !== null &&
     selection.kind === select.kind &&
     selection.id === select.id
+  const routeInFocus = (routeId: string) =>
+    focusedRoute !== MAIN_ROUTE_ID && routeId === focusedRoute
 
   const pinsFor = (band: Band): Pin[] => {
     if (band.layer && hiddenLayers?.has(band.layer)) return []
@@ -210,6 +215,8 @@ export const TripRouteTrack = memo(function TripRouteTrack({
   ) => {
     const active = handleDrag?.key === key ? handleDrag : null
     const displayX = active ? active.x : x
+    const marked =
+      isSelected(select) || (select?.kind === "route" && routeInFocus(select.id))
     return (
       <Box
         key={key}
@@ -228,8 +235,8 @@ export const TripRouteTrack = memo(function TripRouteTrack({
         px="1"
         borderRadius="sm"
         bg="bg"
-        borderWidth={isSelected(select) ? "2px" : "1px"}
-        borderColor={isSelected(select) ? "blue.solid" : "border.emphasized"}
+        borderWidth={marked ? "2px" : "1px"}
+        borderColor={marked ? "blue.solid" : "border.emphasized"}
         onPointerDown={(e) => {
           if (!onCommitX || isOutlineCondensed(e.currentTarget)) {
             onSelect(select)
@@ -329,7 +336,11 @@ export const TripRouteTrack = memo(function TripRouteTrack({
               }
             }
             return (
-              <g key={row.route} opacity={0.5}>
+              <g
+                key={row.route}
+                className="trip-track-join"
+                data-focused={routeInFocus(row.route) ? "true" : "false"}
+              >
                 {lines}
               </g>
             )
@@ -344,8 +355,22 @@ export const TripRouteTrack = memo(function TripRouteTrack({
               ? null
               : { kind: "route", id: band.row.route }
           const isHiddenLayer = Boolean(layer && hiddenLayers?.has(layer.id))
+          const routeFocused = !layer && routeInFocus(band.row.route)
           return (
             <Box key={`line-${band.key}`} opacity={isHiddenLayer ? 0.5 : 1}>
+              {routeFocused ? (
+                <Box
+                  className="trip-track-focus"
+                  position="absolute"
+                  top={`${band.top}px`}
+                  left={`${pct(band.row.x)}%`}
+                  width={`${pct(band.row.length)}%`}
+                  h={`${rowHeight}px`}
+                  bg="blue.subtle"
+                  borderRadius="sm"
+                  pointerEvents="none"
+                />
+              ) : null}
               {canInsert ? (
                 <Box
                   className="trip-track-insert"
@@ -417,11 +442,16 @@ export const TripRouteTrack = memo(function TripRouteTrack({
                 top={`${band.top + lineY}px`}
                 left={`${pct(band.row.x)}%`}
                 width={`${pct(band.row.length)}%`}
-                borderTopWidth={layer ? "1px" : "3px"}
+                borderTopWidth={layer ? "1px" : routeFocused ? "6px" : "3px"}
                 borderStyle={layer ? "dashed" : "solid"}
                 borderColor={
-                  isSelected(select) ? "blue.solid" : layer ? "purple.muted" : "fg.muted"
+                  routeFocused || isSelected(select)
+                    ? "blue.solid"
+                    : layer
+                      ? "purple.muted"
+                      : "fg.muted"
                 }
+                transform={routeFocused ? "translateY(-1.5px)" : undefined}
                 pointerEvents="none"
               />
               <HStack
@@ -434,7 +464,8 @@ export const TripRouteTrack = memo(function TripRouteTrack({
               >
                 <Text
                   fontSize="2xs"
-                  color={layer ? "purple.fg" : "fg.muted"}
+                  fontWeight={routeFocused ? "semibold" : undefined}
+                  color={routeFocused ? "blue.fg" : layer ? "purple.fg" : "fg.muted"}
                   cursor={select ? "pointer" : undefined}
                   whiteSpace="nowrap"
                   onClick={() => select && onSelect(select)}

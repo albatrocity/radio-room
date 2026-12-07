@@ -48,6 +48,7 @@ import type { TripInsertActions } from "./TripInsertPanel"
 import type { IncidentId, SitePreset } from "@repo/road-trip-map"
 import {
   GENERIC_SITE_PRESETS,
+  MAIN_ROUTE_ID,
   describeTripFlow,
   eventTrigger,
   type TripMapInput,
@@ -327,6 +328,7 @@ export function TripMapEditor() {
     canRedo,
   } = useTripMapHistory(loadDraft)
   const [selection, setSelection] = useState<MapSelection>(null)
+  const [focusedRoute, setFocusedRoute] = useState(MAIN_ROUTE_ID)
   const [departAt, setDepartAt] = useState(() => Date.now())
   const [roomType, setRoomType] = useState<TripRoomType>("radio")
   const [importText, setImportText] = useState("")
@@ -1160,6 +1162,7 @@ export function TripMapEditor() {
         onMoveFork={(routeId, mile) => setDraft((d) => moveRouteFork(d, routeId, mile))}
         onMoveEnd={(routeId, mile) => setDraft((d) => moveRouteEnd(d, routeId, mile))}
         insertActions={insertActions}
+        focusedRoute={focusedRoute}
       />
 
       <SimpleGrid columns={{ base: 1, lg: 3 }} gap="4" alignItems="start">
@@ -1196,6 +1199,7 @@ export function TripMapEditor() {
             onInsertSitePreset={insertActions.onInsertSitePreset}
             onInsertBlankEvent={insertActions.onInsertBlankEvent}
             onInsertEventPreset={insertActions.onInsertEventPreset}
+            onFocusedRouteChange={setFocusedRoute}
           />
         </Box>
 
