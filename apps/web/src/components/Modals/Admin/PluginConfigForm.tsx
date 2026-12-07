@@ -51,6 +51,9 @@ type PluginActionResultData = {
   message?: string
   /** Field updates to apply to the open config form (e.g. after fill/import). */
   configPatch?: Record<string, unknown>
+  /** Stamped by the admin controller so a hostBoard refresh cannot settle this wait (ADR 0257). */
+  action?: string
+  pluginName?: string
 }
 
 /**
@@ -95,29 +98,31 @@ function ActionButton({
 
       subscribeById(subscriptionId, {
         send: (event: { type: string; data?: PluginActionResultData }) => {
-          if (event.type === "PLUGIN_ACTION_RESULT" && event.data) {
-            setIsLoading(false)
-            unsubscribeById(subscriptionId)
-            subscriptionIdRef.current = null
-            if (event.data.success) {
-              toaster.create({
-                title: "Success",
-                description: event.data.message || "Action completed successfully",
-                type: "success",
-              })
-              setFormPopoverOpen(false)
-              setConfirmReplace(false)
-              if (event.data.configPatch) {
-                onConfigPatchRef.current?.(event.data.configPatch)
-              }
-              onSuccess?.()
-            } else {
-              toaster.create({
-                title: "Error",
-                description: event.data.message || "Action failed",
-                type: "error",
-              })
+          if (event.type !== "PLUGIN_ACTION_RESULT" || !event.data) return
+          // Ignore a stamped result for a different action (e.g. hostBoard roster).
+          if (event.data.action != null && event.data.action !== element.action) return
+          if (event.data.pluginName != null && event.data.pluginName !== pluginName) return
+          setIsLoading(false)
+          unsubscribeById(subscriptionId)
+          subscriptionIdRef.current = null
+          if (event.data.success) {
+            toaster.create({
+              title: "Success",
+              description: event.data.message || "Action completed successfully",
+              type: "success",
+            })
+            setFormPopoverOpen(false)
+            setConfirmReplace(false)
+            if (event.data.configPatch) {
+              onConfigPatchRef.current?.(event.data.configPatch)
             }
+            onSuccess?.()
+          } else {
+            toaster.create({
+              title: "Error",
+              description: event.data.message || "Action failed",
+              type: "error",
+            })
           }
         },
       })

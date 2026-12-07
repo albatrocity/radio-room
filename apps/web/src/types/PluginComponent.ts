@@ -60,6 +60,7 @@ export type {
   RoadTripStripComponentProps,
   RoadTripTripPanelComponentProps,
   RoadTripVanPanelComponentProps,
+  RoadTripHostBoardComponentProps,
   RoadTripSiteDetailComponentProps,
   QueueThemeBriefCardComponentProps,
 } from "@repo/types"

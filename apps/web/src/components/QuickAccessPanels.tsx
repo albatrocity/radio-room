@@ -30,6 +30,9 @@ import { toPluginDisplayName } from "../lib/pluginDisplayName"
 import { toPluginSettingsEvent } from "../lib/pluginSettingsEvent"
 import { listEnabledQuickAccessPlugins } from "../lib/quickAccessPlugins"
 import PluginConfigForm from "./Modals/Admin/PluginConfigForm"
+import { RoadTripHostBoard } from "./PluginComponents/templates/roadTrip/RoadTripHostBoard"
+
+const ROAD_TRIP_PLUGIN = "road-trip"
 
 const PANEL_DEFAULT_SIZE = { width: 320, height: 360 }
 
@@ -192,13 +195,18 @@ function DesktopPanel({
               </FloatingPanel.Control>
             </FloatingPanel.Header>
             <FloatingPanel.Body>
-              <QuickAccessPanelForm
-                pluginName={pluginName}
-                configSchema={configSchema}
-                baseValues={values}
-                statusValues={statusValues}
-                readOnlyFields={readOnlyFields}
-              />
+              <VStack align="stretch" gap={4}>
+                <QuickAccessPanelForm
+                  pluginName={pluginName}
+                  configSchema={configSchema}
+                  baseValues={values}
+                  statusValues={statusValues}
+                  readOnlyFields={readOnlyFields}
+                />
+                {pluginName === ROAD_TRIP_PLUGIN ? (
+                  <RoadTripHostBoard pluginName={pluginName} group="both" />
+                ) : null}
+              </VStack>
             </FloatingPanel.Body>
             <FloatingPanel.ResizeTriggers />
           </FloatingPanel.Content>
@@ -256,6 +264,9 @@ function MobilePanel({ pluginName }: { pluginName: string }) {
                   statusValues={statusValues}
                   readOnlyFields={readOnlyFields}
                 />
+                {pluginName === ROAD_TRIP_PLUGIN ? (
+                  <RoadTripHostBoard pluginName={pluginName} group="both" />
+                ) : null}
               </VStack>
             </DialogBody>
           </DialogContent>

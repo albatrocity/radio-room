@@ -14,6 +14,11 @@ export type SubscribeForSocketResultOptions<TData = unknown> = {
   eventType: string | string[]
   /** Called once a matching event with data arrives. The subscription is already torn down. */
   onResult: (data: TData) => void
+  /**
+   * When set, keep waiting until a payload passes this check (e.g. stamped
+   * `action` / `pluginName` on PLUGIN_ACTION_RESULT, ADR 0257).
+   */
+  match?: (data: TData) => boolean
   /** Default 10s. Pass `0` to wait until result or cancel. */
   timeoutMs?: number
   onTimeout?: () => void
@@ -32,6 +37,7 @@ export function subscribeForSocketResult<TData = unknown>(
     id,
     eventType,
     onResult,
+    match,
     timeoutMs = SOCKET_RESULT_TIMEOUT_MS,
     onTimeout,
     toastTimeout = timeoutMs > 0,
@@ -54,8 +60,10 @@ export function subscribeForSocketResult<TData = unknown>(
     send: (event: SocketResultEvent) => {
       if (settled) return
       if (!eventTypes.includes(event.type) || event.data == null) return
+      const data = event.data as TData
+      if (match && !match(data)) return
       finish()
-      onResult(event.data as TData)
+      onResult(data)
     },
     eventTypes,
   })

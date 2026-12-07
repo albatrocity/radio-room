@@ -109,6 +109,7 @@ import {
   userEffectSign,
 } from "./trip/helpers"
 import { TripFundHost } from "./trip/fundHost"
+import { buildHostBoard, hostBoardCanEdit } from "./trip/hostBoard"
 import { formatTripTimelineMarkdown } from "./export/formatTripTimelineMarkdown"
 import { poolCardView } from "./presenters"
 
@@ -124,7 +125,12 @@ export {
   PLUGIN_NAME as ROAD_TRIP_PLUGIN_NAME,
 } from "./types"
 
-type ActionResult = { success: boolean; message?: string }
+type ActionResult = {
+  success: boolean
+  message?: string
+  /** Socket-only payload for the requesting admin (ADR 0257 `hostBoard`). */
+  data?: unknown
+}
 
 type SchedulePayload = ThresholdPayload
 
@@ -1224,8 +1230,113 @@ export class RoadTripPlugin extends BasePlugin<RoadTripConfig> {
         return this.skipIncidentStepAction()
       case "newTrip":
         return this.newTrip()
+      case "hostBoard":
+        return this.hostBoardAction()
+      case "setLayer":
+        return this.setLayerAction(params)
+      case "setKeyItem":
+        return this.setKeyItemAction(params)
       default:
         return super.executeAction(action, initiator, params)
+    }
+  }
+
+  /** Admin roster of layers and key items (ADR 0257). No mutation. */
+  private async hostBoardAction(): Promise<ActionResult> {
+    const state = await this.trips.readState()
+    const stored = await this.mapFor(state)
+    return {
+      success: true,
+      data: buildHostBoard(state, stored?.map ?? null),
+    }
+  }
+
+  /** Unlock or lock a layer as the host (ADR 0257). */
+  private async setLayerAction(params?: Record<string, unknown>): Promise<ActionResult> {
+    const layerId = typeof params?.layerId === "string" ? params.layerId.trim() : ""
+    if (!layerId) return { success: false, message: "Pick a layer." }
+    if (typeof params?.unlocked !== "boolean") {
+      return { success: false, message: "Say whether the layer should be unlocked." }
+    }
+    const state = await this.trips.readState()
+    const stored = await this.mapFor(state)
+    if (!state || !stored) return { success: false, message: "Load a map first." }
+    if (!hostBoardCanEdit(state)) {
+      return { success: false, message: "Layers can only change while the trip is loaded or driving." }
+    }
+    const layer = stored.map.layers?.find((entry) => entry.id === layerId)
+    if (!layer) return { success: false, message: "That layer isn't on this map." }
+
+    const unlocked = params.unlocked
+    const currently = state.layers[layerId]?.phase === "unlocked"
+    if (currently === unlocked) {
+      return {
+        success: true,
+        message: unlocked ? `${layer.name} is already unlocked.` : `${layer.name} is already locked.`,
+      }
+    }
+    const saved = await this.mutateTrip(
+      dispatch({
+        type: unlocked ? "LAYER_UNLOCK" : "LAYER_LOCK",
+        layerId,
+        by: { kind: "host" },
+      }),
+    )
+    if (!saved) {
+      return {
+        success: false,
+        message: unlocked ? `Couldn't unlock ${layer.name}.` : `Couldn't lock ${layer.name}.`,
+      }
+    }
+    return {
+      success: true,
+      message: unlocked ? `${layer.name} unlocked.` : `${layer.name} locked.`,
+    }
+  }
+
+  /** Give or take a key item as the host (ADR 0257). */
+  private async setKeyItemAction(params?: Record<string, unknown>): Promise<ActionResult> {
+    const keyId = typeof params?.keyId === "string" ? params.keyId.trim() : ""
+    if (!keyId) return { success: false, message: "Pick a key item." }
+    if (typeof params?.held !== "boolean") {
+      return { success: false, message: "Say whether the van should hold the key." }
+    }
+    const state = await this.trips.readState()
+    const stored = await this.mapFor(state)
+    if (!state || !stored) return { success: false, message: "Load a map first." }
+    if (!hostBoardCanEdit(state)) {
+      return {
+        success: false,
+        message: "Key items can only change while the trip is loaded or driving.",
+      }
+    }
+    const key = stored.map.keyItems?.find((entry) => entry.id === keyId)
+    if (!key) return { success: false, message: "That key item isn't on this map." }
+
+    const held = params.held
+    const currently = state.keyItems[keyId] !== undefined
+    if (currently === held) {
+      return {
+        success: true,
+        message: held ? `${key.name} is already in the van.` : `${key.name} isn't in the van.`,
+      }
+    }
+    const saved = await this.mutateTrip(
+      dispatch(
+        held
+          ? { type: "KEY_GIVE", key: keyId, by: { kind: "host" } }
+          : { type: "KEY_TAKE", key: keyId, by: { kind: "host" } },
+      ),
+    )
+    if (!saved) {
+      return {
+        success: false,
+        message: held ? `Couldn't give ${key.name}.` : `Couldn't take ${key.name}.`,
+      }
+    }
+    return {
+      success: true,
+      message: held ? `${key.name} is in the van.` : `${key.name} left the van.`,
     }
   }
 

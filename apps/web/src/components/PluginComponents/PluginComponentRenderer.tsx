@@ -73,13 +73,8 @@ export function PluginComponentRenderer({ component }: PluginComponentRendererPr
   const viewerContext = usePluginViewer()
   const { isAdmin } = viewerContext
 
-  // Hide adminOnly buttons and sliders from non-admins
-  if (
-    (component.type === "button" || component.type === "slider") &&
-    "adminOnly" in component &&
-    component.adminOnly &&
-    !isAdmin
-  ) {
+  // Hide adminOnly components from non-admins (buttons, sliders, host board).
+  if ("adminOnly" in component && component.adminOnly && !isAdmin) {
     return null
   }
 
@@ -104,6 +99,7 @@ export function PluginComponentRenderer({ component }: PluginComponentRendererPr
     component.type === "road-trip-strip" ||
     component.type === "road-trip-trip-panel" ||
     component.type === "road-trip-van-panel" ||
+    component.type === "road-trip-host-board" ||
     component.type === "slider" ||
     (component.type === "text-block" && "status" in component && !!component.status)
 

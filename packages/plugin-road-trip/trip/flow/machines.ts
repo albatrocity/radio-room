@@ -190,8 +190,8 @@ export const layerMachine = defineMachine<LayerPhase, LayerMachineEvent>({
     unlocked: { on: { LOCK: "locked" }, description: "Its content ahead of the van is live." },
   },
   events: {
-    UNLOCK: "An unlock outcome (site visit or departure, event, choice) or a trip map.",
-    LOCK: "A lock outcome.",
+    UNLOCK: "An unlock outcome, a trip map, or the host (ADR 0257).",
+    LOCK: "A lock outcome, or the host (ADR 0257).",
   },
 })
 
@@ -210,8 +210,8 @@ export const keyMachine = defineMachine<KeyPhase, KeyMachineEvent>({
     held: { on: { TAKE: "absent" }, description: "In the van; `{ has }` conditions on it hold." },
   },
   events: {
-    GIVE: "A give-key outcome, or a traveler bought it.",
-    TAKE: "A take-key outcome.",
+    GIVE: "A give-key outcome, a purchase, or the host (ADR 0257).",
+    TAKE: "A take-key outcome, or the host (ADR 0257).",
   },
 })
 

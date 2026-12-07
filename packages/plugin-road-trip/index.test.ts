@@ -401,6 +401,129 @@ describe("RoadTripPlugin", () => {
     })
   })
 
+  describe("host layer and key controls (ADR 0257)", () => {
+    const FOUND =
+      "On the way out, a ranger tears off a trail pass and hands it through the window. Someone tucks it in the visor."
+
+    it("refuses a non-admin", async () => {
+      const { plugin, h } = await setup()
+      await plugin.executeAction("loadMap", ADMIN, { mapJson: JSON.stringify(SAMPLE_BRANCH_MAP) })
+      h.api.isRoomAdmin.mockResolvedValue(false)
+      expect(await plugin.executeAction("hostBoard", ADMIN)).toEqual({
+        success: false,
+        message: "Admin required",
+      })
+      expect(await plugin.executeAction("setLayer", ADMIN, { layerId: "local-tips", unlocked: true })).toEqual({
+        success: false,
+        message: "Admin required",
+      })
+    })
+
+    it("returns the roster without mutating, and keeps locked layers off the public store", async () => {
+      const { plugin, h } = await setup()
+      await plugin.executeAction("loadMap", ADMIN, { mapJson: JSON.stringify(SAMPLE_BRANCH_MAP) })
+      const board = await plugin.executeAction("hostBoard", ADMIN)
+      expect(board).toEqual({
+        success: true,
+        data: {
+          layers: [
+            { id: "local-tips", name: "Local tips", icon: "🗺️", unlocked: false },
+            { id: "ridge", name: "Ridge path", icon: "⛰️", unlocked: false },
+          ],
+          keyItems: [{ id: "trail-pass", name: "Trail Pass", icon: "🎟️", held: false }],
+          canEdit: true,
+        },
+      })
+      expect(lastTrip(h).sites.some((s) => s.id === "hidden-falls")).toBe(false)
+      expect(lastTrip(h).vanSheet.keyItems).toBeUndefined()
+    })
+
+    it("unlocks a layer with the host sign and can lock it again", async () => {
+      const { plugin, h } = await setup()
+      await plugin.executeAction("loadMap", ADMIN, { mapJson: JSON.stringify(SAMPLE_BRANCH_MAP) })
+      expect(
+        await plugin.executeAction("setLayer", ADMIN, { layerId: "local-tips", unlocked: true }),
+      ).toEqual({ success: true, message: "Local tips unlocked." })
+      expect(h.signs).toContainEqual(
+        expect.objectContaining({
+          title: "Local tips",
+          body: "The clerk circles a few spots on your map.",
+        }),
+      )
+      const unlocked = await plugin.executeAction("hostBoard", ADMIN)
+      expect(unlocked.data).toMatchObject({
+        layers: expect.arrayContaining([
+          { id: "local-tips", name: "Local tips", icon: "🗺️", unlocked: true },
+        ]),
+      })
+
+      h.signs.length = 0
+      expect(
+        await plugin.executeAction("setLayer", ADMIN, { layerId: "local-tips", unlocked: true }),
+      ).toEqual({ success: true, message: "Local tips is already unlocked." })
+      expect(h.signs).toEqual([])
+
+      expect(
+        await plugin.executeAction("setLayer", ADMIN, { layerId: "local-tips", unlocked: false }),
+      ).toEqual({ success: true, message: "Local tips locked." })
+      expect(h.signs).toContainEqual(expect.objectContaining({ title: "Local tips · closed" }))
+    })
+
+    it("gives and takes a key item as the host", async () => {
+      const { plugin, h } = await setup()
+      await plugin.executeAction("loadMap", ADMIN, { mapJson: JSON.stringify(SAMPLE_BRANCH_MAP) })
+      expect(
+        await plugin.executeAction("setKeyItem", ADMIN, { keyId: "trail-pass", held: true }),
+      ).toEqual({ success: true, message: "Trail Pass is in the van." })
+      expect(h.signs).toContainEqual(expect.objectContaining({ type: "prose", body: FOUND }))
+      expect(lastTrip(h).vanSheet.keyItems).toEqual([
+        expect.objectContaining({
+          id: "trail-pass",
+          givenBy: "The host",
+        }),
+      ])
+
+      h.signs.length = 0
+      expect(
+        await plugin.executeAction("setKeyItem", ADMIN, { keyId: "trail-pass", held: true }),
+      ).toEqual({ success: true, message: "Trail Pass is already in the van." })
+      expect(h.signs).toEqual([])
+
+      expect(
+        await plugin.executeAction("setKeyItem", ADMIN, { keyId: "trail-pass", held: false }),
+      ).toEqual({ success: true, message: "Trail Pass left the van." })
+      expect(lastTrip(h).vanSheet.keyItems).toBeUndefined()
+    })
+
+    it("refuses unknown ids and an ended trip", async () => {
+      const { plugin } = await setup()
+      await plugin.executeAction("loadMap", ADMIN, { mapJson: JSON.stringify(SAMPLE_BRANCH_MAP) })
+      expect(
+        await plugin.executeAction("setLayer", ADMIN, { layerId: "nope", unlocked: true }),
+      ).toEqual({ success: false, message: "That layer isn't on this map." })
+      expect(
+        await plugin.executeAction("setKeyItem", ADMIN, { keyId: "nope", held: true }),
+      ).toEqual({ success: false, message: "That key item isn't on this map." })
+
+      await plugin.executeAction("depart", ADMIN)
+      await plugin.executeAction("endTrip", ADMIN)
+      expect(
+        await plugin.executeAction("setLayer", ADMIN, { layerId: "local-tips", unlocked: true }),
+      ).toEqual({
+        success: false,
+        message: "Layers can only change while the trip is loaded or driving.",
+      })
+      expect(
+        await plugin.executeAction("setKeyItem", ADMIN, { keyId: "trail-pass", held: true }),
+      ).toEqual({
+        success: false,
+        message: "Key items can only change while the trip is loaded or driving.",
+      })
+      const board = await plugin.executeAction("hostBoard", ADMIN)
+      expect(board).toMatchObject({ success: true, data: { canEdit: false } })
+    })
+  })
+
   it("won't depart without a game session (D7)", async () => {
     const { plugin, h } = await setup()
     await plugin.executeAction("loadMap", ADMIN, { mapJson: BASE_MAP_JSON })

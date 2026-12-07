@@ -87,4 +87,28 @@ describe("subscribeForSocketResult", () => {
     expect(unsubscribeById).not.toHaveBeenCalled()
     expect(toaster.create).not.toHaveBeenCalled()
   })
+
+  it("keeps waiting when match rejects a stamped payload (ADR 0257)", () => {
+    const onResult = vi.fn()
+    subscribeForSocketResult<{ success: boolean; action?: string }>({
+      id: "ack-match",
+      eventType: "PLUGIN_ACTION_RESULT",
+      match: (data) => data.action == null || data.action === "pause",
+      onResult,
+    })
+
+    capturedSend()({
+      type: "PLUGIN_ACTION_RESULT",
+      data: { success: true, action: "hostBoard" },
+    })
+    expect(onResult).not.toHaveBeenCalled()
+    expect(unsubscribeById).not.toHaveBeenCalled()
+
+    capturedSend()({
+      type: "PLUGIN_ACTION_RESULT",
+      data: { success: true, action: "pause" },
+    })
+    expect(onResult).toHaveBeenCalledWith({ success: true, action: "pause" })
+    expect(unsubscribeById).toHaveBeenCalledWith("ack-match")
+  })
 })

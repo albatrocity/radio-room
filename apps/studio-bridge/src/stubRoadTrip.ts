@@ -570,6 +570,7 @@ export function runStubRoadTripAction(
 ): {
   success: boolean
   message?: string
+  data?: unknown
   events: Array<{ type: string; data: Record<string, unknown> }>
 } {
   const fixtureFor: Record<string, RoadTripFixture> = {
@@ -620,6 +621,21 @@ export function runStubRoadTripAction(
       success: true,
       message: "Road trip preview cleared.",
       events: [{ type: "PLUGIN:road-trip:TRIP_UPDATED", data: storePayload(undefined) }],
+    }
+  }
+  // Admin host board (ADR 0257): empty roster so the preview panel stays quiet.
+  if (action === "hostBoard") {
+    return {
+      success: true,
+      data: { layers: [], keyItems: [], canEdit: false },
+      events: [],
+    }
+  }
+  if (action === "setLayer" || action === "setKeyItem") {
+    return {
+      success: false,
+      message: "Host layer and key controls need a live trip. Use the Game Studio trip simulator.",
+      events: [],
     }
   }
   return { success: false, message: `Road trip preview doesn't support ${action}.`, events: [] }

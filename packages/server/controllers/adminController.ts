@@ -199,7 +199,12 @@ export function createAdminController(socket: SocketWithContext, io: Server): vo
       if (!socket.context.pluginRegistry) {
         socket.emit("event", {
           type: "PLUGIN_ACTION_RESULT",
-          data: { success: false, message: "Plugin registry not available" },
+          data: {
+            success: false,
+            message: "Plugin registry not available",
+            pluginName,
+            action,
+          },
         })
         return
       }
@@ -214,9 +219,11 @@ export function createAdminController(socket: SocketWithContext, io: Server): vo
         params,
       )
 
+      // Stamp pluginName + action so a hostBoard roster refresh cannot settle
+      // another button's wait (ADR 0257).
       socket.emit("event", {
         type: "PLUGIN_ACTION_RESULT",
-        data: result,
+        data: { ...result, pluginName, action },
       })
     },
   )

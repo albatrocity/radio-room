@@ -26,6 +26,7 @@ import { RoadTripStripTemplateComponent } from "./roadTrip/RoadTripStrip"
 import { RoadTripTripPanelTemplateComponent } from "./roadTrip/RoadTripTripPanel"
 import { RoadTripSiteDetailTemplateComponent } from "./roadTrip/RoadTripSiteDetail"
 import { RoadTripVanPanelTemplateComponent } from "./roadTrip/RoadTripVanPanel"
+import { RoadTripHostBoardTemplateComponent } from "./roadTrip/RoadTripHostBoard"
 
 /**
  * Strongly-typed map of built-in template component names to React components.
@@ -63,6 +64,7 @@ export const TEMPLATE_COMPONENT_MAP: {
   "road-trip-trip-panel": RoadTripTripPanelTemplateComponent,
   "road-trip-site-detail": RoadTripSiteDetailTemplateComponent,
   "road-trip-van-panel": RoadTripVanPanelTemplateComponent,
+  "road-trip-host-board": RoadTripHostBoardTemplateComponent,
 }
 
 /**

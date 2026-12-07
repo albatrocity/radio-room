@@ -1303,7 +1303,7 @@ export class PluginRegistry {
     action: string,
     initiator?: PluginActionInitiator,
     params?: Record<string, unknown>,
-  ): Promise<{ success: boolean; message?: string }> {
+  ): Promise<{ success: boolean; message?: string; data?: unknown; configPatch?: Record<string, unknown> }> {
     const roomPlugins = this.roomPlugins.get(roomId)
     if (!roomPlugins) {
       return { success: false, message: "Room not found" }

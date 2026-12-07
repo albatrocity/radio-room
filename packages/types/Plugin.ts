@@ -1794,6 +1794,15 @@ export interface PluginActionResult {
   message?: string
   /** Config fields the action wrote, so an open admin form can sync (ADR 0068 private fields are not broadcast). */
   configPatch?: Record<string, unknown>
+  /**
+   * Socket-only payload for the requesting client (e.g. road-trip `hostBoard`
+   * roster, ADR 0257). Never broadcast room-wide.
+   */
+  data?: unknown
+  /** Echo of the action that produced this result (set by the admin controller). */
+  action?: string
+  /** Echo of the plugin that produced this result (set by the admin controller). */
+  pluginName?: string
 }
 
 /**

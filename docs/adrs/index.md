@@ -262,6 +262,7 @@ This directory contains Architectural Decision Records (ADRs) for the Listening 
 | [0254](0254-site-dialogue.md) | Site dialogue: trip-map `characters` roster and beat `speaker`; posts as system `meta.type: "dialogue"` speech bubbles (amends 0220 / 0238 for person-voice) | Partially superseded by [0256](0256-trip-history-dialogue.md) (Trip tab portraits); the rest stands |
 | [0255](0255-story-beat-give-coin.md) | Give coins from a story beat (`give-coin` outcome: amount to everyone or one random online traveler) | Accepted |
 | [0256](0256-trip-history-dialogue.md) | Trip tab history shows a character portrait bubble beside each spoken line (`narrativeLines`; amends 0254 decision 6) | Accepted |
+| [0257](0257-host-layer-and-key-controls.md) | Host controls for layers and key items (admin-socket `hostBoard` roster; `setLayer` / `setKeyItem` reuse host flow events; spoiler-safe store) | Accepted |
 
 ## Creating a New ADR
 

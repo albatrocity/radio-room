@@ -1563,7 +1563,7 @@ function wireSocketHandlers(io: IOServer): void {
           return
         }
         if (data.pluginName === ROAD_TRIP_PREVIEW_PLUGIN) {
-          const { success, message, events } = runStubRoadTripAction(
+          const { success, message, data: actionData, events } = runStubRoadTripAction(
             roomId,
             data.action,
             data.params,
@@ -1573,7 +1573,13 @@ function wireSocketHandlers(io: IOServer): void {
           }
           socket.emit("event", {
             type: "PLUGIN_ACTION_RESULT",
-            data: { success, message },
+            data: {
+              success,
+              message,
+              ...(actionData !== undefined ? { data: actionData } : {}),
+              pluginName: data.pluginName,
+              action: data.action,
+            },
           })
           return
         }

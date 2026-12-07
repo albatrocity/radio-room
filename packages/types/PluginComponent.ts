@@ -72,6 +72,7 @@ export type TemplateComponentName =
   | "road-trip-trip-panel"
   | "road-trip-site-detail"
   | "road-trip-van-panel"
+  | "road-trip-host-board"
   | "pool-card"
 
 /**
@@ -491,6 +492,19 @@ export interface RoadTripVanPanelComponentProps {
 }
 
 /**
+ * Props for the road-trip admin host board (ADR 0257): switches for layers and
+ * key items. Roster comes from the `hostBoard` action, not the public store.
+ */
+export interface RoadTripHostBoardComponentProps {
+  /** Which groups to show. Default `"both"`. */
+  group?: "layers" | "keys" | "both"
+  /** Store key holding the `TripStore` (used only to refetch after TRIP_UPDATED). Default `"trip"`. */
+  tripKey?: string
+  /** When true, only room admins see this board. */
+  adminOnly?: boolean
+}
+
+/**
  * Props for the quiz-question-card template component (Quiz Sessions plugin).
  *
  * The card reads live quiz state from the plugin store; props only tune which
@@ -566,6 +580,7 @@ export interface TemplateComponentPropsMap {
   "road-trip-trip-panel": RoadTripTripPanelComponentProps
   "road-trip-site-detail": RoadTripSiteDetailComponentProps
   "road-trip-van-panel": RoadTripVanPanelComponentProps
+  "road-trip-host-board": RoadTripHostBoardComponentProps
 }
 
 // ============================================================================
@@ -658,6 +673,7 @@ export type PluginComponentDefinition =
   | (PluginComponentMetadata & { type: "road-trip-trip-panel" } & RoadTripTripPanelComponentProps)
   | (PluginComponentMetadata & { type: "road-trip-site-detail" } & RoadTripSiteDetailComponentProps)
   | (PluginComponentMetadata & { type: "road-trip-van-panel" } & RoadTripVanPanelComponentProps)
+  | (PluginComponentMetadata & { type: "road-trip-host-board" } & RoadTripHostBoardComponentProps)
   | PluginModalComponent // Modal is special - it contains children
   | PluginTabComponent // Tab is a container for game state modal tabs
 
