@@ -24,9 +24,6 @@ import "./tripBoard.css"
 /** Matches the sticky file bar inset used by the sidebar. */
 export const TRIP_FILE_BAR_INSET_PX = 60
 
-/** Expanded overview + in-flow slot height. */
-const OUTLINE_SLOT_HEIGHT = "80vh"
-
 const MIN_ZOOM = 1
 const MAX_ZOOM = 8
 const ZOOM_LEVELS = [1, 1.5, 2, 3, 4, 6, 8]
@@ -60,8 +57,8 @@ type Props = {
 }
 
 /**
- * The trip outline: full timeline (zoom, drag pins, gas curve) in a tall
- * in-flow slot. The vertical minimap is the sticky comparison beside the board.
+ * The trip outline: full timeline (zoom, drag pins, gas curve) at its content
+ * height. The vertical minimap is the sticky comparison beside the board.
  */
 export function TripOutline({
   draft,
@@ -180,76 +177,63 @@ export function TripOutline({
   }
 
   return (
-    <Box h={OUTLINE_SLOT_HEIGHT}>
-      <Box
-        borderWidth="1px"
-        borderRadius="md"
-        px="3"
-        py="3"
-        bg="bg"
-        display="flex"
-        flexDirection="column"
-        style={{ height: OUTLINE_SLOT_HEIGHT }}
-      >
-        <HStack gap="1" justify="flex-end" mb="2">
-          <Text fontSize="xs" color="fg.muted">
-            Zoom
-          </Text>
-          <Button
-            size="xs"
-            variant="outline"
-            aria-label="Zoom out"
-            disabled={zoom <= MIN_ZOOM}
-            onClick={() => zoomAroundCenter(nextZoomLevel(zoom, -1))}
-          >
-            −
-          </Button>
-          <Text fontSize="xs" minW="9" textAlign="center" fontVariantNumeric="tabular-nums">
-            {Math.round(zoom * 100)}%
-          </Text>
-          <Button
-            size="xs"
-            variant="outline"
-            aria-label="Zoom in"
-            disabled={zoom >= MAX_ZOOM}
-            onClick={() => zoomAroundCenter(nextZoomLevel(zoom, 1))}
-          >
-            +
-          </Button>
-          <Button
-            size="xs"
-            variant="ghost"
-            disabled={zoom === MIN_ZOOM}
-            onClick={() => zoomAroundCenter(MIN_ZOOM)}
-          >
-            Fit
-          </Button>
-        </HStack>
+    <Box borderWidth="1px" borderRadius="md" px="3" py="3" bg="bg">
+      <HStack gap="1" justify="flex-end" mb="2">
+        <Text fontSize="xs" color="fg.muted">
+          Zoom
+        </Text>
+        <Button
+          size="xs"
+          variant="outline"
+          aria-label="Zoom out"
+          disabled={zoom <= MIN_ZOOM}
+          onClick={() => zoomAroundCenter(nextZoomLevel(zoom, -1))}
+        >
+          −
+        </Button>
+        <Text fontSize="xs" minW="9" textAlign="center" fontVariantNumeric="tabular-nums">
+          {Math.round(zoom * 100)}%
+        </Text>
+        <Button
+          size="xs"
+          variant="outline"
+          aria-label="Zoom in"
+          disabled={zoom >= MAX_ZOOM}
+          onClick={() => zoomAroundCenter(nextZoomLevel(zoom, 1))}
+        >
+          +
+        </Button>
+        <Button
+          size="xs"
+          variant="ghost"
+          disabled={zoom === MIN_ZOOM}
+          onClick={() => zoomAroundCenter(MIN_ZOOM)}
+        >
+          Fit
+        </Button>
+      </HStack>
 
-        <Box position="relative" flex="1" minH="0" display="flex" flexDirection="column" justifyContent="center">
-          <Box ref={scrollerRef} overflowX="auto" position="relative" zIndex={1}>
-            <Box w={`${zoom * 100}%`}>
-              <TripRouteTrack
-                draft={draft}
-                resolved={resolved}
-                selection={selection}
-                hiddenLayers={hiddenLayers}
-                onSelect={onSelect}
-                onMoveSite={onMoveSite}
-                onMoveEvent={onMoveEvent}
-                onMoveFork={onMoveFork}
-                onMoveEnd={onMoveEnd}
-                insertActions={insertActions}
-                onScrubSharedMile={scrubTo}
-                focusedRoute={focusedRoute}
-              />
-              {fuel ? (
-                <Box overflow="hidden" maxH="120px">
-                  <TripFuelCurve fuel={fuel} routeMiles={routeMiles} />
-                </Box>
-              ) : null}
+      <Box ref={scrollerRef} overflowX="auto" position="relative">
+        <Box w={`${zoom * 100}%`}>
+          <TripRouteTrack
+            draft={draft}
+            resolved={resolved}
+            selection={selection}
+            hiddenLayers={hiddenLayers}
+            onSelect={onSelect}
+            onMoveSite={onMoveSite}
+            onMoveEvent={onMoveEvent}
+            onMoveFork={onMoveFork}
+            onMoveEnd={onMoveEnd}
+            insertActions={insertActions}
+            onScrubSharedMile={scrubTo}
+            focusedRoute={focusedRoute}
+          />
+          {fuel ? (
+            <Box overflow="hidden" maxH="120px">
+              <TripFuelCurve fuel={fuel} routeMiles={routeMiles} />
             </Box>
-          </Box>
+          ) : null}
         </Box>
       </Box>
     </Box>

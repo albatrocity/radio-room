@@ -259,8 +259,9 @@ This directory contains Architectural Decision Records (ADRs) for the Listening 
 | [0251](0251-story-beat-van-effects.md) | Timed van effects from story beats (`van-effect`: speed, economy, immunity, headway, waive-fee; `TripState.grants` + `factor` threshold) | Accepted |
 | [0252](0252-story-beat-polls.md) | Story beat polls (`poll` outcome, `{ chose, option }` condition, stop-local `BeatRun.decisions`, deferred arming) | Accepted |
 | [0253](0253-story-beat-depart.md) | Leave a site from a story beat (`depart` outcome; rejected on departure beats; an open gas fund still holds the van) | Accepted |
-| [0254](0254-site-dialogue.md) | Site dialogue: trip-map `characters` roster and beat `speaker`; posts as system `meta.type: "dialogue"` speech bubbles (amends 0220 / 0238 for person-voice) | Accepted |
+| [0254](0254-site-dialogue.md) | Site dialogue: trip-map `characters` roster and beat `speaker`; posts as system `meta.type: "dialogue"` speech bubbles (amends 0220 / 0238 for person-voice) | Partially superseded by [0256](0256-trip-history-dialogue.md) (Trip tab portraits); the rest stands |
 | [0255](0255-story-beat-give-coin.md) | Give coins from a story beat (`give-coin` outcome: amount to everyone or one random online traveler) | Accepted |
+| [0256](0256-trip-history-dialogue.md) | Trip tab history shows a character portrait bubble beside each spoken line (`narrativeLines`; amends 0254 decision 6) | Accepted |
 
 ## Creating a New ADR
 

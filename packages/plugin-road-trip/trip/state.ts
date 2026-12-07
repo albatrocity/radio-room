@@ -7,6 +7,7 @@ import type {
   PathLeg,
   TripFundPurpose,
   TripMap,
+  TripStoreNarrativeLine,
   TripStoreRefill,
   VanKnowledge,
   ConditionFacts,
@@ -102,8 +103,12 @@ export type SiteRuntime = {
   leftAt?: number
   /** Arrival beat narrative(s) that posted, for recap/export (ADR 0245). */
   arrivalNarrative?: string
+  /** Same lines with baked speakers, for the Trip tab (ADR 0256). */
+  arrivalLines?: TripStoreNarrativeLine[]
   /** Departure beat narrative(s) that posted, for recap/export (ADR 0245). */
   departNarrative?: string
+  /** Same lines with baked speakers, for the Trip tab (ADR 0256). */
+  departLines?: TripStoreNarrativeLine[]
 }
 
 /** A fork's runtime (`junctionMachine`), keyed by the alternate route's id. */
@@ -366,15 +371,7 @@ export type TripLogEvent =
        * it off) · `resolved` (an item ended it) · `aaa` (a AAA Card paid a fee) ·
        * `towed` · `skipped` (host skipped a step) · `cleared` (over).
        */
-      step:
-        | "started"
-        | "noted"
-        | "immune"
-        | "resolved"
-        | "aaa"
-        | "towed"
-        | "skipped"
-        | "cleared"
+      step: "started" | "noted" | "immune" | "resolved" | "aaa" | "towed" | "skipped" | "cleared"
       resolvedBy?: { userId: string; name: string; itemId: string }
       /** `immune`: the part that shrugged it off. */
       partId?: string
@@ -435,7 +432,9 @@ export function createTripState(stored: StoredTripMap, tripId: string, seed: num
     sites,
     path: [START_LEG],
     layers: Object.fromEntries((map.layers ?? []).map((layer) => [layer.id, { phase: "locked" }])),
-    junctions: Object.fromEntries((map.routes ?? []).map((route) => [route.id, { phase: "ahead" }])),
+    junctions: Object.fromEntries(
+      (map.routes ?? []).map((route) => [route.id, { phase: "ahead" }]),
+    ),
     baseGpm: baseGallonsPerMile(map),
     tankGallons: map.tuning.tankGallons,
     lastFill: { gallons: map.tuning.tankGallons, gallonsUsed: 0 },
@@ -463,9 +462,14 @@ function liftLegacySite(runtime: LegacySiteRuntime): SiteRuntime {
   }
   const { pollId, pollOptionIds, pollRetryAt, ...rest } = runtime
   if (runtime.phase === "polling" && pollId) {
-    return { ...rest, vote: { phase: "open", pollId, ...(pollOptionIds ? { optionIds: pollOptionIds } : {}) } }
+    return {
+      ...rest,
+      vote: { phase: "open", pollId, ...(pollOptionIds ? { optionIds: pollOptionIds } : {}) },
+    }
   }
-  return pollRetryAt !== undefined ? { ...rest, vote: { phase: "pending", retryAt: pollRetryAt } } : rest
+  return pollRetryAt !== undefined
+    ? { ...rest, vote: { phase: "pending", retryAt: pollRetryAt } }
+    : rest
 }
 
 /** Fill Phase 3, ADR 0220, ADR 0222, ADR 0230, and ADR 0251 fields on a state saved before they existed. */
@@ -542,9 +546,7 @@ export function beatRunConditionFacts(
   state: Pick<TripState, "keyItems" | "beatRuns">,
   target: BeatRunTarget,
 ): ConditionFacts {
-  const run = state.beatRuns.find(
-    (r) => r.target.kind === target.kind && r.target.id === target.id,
-  )
+  const run = state.beatRuns.find((r) => r.target.kind === target.kind && r.target.id === target.id)
   return beatRunFacts(Object.keys(state.keyItems ?? {}), run?.decisions)
 }
 
@@ -557,14 +559,21 @@ export function installedPartIds(state: Pick<TripState, "parts">): string[] {
 }
 
 /** `userId`'s level in `series` this trip; 0 when they haven't read it. */
-export function readerLevel(state: Pick<TripState, "books">, series: BookSeries, userId: string): number {
+export function readerLevel(
+  state: Pick<TripState, "books">,
+  series: BookSeries,
+  userId: string,
+): number {
   return state.books?.[series]?.[userId]?.level ?? 0
 }
 
 /** The van's level in each van-scope series: its best reader's. */
 export function vanKnowledge(state: Pick<TripState, "books">): VanKnowledge {
   const out: VanKnowledge = {}
-  for (const [series, readers] of Object.entries(state.books ?? {}) as [BookSeries, Record<string, BookReader>][]) {
+  for (const [series, readers] of Object.entries(state.books ?? {}) as [
+    BookSeries,
+    Record<string, BookReader>,
+  ][]) {
     if (BOOK_SERIES[series].scope !== "van") continue
     const best = Math.max(0, ...Object.values(readers).map((r) => r.level))
     if (best > 0) out[series] = best
@@ -573,7 +582,11 @@ export function vanKnowledge(state: Pick<TripState, "books">): VanKnowledge {
 }
 
 /** Names of the readers at `level` in `series`, in reading order. */
-export function readersAt(state: Pick<TripState, "books">, series: BookSeries, level: number): string[] {
+export function readersAt(
+  state: Pick<TripState, "books">,
+  series: BookSeries,
+  level: number,
+): string[] {
   return Object.values(state.books?.[series] ?? {})
     .filter((reader) => reader.level === level)
     .sort((a, b) => a.at - b.at)
@@ -583,7 +596,10 @@ export function readersAt(state: Pick<TripState, "books">, series: BookSeries, l
 /** Everyone holding a reader-scope buff (their modifiers clear with the trip). */
 export function personalBookReaderIds(state: Pick<TripState, "books">): string[] {
   const ids = new Set<string>()
-  for (const [series, readers] of Object.entries(state.books ?? {}) as [BookSeries, Record<string, BookReader>][]) {
+  for (const [series, readers] of Object.entries(state.books ?? {}) as [
+    BookSeries,
+    Record<string, BookReader>,
+  ][]) {
     if (BOOK_SERIES[series].scope === "reader") for (const id of Object.keys(readers)) ids.add(id)
   }
   return Array.from(ids)

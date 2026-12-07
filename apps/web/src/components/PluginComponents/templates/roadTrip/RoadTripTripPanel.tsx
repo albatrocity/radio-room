@@ -31,6 +31,7 @@ import {
   useTripStore,
   vanPhase,
 } from "./tripView"
+import { TripNarrativeLines } from "./TripNarrativeLines"
 import { useRoadTripVanMotion } from "./useRoadTripVanMotion"
 
 const STATUS_BADGE: Record<TripStore["status"], { label: string; palette: string }> = {
@@ -85,14 +86,12 @@ function SiteRow({
         site.state === "ahead" || site.state === "unrevealed"
           ? 0.4
           : site.state === "skipped"
-          ? 0.65
-          : 1
+            ? 0.65
+            : 1
       }
       cursor={onOpen ? "pointer" : "default"}
       _hover={onOpen ? { bg: "bg.muted" } : undefined}
-      aria-label={
-        onOpen ? `${siteLabel(site)}, ${siteStateLabel(site)}. Open details` : undefined
-      }
+      aria-label={onOpen ? `${siteLabel(site)}, ${siteStateLabel(site)}. Open details` : undefined}
     >
       <Text as="span" fontSize="lg" lineHeight={1} w="1.5em" textAlign="center" aria-hidden>
         {sitePin(site)}
@@ -216,12 +215,18 @@ export function RoadTripTripPanelTemplateComponent({
                               })
                       }
                     />
-                    {row.site.narrative && row.site.visitedAt !== undefined ? (
-                      <Text fontSize="sm" whiteSpace="pre-wrap" px={3} pb={1}>
-                        {row.site.narrative}
-                      </Text>
+                    {row.site.visitedAt !== undefined ? (
+                      row.site.narrativeLines ? (
+                        <TripNarrativeLines lines={row.site.narrativeLines} />
+                      ) : row.site.narrative ? (
+                        <Text fontSize="sm" whiteSpace="pre-wrap" px={3} pb={1}>
+                          {row.site.narrative}
+                        </Text>
+                      ) : null
                     ) : null}
-                    {row.site.departNarrative ? (
+                    {row.site.departNarrativeLines ? (
+                      <TripNarrativeLines lines={row.site.departNarrativeLines} />
+                    ) : row.site.departNarrative ? (
                       <Text fontSize="sm" whiteSpace="pre-wrap" px={3} pb={1}>
                         {row.site.departNarrative}
                       </Text>

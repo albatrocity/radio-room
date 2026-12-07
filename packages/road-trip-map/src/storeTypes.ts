@@ -38,8 +38,15 @@ export type TripStoreSite = {
   lore?: string
   /** The chat prose posted on arrival; visited sites only. */
   narrative?: string
+  /**
+   * Arrival lines in order, when any of them was spoken (ADR 0256). A speaker
+   * is the portrait baked at post time. Absent when the visit was all narrator.
+   */
+  narrativeLines?: TripStoreNarrativeLine[]
   /** The chat prose posted on departure; only once the van has left (ADR 0226). */
   departNarrative?: string
+  /** Departure lines in order, when any of them was spoken (ADR 0256). */
+  departNarrativeLines?: TripStoreNarrativeLine[]
   /** GLB URL for the detail stage; visited sites only (D12a). */
   modelUrl?: string
   /** Replaces "Parked here" while this stop is the one the van is parked at (ADR 0224). */
@@ -205,6 +212,19 @@ export type TripStore = {
 
 /** A van event in the Trip tab log; `mile` places it between sites. */
 export type TripStoreEvent = { at: number; mile: number; text: string }
+
+/**
+ * One posted narrative line for the Trip tab (ADR 0256). `speaker` is a still
+ * portrait baked when the line was spoken, so the tab does not re-read the roster.
+ */
+export type TripStoreNarrativeLine = {
+  text: string
+  speaker?: {
+    name: string
+    icon?: string
+    imageUrl?: string
+  }
+}
 
 const MS_PER_HOUR = 3_600_000
 

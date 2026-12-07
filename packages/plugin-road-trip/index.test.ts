@@ -351,7 +351,7 @@ describe("RoadTripPlugin", () => {
     })
   })
 
-  it("lends the van's formats while a map is loaded and enabled (ADR 0223)", async () => {
+  it("lends the van's formats while a map is loaded, even if the plugin is hidden (ADR 0223)", async () => {
     const { plugin, h } = await setup()
     const playback = () =>
       h.shopCalls.filter((c) => c[2] === "setSharedPlayback").map((c) => c.slice(3))
@@ -371,6 +371,7 @@ describe("RoadTripPlugin", () => {
     await plugin.executeAction("loadMap", ADMIN, { mapJson: JSON.stringify(cdVan) })
     expect(playback().at(-1)).toEqual(["road-trip", { formats: ["CD"], gentle: true }])
 
+    // `enabled` only shows the plugin in Quick Access (ADR 0213 D2).
     h.api.getPluginConfig.mockResolvedValue({ enabled: false } as never)
     await h.fire("CONFIG_CHANGED", {
       roomId: "room-1",
@@ -378,9 +379,9 @@ describe("RoadTripPlugin", () => {
       config: { enabled: false },
       previousConfig: { enabled: true },
     })
-    expect(playback().at(-1)).toEqual(["road-trip", { formats: [] }])
+    expect(playback().at(-1)).toEqual(["road-trip", { formats: ["CD"], gentle: true }])
 
-    h.api.getPluginConfig.mockResolvedValue({ enabled: true } as never)
+    h.api.getPluginConfig.mockResolvedValue(null)
     const restarted = new RoadTripPlugin()
     await restarted.register(h.context)
     await vi.waitFor(() =>

@@ -1,7 +1,7 @@
 # 0254. Site dialogue
 
 **Date:** 2026-12-07
-**Status:** Accepted
+**Status:** Partially superseded by [0256](0256-trip-history-dialogue.md) (decision 6, Trip tab presentation). The rest stands.
 
 ## Context
 
@@ -16,7 +16,7 @@ A second narrative variant such as `site-dialogue` would overload the System mes
 3. **Dialogue posts as a system message**, not a listener row. `beatNarrate` bakes `{ name, icon?, imageUrl? }` onto the `narrate` effect. `narrateMessageMeta` maps that to `meta.type: "dialogue"` and `meta.speaker`. Chat history must not depend on the live map still listing the character.
 4. **`SystemMessage` draws a speech bubble**: left-aligned portrait (`imageUrl`, else `icon`), name, rounded bubble body via `ParsedEmojiMessage`. No reactions, no road-sign theme.
 5. **Event departure**: spoken departure beats post as dialogue bubbles before the "Back on the road" sign. Only beats without a resolved speaker fill the sign body. Site departure beats already emit `narrate`; a speaker on those becomes a bubble in the same order.
-6. **Trip-tab recap** stays one string per visit/departure. Spoken lines are prefixed `Name: ` when that string is built. Event dialogue stays chat-only, like event prose.
+6. **Trip-tab recap** stays one string per visit/departure. Spoken lines are prefixed `Name: ` when that string is built. Event dialogue stays chat-only, like event prose. The Trip tab's presentation of that recap — a portrait beside each spoken line — is [0256](0256-trip-history-dialogue.md). The joined string remains the export text.
 
 ## Consequences
 

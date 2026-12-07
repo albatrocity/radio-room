@@ -106,6 +106,54 @@ describe("layers (ADR 0222)", () => {
     expect(sim.state.sites["welcome-center"]?.arrivalNarrative).toBe(
       "Record Clerk: Dusty bins tonight.",
     )
+    expect(sim.state.sites["welcome-center"]?.arrivalLines).toEqual([
+      { text: "Dusty bins tonight.", speaker: { name: "Record Clerk", icon: "🎧" } },
+    ])
+    expect(
+      buildTripStore(sim.state, sim.map, sim.current, sim.now).sites.find(
+        (s) => s.id === "welcome-center",
+      ),
+    ).toMatchObject({
+      narrative: "Record Clerk: Dusty bins tonight.",
+      narrativeLines: [
+        { text: "Dusty bins tonight.", speaker: { name: "Record Clerk", icon: "🎧" } },
+      ],
+    })
+  })
+
+  it("stores departure dialogue lines with the portrait for the trip tab", () => {
+    const sim = start(
+      branchMap((map) => {
+        map.characters = [
+          {
+            id: "clerk",
+            name: "Record Clerk",
+            icon: "🎧",
+            imageUrl: "https://cdn.example/clerk.png",
+          },
+        ]
+        map.sites[0]!.beats = [
+          { at: "departure", narrative: "Come back with jazz.", speaker: "clerk" },
+        ]
+      }),
+    )
+    stepUntil(sim, () => sim.state.sites["welcome-center"]?.phase === "visited")
+    const speaker = {
+      name: "Record Clerk",
+      icon: "🎧",
+      imageUrl: "https://cdn.example/clerk.png",
+    }
+    expect(sim.state.sites["welcome-center"]?.departLines).toEqual([
+      { text: "Come back with jazz.", speaker },
+    ])
+    expect(sim.state.sites["welcome-center"]?.departNarrative).toBe(
+      "Record Clerk: Come back with jazz.",
+    )
+    expect(
+      buildTripStore(sim.state, sim.map, sim.current, sim.now).sites.find(
+        (s) => s.id === "welcome-center",
+      )?.departNarrativeLines,
+    ).toEqual([{ text: "Come back with jazz.", speaker }])
   })
 
   it("posts the departure narrative on leave, before the departure unlock sign", () => {
@@ -174,7 +222,9 @@ describe("layers (ADR 0222)", () => {
       }),
     )
     runToEnd(sim)
-    const prose = sim.effects.flatMap(({ effect }) => (effect.type === "narrate" ? [effect.body] : []))
+    const prose = sim.effects.flatMap(({ effect }) =>
+      effect.type === "narrate" ? [effect.body] : [],
+    )
     expect(prose).toContain("Made it.")
     expect(prose).not.toContain("Never posted.")
   })
@@ -188,7 +238,9 @@ describe("layers (ADR 0222)", () => {
     stepUntil(sim, () => sim.state.sites["welcome-center"]?.phase === "parked")
     expect(sim.apply(endTrip)).toBe(true)
     expect(
-      sim.effects.some(({ effect }) => effect.type === "narrate" && effect.body.startsWith("Before")),
+      sim.effects.some(
+        ({ effect }) => effect.type === "narrate" && effect.body.startsWith("Before"),
+      ),
     ).toBe(false)
     expect(sim.state.sites["welcome-center"]?.leftAt).toBeUndefined()
   })
@@ -213,9 +265,9 @@ describe("layers (ADR 0222)", () => {
     stepUntil(parked, () => parked.state.sites["welcome-center"]?.phase === "parked")
     parked.effects = []
     expect(parked.apply(endTrip)).toBe(true)
-    expect(parked.effects.some(({ effect }) => effect.type === "sound" && effect.url === leave)).toBe(
-      false,
-    )
+    expect(
+      parked.effects.some(({ effect }) => effect.type === "sound" && effect.url === leave),
+    ).toBe(false)
   })
 
   it("ending the trip while parked does not apply departure beats", () => {
@@ -321,7 +373,6 @@ describe("trip maps (ADR 0227)", () => {
 })
 
 describe("trip guide and layer locks (ADR 0222)", () => {
-
   it("Trip Guide names the non-secret stops ahead and is refused once there's nothing new", () => {
     const sim = start()
     expect(routeItemUse(sim.state, "trip-guide", sim.map, sim.now).kind).toBe("reveal-ahead")
@@ -761,23 +812,27 @@ describe("key items and conditions (ADR 0230)", () => {
     expect(sim.given).toHaveLength(1)
     expect(sim.given[0]).toMatchObject({ item: "road-trip:trip-guide", qty: 1 })
     expect(["ada", "bo", "cy"]).toContain(sim.given[0]!.userId)
-    expect(buildTripStore(sim.state, sim.map, sim.current, sim.now).vanSheet.keyItems).toBeUndefined()
+    expect(
+      buildTripStore(sim.state, sim.map, sim.current, sim.now).vanSheet.keyItems,
+    ).toBeUndefined()
   })
 
   it("give-item to everyone calls giveItem once per online traveler; random calls it once", () => {
     const everyone = start(
       branchMap((map) => {
-        map.sites.find((s) => s.id === "welcome-center")!.beats!.push({
-          at: "arrival",
-          outcomes: [
-            {
-              kind: "give-item",
-              item: "road-trip:fix-a-flat",
-              to: "everyone",
-              qty: 2,
-            },
-          ],
-        })
+        map.sites
+          .find((s) => s.id === "welcome-center")!
+          .beats!.push({
+            at: "arrival",
+            outcomes: [
+              {
+                kind: "give-item",
+                item: "road-trip:fix-a-flat",
+                to: "everyone",
+                qty: 2,
+              },
+            ],
+          })
       }),
     )
     const giveItem = vi.fn()
@@ -791,16 +846,18 @@ describe("key items and conditions (ADR 0230)", () => {
 
     const random = start(
       branchMap((map) => {
-        map.sites.find((s) => s.id === "welcome-center")!.beats!.push({
-          at: "arrival",
-          outcomes: [
-            {
-              kind: "give-item",
-              item: "road-trip:fix-a-flat",
-              to: "random",
-            },
-          ],
-        })
+        map.sites
+          .find((s) => s.id === "welcome-center")!
+          .beats!.push({
+            at: "arrival",
+            outcomes: [
+              {
+                kind: "give-item",
+                item: "road-trip:fix-a-flat",
+                to: "random",
+              },
+            ],
+          })
       }),
     )
     const once = vi.fn()
@@ -813,14 +870,20 @@ describe("key items and conditions (ADR 0230)", () => {
   it("give-coin credits wallets for everyone online or one random traveler (ADR 0255)", () => {
     const everyone = start(
       branchMap((map) => {
-        map.sites.find((s) => s.id === "welcome-center")!.beats!.push({
-          at: "arrival",
-          outcomes: [{ kind: "give-coin", amount: 40, to: "everyone" }],
-        })
+        map.sites
+          .find((s) => s.id === "welcome-center")!
+          .beats!.push({
+            at: "arrival",
+            outcomes: [{ kind: "give-coin", amount: 40, to: "everyone" }],
+          })
       }),
     )
     everyone.online = ["ada", "bo"]
-    const before = { ada: everyone.wallets.ada!, bo: everyone.wallets.bo!, cy: everyone.wallets.cy! }
+    const before = {
+      ada: everyone.wallets.ada!,
+      bo: everyone.wallets.bo!,
+      cy: everyone.wallets.cy!,
+    }
     stepUntil(everyone, () => everyone.state.sites["welcome-center"]?.phase === "parked")
     expect(everyone.wallets.ada).toBe(before.ada + 40)
     expect(everyone.wallets.bo).toBe(before.bo + 40)
@@ -836,10 +899,12 @@ describe("key items and conditions (ADR 0230)", () => {
 
     const random = start(
       branchMap((map) => {
-        map.sites.find((s) => s.id === "welcome-center")!.beats!.push({
-          at: "arrival",
-          outcomes: [{ kind: "give-coin", amount: 15, to: "random" }],
-        })
+        map.sites
+          .find((s) => s.id === "welcome-center")!
+          .beats!.push({
+            at: "arrival",
+            outcomes: [{ kind: "give-coin", amount: 15, to: "random" }],
+          })
       }),
     )
     const walletsBefore = { ...random.wallets }
@@ -1124,9 +1189,9 @@ describe("elapsed story polls keep later beats (ADR 0252)", () => {
     expect(lines).not.toContain("Take care.")
     const parkedAt = run?.startedAt ?? sim.now
     sim.runUntil(parkedAt + 5.1 * MIN)
-    expect(sim.effects.some(({ effect }) => effect.type === "narrate" && effect.body === "Good to go.")).toBe(
-      true,
-    )
+    expect(
+      sim.effects.some(({ effect }) => effect.type === "narrate" && effect.body === "Good to go."),
+    ).toBe(true)
     expect(sim.state.sites["welcome-center"]?.phase).toBe("parked")
   })
 })

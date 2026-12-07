@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest"
-import { SAMPLE_TRIP_MAP, type StoryBeat, type TripCharacter, type TripMapInput } from "@repo/road-trip-map"
+import {
+  SAMPLE_TRIP_MAP,
+  type StoryBeat,
+  type TripCharacter,
+  type TripMapInput,
+} from "@repo/road-trip-map"
 import {
   beatNarrate,
+  clientNarrativeLines,
   joinBeatNarratives,
   narrateMessageMeta,
 } from "./helpers"
@@ -66,6 +72,33 @@ describe("beat dialogue (ADR 0254)", () => {
     expect(joinBeatNarratives(beats, [CLERK])).toBe(
       "The bins are dusty.\n\nRecord Clerk: Try the jazz crate.",
     )
+  })
+
+  it("keeps a stored speaker snapshot and recovers one from an older recap", () => {
+    const stored = clientNarrativeLines(
+      [{ text: "Hi.", speaker: { name: "Old Name", icon: "🎧" } }],
+      "Old Name: Hi.",
+      [{ ...CLERK, name: "New Name" }],
+    )
+    expect(stored).toEqual([{ text: "Hi.", speaker: { name: "Old Name", icon: "🎧" } }])
+
+    expect(
+      clientNarrativeLines(undefined, "The bins are dusty.\n\nBo Peep: Hello.\n\nBo: Just Bo.", [
+        { id: "bo", name: "Bo", icon: "👋" },
+        { id: "peep", name: "Bo Peep", icon: "🐑", imageUrl: "https://cdn.example/peep.png" },
+      ]),
+    ).toEqual([
+      { text: "The bins are dusty." },
+      {
+        text: "Hello.",
+        speaker: { name: "Bo Peep", icon: "🐑", imageUrl: "https://cdn.example/peep.png" },
+      },
+      { text: "Just Bo.", speaker: { name: "Bo", icon: "👋" } },
+    ])
+
+    expect(
+      clientNarrativeLines([{ text: "The bins are dusty." }], "The bins are dusty.", [CLERK]),
+    ).toBeUndefined()
   })
 
   it("posts spoken event-departure lines as dialogue and leaves narrator copy on the sign", () => {

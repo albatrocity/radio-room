@@ -136,7 +136,7 @@
       "id": "sister-anne-s",
       "name": "Record Barn",
       "description": "A barn-sheltered record store focusing on country and folk music",
-      "icon": "🚜💿",
+      "icon": "🚜",
       "mile": 10.7,
       "lore": "A charming coffee and records shop sporting one of the worst websites of all time.",
       "services": {
@@ -330,8 +330,6 @@
         }
       },
       "shop": {
-        "title": "Sister Anne's record bins",
-        "openingMessage": "Flip through and find something. There's also a bajillion CDs in the back.",
         "buybackRate": 0.4
       },
       "revealMiles": 1,
@@ -383,7 +381,7 @@
     {
       "name": "Gas n' Jazz",
       "description": "A gas station that also sells records",
-      "icon": "⛽🎷",
+      "icon": "⛽",
       "parkMinutes": 2,
       "services": {
         "gas": {
@@ -1444,7 +1442,7 @@
       "id": "garage-sale",
       "name": "Garage Sale",
       "description": "Cardboard sign with balloons attached to it. Treasures ahead?",
-      "icon": "🏠🐀",
+      "icon": "🏠",
       "mile": 99.8,
       "layer": "local-tips",
       "shop": {
@@ -1599,7 +1597,7 @@
       "id": "hidden-forest-farms",
       "name": "Hidden Forest Farms",
       "description": "Distribution outlet for an organic cannabis farm",
-      "icon": "🦨🌳",
+      "icon": "🌳",
       "mile": 21.2,
       "layer": "local-tips-2",
       "beats": [
@@ -1641,7 +1639,7 @@
       "id": "we-love-you-calyptus",
       "name": "We Love You-calyptus",
       "description": "A mom and pop dispensary that moves at their own pace",
-      "icon": "🦥🌳",
+      "icon": "🌳",
       "mile": 114.5,
       "layer": "local-tips-2",
       "shop": {
@@ -1873,7 +1871,7 @@
       "id": "the-daily-buzz",
       "name": "The Daily Buzz",
       "description": "A kitschy cafe with a modest book store",
-      "icon": "🐝☕️",
+      "icon": "☕️",
       "mile": 3.5,
       "shop": {
         "offers": [

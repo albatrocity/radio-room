@@ -319,13 +319,14 @@ export class RoadTripPlugin extends BasePlugin<RoadTripConfig> {
   }
 
   /**
-   * The van is a playback device while a map is loaded and the plugin is
-   * enabled (ADR 0223); otherwise Road Trip's shared playback is cleared.
+   * The van is a playback device while a map is loaded (ADR 0223). Trip mode
+   * is the loaded map, not the Quick Access `enabled` flag (ADR 0213 D2), so
+   * a segment that turns the plugin off does not take the stereo with it.
+   * No map clears Road Trip's shared playback.
    */
   private async syncVanPlayback(): Promise<void> {
     if (!this.context) return
-    const config = await this.getConfig()
-    const stored = config?.enabled ? await this.trips.readMap() : null
+    const stored = await this.trips.readMap()
     const vanPlayback = stored ? resolveTripTuning(stored.map).vanPlayback : null
     await this.context.api.requestCapability(
       this.context.roomId,

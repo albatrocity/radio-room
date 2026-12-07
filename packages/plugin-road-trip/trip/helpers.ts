@@ -9,6 +9,7 @@ import type {
   TripMap,
   TripNarrativeSoundTrigger,
   TripSite,
+  TripStoreNarrativeLine,
 } from "@repo/road-trip-map"
 import {
   USER_EFFECT_CATALOG,
@@ -274,6 +275,17 @@ export function resolveBeatSpeaker(
   return characters.find((c) => c.id === beat.speaker)
 }
 
+/** Portrait baked onto a spoken line (ADR 0254 / 0256). */
+function characterSnapshot(
+  character: TripCharacter,
+): NonNullable<TripStoreNarrativeLine["speaker"]> {
+  return {
+    name: character.name,
+    ...(character.icon ? { icon: character.icon } : {}),
+    ...(character.imageUrl ? { imageUrl: character.imageUrl } : {}),
+  }
+}
+
 /** Format a beat's narrative as a `narrate` effect, or null if blank (ADR 0245 / 0254). */
 export function beatNarrate(
   beat: StoryBeat,
@@ -284,15 +296,7 @@ export function beatNarrate(
   if (!body) return null
   const character = resolveBeatSpeaker(beat, characters)
   if (character) {
-    return {
-      type: "narrate",
-      body,
-      speaker: {
-        name: character.name,
-        ...(character.icon ? { icon: character.icon } : {}),
-        ...(character.imageUrl ? { imageUrl: character.imageUrl } : {}),
-      },
-    }
+    return { type: "narrate", body, speaker: characterSnapshot(character) }
   }
   if (beat.narrativeVariant === "site" && siteIcon) {
     return { type: "narrate", body, icon: siteIcon }
@@ -302,20 +306,91 @@ export function beatNarrate(
   return { type: "narrate", body, ...(variant ? { variant } : {}) }
 }
 
+/** One line per beat that has narrative, with a speaker snapshot when it resolves (ADR 0256). */
+export function beatNarrativeLines(
+  beats: readonly StoryBeat[],
+  characters?: readonly TripCharacter[],
+): TripStoreNarrativeLine[] {
+  const lines: TripStoreNarrativeLine[] = []
+  for (const beat of beats) {
+    const text = beat.narrative?.trim()
+    if (!text) continue
+    const character = resolveBeatSpeaker(beat, characters)
+    lines.push(character ? { text, speaker: characterSnapshot(character) } : { text })
+  }
+  return lines
+}
+
+/** Join narrative lines the way the recap string always has: `Name: ` on spoken lines. */
+export function formatNarrativeLines(
+  lines: readonly Pick<TripStoreNarrativeLine, "text" | "speaker">[],
+): string | undefined {
+  if (lines.length === 0) return undefined
+  return lines
+    .map((line) => (line.speaker ? `${line.speaker.name}: ${line.text}` : line.text))
+    .join("\n\n")
+}
+
+/**
+ * Lines to record when beats post. `text` is the export/recap string; `lines`
+ * is what the Trip tab renders (ADR 0256).
+ */
+export function postedNarrative(
+  beats: readonly StoryBeat[],
+  characters?: readonly TripCharacter[],
+): { text: string; lines: TripStoreNarrativeLine[] } | undefined {
+  const lines = beatNarrativeLines(beats, characters)
+  const text = formatNarrativeLines(lines)
+  return text ? { text, lines } : undefined
+}
+
+/**
+ * Recover spoken lines from a `Name: ` recap when they were not stored (a visit
+ * from before ADR 0256). Longest name wins, so "Bo" does not take "Bo Peep: …".
+ */
+export function narrativeLinesFromRecap(
+  text: string,
+  characters?: readonly TripCharacter[],
+): TripStoreNarrativeLine[] {
+  const roster = [...(characters ?? [])].sort((a, b) => b.name.length - a.name.length)
+  return text.split(/\n\n/).flatMap((block) => {
+    const body = block.trim()
+    if (!body) return []
+    const character = roster.find((c) => body.startsWith(`${c.name}: `))
+    if (!character) return [{ text: body }]
+    const spoken = body.slice(character.name.length + 2)
+    if (!spoken) return [{ text: body }]
+    return [{ text: spoken, speaker: characterSnapshot(character) }]
+  })
+}
+
+/**
+ * Lines for the Trip tab. Omit when nobody spoke — the recap string is enough.
+ * A stored snapshot wins over parsing the string (ADR 0256).
+ */
+export function clientNarrativeLines(
+  recorded: readonly TripStoreNarrativeLine[] | undefined,
+  text: string | undefined,
+  characters?: readonly TripCharacter[],
+): TripStoreNarrativeLine[] | undefined {
+  const lines =
+    recorded && recorded.length > 0
+      ? recorded
+      : text
+        ? narrativeLinesFromRecap(text, characters)
+        : undefined
+  if (!lines?.some((line) => line.speaker)) return undefined
+  return lines.map((line) =>
+    line.speaker ? { text: line.text, speaker: { ...line.speaker } } : { text: line.text },
+  )
+}
+
 /** Join non-empty narrative lines from a list of beats for recap/export. */
 export function joinBeatNarratives(
   beats: readonly StoryBeat[],
   characters?: readonly TripCharacter[],
 ): string | undefined {
-  const lines = beats
-    .map((b) => {
-      const body = b.narrative?.trim()
-      if (!body) return undefined
-      const speaker = resolveBeatSpeaker(b, characters)
-      return speaker ? `${speaker.name}: ${body}` : body
-    })
-    .filter((t): t is string => Boolean(t))
-  return lines.length > 0 ? lines.join("\n\n") : undefined
+  return formatNarrativeLines(beatNarrativeLines(beats, characters))
 }
 
 /**
@@ -505,7 +580,8 @@ export function userEffectSign(
   const what = copy.group === "text" ? "chat messages are" : "screen is"
   return {
     type: "sign",
-    variant: copy.intent === "positive" ? "success" : copy.intent === "negative" ? "warning" : "info",
+    variant:
+      copy.intent === "positive" ? "success" : copy.intent === "negative" ? "warning" : "info",
     icon: copy.icon,
     title: `${copy.label} (${formatEffectMinutes(effect.minutes)})`,
     body: effect.to === "everyone" ? `Everyone's ${what} affected.` : `${who}'s ${what} affected.`,

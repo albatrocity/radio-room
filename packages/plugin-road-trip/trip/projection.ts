@@ -31,7 +31,13 @@ import {
 } from "@repo/road-trip-map"
 import { describeVanEvent } from "./describeEvent"
 import { currentLeg, pathFor } from "./flow"
-import { hasSiteShop, nextSiteAhead, siteDepartNarrative, siteNarrative } from "./helpers"
+import {
+  clientNarrativeLines,
+  hasSiteShop,
+  nextSiteAhead,
+  siteDepartNarrative,
+  siteNarrative,
+} from "./helpers"
 import { MS_PER_HOUR, project, type Leg } from "./ledger"
 import {
   cruisingMph,
@@ -103,11 +109,19 @@ export function buildTripStore(
       if (site.lore) entry.lore = site.lore
       const narrative = siteNarrative(site, runtime)
       if (narrative) entry.narrative = narrative
+      const narrativeLines = clientNarrativeLines(runtime.arrivalLines, narrative, map.characters)
+      if (narrativeLines) entry.narrativeLines = narrativeLines
       if (site.model) entry.modelUrl = site.model.url
     }
     if (runtime.leftAt !== undefined) {
       const departNarrative = siteDepartNarrative(site, runtime)
       if (departNarrative) entry.departNarrative = departNarrative
+      const departNarrativeLines = clientNarrativeLines(
+        runtime.departLines,
+        departNarrative,
+        map.characters,
+      )
+      if (departNarrativeLines) entry.departNarrativeLines = departNarrativeLines
     }
     if (runtime.phase === "parked" && site.parkedStatus) entry.parkedStatus = site.parkedStatus
     if (runtime.votes) entry.votes = runtime.votes
@@ -143,7 +157,8 @@ export function buildTripStore(
     visitedCount,
     siteCount: map.sites.filter(
       (s) =>
-        state.sites[s.id]?.phase !== "bypassed" && (!isSecretSite(s) || state.sites[s.id]?.revealed),
+        state.sites[s.id]?.phase !== "bypassed" &&
+        (!isSecretSite(s) || state.sites[s.id]?.revealed),
     ).length,
   }
   const live = liveContext(state, map, now, extras)
@@ -171,9 +186,14 @@ function junctionMarkers(
     const runtime = state.junctions[fork.routeId]
     const route = altRoute(source, fork.routeId)
     if (!runtime || !route) return []
-    if (runtime.phase !== "polling" && runtime.phase !== "take" && runtime.phase !== "stay") return []
+    if (runtime.phase !== "polling" && runtime.phase !== "take" && runtime.phase !== "stay")
+      return []
     const mystery = route.entry.kind === "vote" && route.entry.mystery === true
-    const marker: TripStoreJunction = { routeId: route.id, mile: fork.odometer, state: runtime.phase }
+    const marker: TripStoreJunction = {
+      routeId: route.id,
+      mile: fork.odometer,
+      state: runtime.phase,
+    }
     if (!mystery || runtime.phase === "take") {
       marker.name = route.name
       if (route.icon) marker.icon = route.icon
@@ -237,7 +257,15 @@ function buildVanSheet(state: TripState, map: PathMap, now: number): TripStoreVa
     const installed = state.parts[slot]
     const part = installed ? vanPart(installed.partId) : undefined
     return installed && part
-      ? [{ slot, partId: part.shortId, name: part.name, emoji: part.emoji, installedBy: installed.name }]
+      ? [
+          {
+            slot,
+            partId: part.shortId,
+            name: part.name,
+            emoji: part.emoji,
+            installedBy: installed.name,
+          },
+        ]
       : []
   })
   const timed: VanFactor[] = state.speedFactors
@@ -301,7 +329,9 @@ function fundLabel(state: TripState, map: TripMap): string {
     return fund.mode === "voluntary" ? "Gas money" : `Pumping gas at ${site?.name ?? "the station"}`
   }
   const label = FUND_PURPOSE_LABELS[fund.purpose]
-  return fund.mode === "voluntary" ? `${label} money` : `Paying ${fund.provider ?? label.toLowerCase()}`
+  return fund.mode === "voluntary"
+    ? `${label} money`
+    : `Paying ${fund.provider ?? label.toLowerCase()}`
 }
 
 function liveContext(
