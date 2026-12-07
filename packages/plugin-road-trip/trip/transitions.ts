@@ -1,6 +1,7 @@
 import type { FundsMode, TripMap } from "@repo/road-trip-map"
 import { fuelEvent, isGasSite, sortedSites } from "@repo/road-trip-map"
-import { dispatch, flow } from "./flow"
+import { dispatch } from "./flow"
+import { endParkedStay } from "./stops"
 import {
   ARRIVAL_MILE_EPSILON,
   BACK_ON_THE_ROAD,
@@ -171,45 +172,7 @@ export function arriveAtSite(siteId: string, input: ArrivalOptions = {}): Transi
 
 /** End a parked stop: blocker off, shop closed, site visited; a queued incident starts. */
 export function finishPark(siteId?: string): Transition {
-  return (state, ctx) => {
-    const blocker = state.blockers.find(
-      (b) => b.kind === "parked" && (siteId === undefined || b.siteId === siteId),
-    )
-    if (!blocker?.siteId) return null
-    const site = findSite(ctx.map, blocker.siteId)
-    if (!site) return null
-    const effects: TripEffect[] = []
-    if (state.shopScopeId) effects.push({ type: "close-shop", scopeId: state.shopScopeId })
-    const left = flow(
-      {
-        next: {
-          ...state,
-          blockers: state.blockers.filter((b) => b.id !== blocker.id),
-          shopScopeId: undefined,
-        },
-        log: [],
-        effects,
-      },
-      ctx,
-      { type: "SITE_LEAVE", siteId: site.id },
-    )
-    const next = left.next
-    const log: TripLogEvent[] = [
-      ...left.log,
-      { kind: "site", siteId: site.id, name: site.name, phase: "departed" },
-    ]
-    const queued = startQueuedIncident(next, ctx)
-    if (queued) {
-      return {
-        next: queued.next,
-        log: [...log, ...(queued.log ?? [])],
-        effects: [...left.effects, ...(queued.effects ?? [])],
-      }
-    }
-    // A gas fund still holding the van announces the departure when it resolves.
-    const tail: TripEffect[] = state.status === "driving" && !next.fund ? [BACK_ON_THE_ROAD] : []
-    return { next, log, effects: [...left.effects, ...tail] }
-  }
+  return (state, ctx) => endParkedStay(state, ctx, siteId)
 }
 
 /**

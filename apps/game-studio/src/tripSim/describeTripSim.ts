@@ -41,6 +41,13 @@ export function describeSimEvent(event: SimEvent, map: TripMap, state: TripState
         return `Junction poll closes: ${routeName(map, event.routeId)}`
       if (event.target?.kind === "choice")
         return `Choice poll closes: ${state.incident?.name ?? "event"}`
+      if (event.target?.kind === "story") {
+        const where =
+          event.target.target.kind === "site"
+            ? siteName(map, event.target.target.id)
+            : eventLabel(map, event.target.target.id)
+        return `Story poll closes: ${where}`
+      }
       return `Exit poll closes: ${siteName(map, event.siteId)}`
     case "reveal":
       return `Reveal ${siteName(map, event.siteId)}`
@@ -59,8 +66,12 @@ export function describeSimEvent(event: SimEvent, map: TripMap, state: TripState
       return payload?.level === "empty" ? "Tank runs empty" : "Fuel runs low"
     case "scripted":
       return `Event: ${eventLabel(map, payload?.eventId)}`
-    case "beat":
-      return `Beat ${(payload?.beat ?? 0) + 1}: ${eventLabel(map, payload?.eventId)}`
+    case "beat": {
+      const where = payload?.siteId
+        ? siteName(map, payload.siteId)
+        : eventLabel(map, payload?.eventId)
+      return `Beat ${(payload?.beat ?? 0) + 1} at ${where}`
+    }
     case "incident": {
       const incident = state.incident
       const step = incident?.steps[incident.step]

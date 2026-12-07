@@ -1,10 +1,13 @@
 import type { TripSite } from "@repo/road-trip-map"
 import { gasCost, isDestination, resolveSiteSettings, siteShopTitle } from "@repo/road-trip-map"
-import type { Emit, FlowAcc } from "./flow/dispatch"
+import { flow, type Emit, type FlowAcc } from "./flow/dispatch"
 import { openVoteTargets } from "./flow/entities/vote"
+import { startQueuedIncident } from "./incidents"
 import {
   AUTOMATIC_FUND_HOLD_MS,
+  BACK_ON_THE_ROAD,
   exitTitle,
+  findSite,
   narrativeSounds,
   openShopAt,
   type TransitionContext,
@@ -66,6 +69,52 @@ function openGasFund(
         ? `Pumping ${gal} gal: ${cost} coins.`
         : `${gal} gal for ${cost} coins. Chip in!`,
   }
+}
+
+/**
+ * End a parked stop: blocker off, shop closed, site visited; a queued incident starts.
+ * A gas fund still holding the van announces the departure when it resolves.
+ */
+export function endParkedStay(
+  state: TripState,
+  ctx: TransitionContext,
+  siteId?: string,
+): { next: TripState; log: TripLogEvent[]; effects: TripEffect[] } | null {
+  const blocker = state.blockers.find(
+    (b) => b.kind === "parked" && (siteId === undefined || b.siteId === siteId),
+  )
+  if (!blocker?.siteId) return null
+  const site = findSite(ctx.map, blocker.siteId)
+  if (!site) return null
+  const effects: TripEffect[] = []
+  if (state.shopScopeId) effects.push({ type: "close-shop", scopeId: state.shopScopeId })
+  const left = flow(
+    {
+      next: {
+        ...state,
+        blockers: state.blockers.filter((b) => b.id !== blocker.id),
+        shopScopeId: undefined,
+      },
+      log: [],
+      effects,
+    },
+    ctx,
+    { type: "SITE_LEAVE", siteId: site.id },
+  )
+  const log: TripLogEvent[] = [
+    ...left.log,
+    { kind: "site", siteId: site.id, name: site.name, phase: "departed" },
+  ]
+  const queued = startQueuedIncident(left.next, ctx)
+  if (queued) {
+    return {
+      next: queued.next,
+      log: [...log, ...(queued.log ?? [])],
+      effects: [...left.effects, ...(queued.effects ?? [])],
+    }
+  }
+  const tail: TripEffect[] = state.status === "driving" && !left.next.fund ? [BACK_ON_THE_ROAD] : []
+  return { next: left.next, log, effects: [...left.effects, ...tail] }
 }
 
 /**

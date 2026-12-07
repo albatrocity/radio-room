@@ -1,16 +1,27 @@
 import { Button, NativeSelect, Popover, Portal, Stack, Text } from "@chakra-ui/react"
 import { useState } from "react"
-import { describeCondition, type TripCondition } from "@repo/road-trip-map"
-import { TripConditionField, type ConditionKey } from "./TripConditionField"
+import {
+  conditionKeys,
+  conditionReadsChose,
+  describeCondition,
+  type TripCondition,
+} from "@repo/road-trip-map"
+import {
+  TripConditionField,
+  type ConditionKey,
+  type ConditionPoll,
+} from "./TripConditionField"
 
 /**
- * The editor's key-item condition, drawn like the trip overview export's
- * amber pill (ADR 0230, 0248). No condition: a quiet "+ 🔑 Condition" link,
- * shown only when the trip has key items. A condition: the pill, which opens
- * the full picker in a popover.
+ * The editor's key-item / poll condition, drawn like the trip overview export's
+ * amber pill (ADR 0230, 0248, 0252). No condition: a quiet add link when the
+ * trip has key items or earlier polls. A condition: the pill, which opens the
+ * full picker in a popover.
  */
 
 export type LayerOption = { id: string; name: string; icon?: string }
+
+export type { ConditionPoll }
 
 /** A read-only amber pill: "🔑 if van has Ticket Stub". */
 export function KeyPill({ children, title }: { children: React.ReactNode; title?: string }) {
@@ -33,9 +44,22 @@ export function LayerPill({ children, title }: { children: React.ReactNode; titl
   )
 }
 
+function pollLabel(
+  polls: ConditionPoll[],
+  pollId: string,
+  optionId: string,
+): string {
+  const poll = polls.find((entry) => entry.id === pollId)
+  const option = poll?.options.find((entry) => entry.id === optionId)
+  if (option && poll?.question) return `"${option.label}" on ${poll.question}`
+  if (option) return `"${option.label}"`
+  return `${pollId}=${optionId}`
+}
+
 export function ConditionControl({
   when,
   keys,
+  polls = [],
   onChange,
   prefix = "only if",
   addLabel = "Condition",
@@ -43,6 +67,7 @@ export function ConditionControl({
 }: {
   when: TripCondition | undefined
   keys: ConditionKey[]
+  polls?: ConditionPoll[]
   onChange: (when: TripCondition | undefined) => void
   /** Leads the pill text: "only if van has …". */
   prefix?: string
@@ -51,8 +76,16 @@ export function ConditionControl({
   help?: React.ReactNode
 }) {
   const [open, setOpen] = useState(false)
-  if (!when && keys.length === 0) return null
+  if (!when && keys.length === 0 && polls.length === 0) return null
   const keyName = (id: string) => keys.find((k) => k.id === id)?.name ?? id
+  const pollName = (pollId: string, optionId: string) => pollLabel(polls, pollId, optionId)
+  const described = when ? describeCondition(when, keyName, pollName) : ""
+  const choseOnly =
+    !!when && conditionReadsChose(when) && conditionKeys(when).length === 0
+  const emoji = choseOnly ? "🗳️" : "🔑"
+  const title = choseOnly
+    ? "Checked against a story-poll winner on this stop"
+    : "Checked against the van's key items"
 
   return (
     <Popover.Root
@@ -67,23 +100,29 @@ export function ConditionControl({
           <button
             type="button"
             className="tb-pill tb-pill-key tb-pill-button"
-            title="Edit the key-item condition"
+            title={title}
             onClick={(e) => e.stopPropagation()}
           >
-            🔑 {prefix} {describeCondition(when, keyName)}
+            {emoji} {prefix} {described}
           </button>
         ) : (
           <button
             type="button"
             className="tb-pill-add"
-            title="Only run this when the van holds (or lacks) key items"
+            title={
+              polls.length > 0 && keys.length === 0
+                ? "Only run this when the room picked a poll option"
+                : "Only run this when the van holds (or lacks) key items"
+            }
             onClick={(e) => {
               e.stopPropagation()
-              // Start from the common case so the pill appears at once.
               if (keys[0]) onChange({ has: keys[0].id })
+              else if (polls[0]?.options[0]) {
+                onChange({ chose: polls[0].id, option: polls[0].options[0].id })
+              }
             }}
           >
-            + 🔑 {addLabel}
+            + {polls.length > 0 && keys.length === 0 ? "🗳️" : "🔑"} {addLabel}
           </button>
         )}
       </Popover.Trigger>
@@ -93,9 +132,9 @@ export function ConditionControl({
             <Popover.Body>
               <Stack gap="2">
                 <Text fontSize="xs" fontWeight="semibold">
-                  Key item condition
+                  Condition
                 </Text>
-                <TripConditionField when={when} keys={keys} onChange={onChange} />
+                <TripConditionField when={when} keys={keys} polls={polls} onChange={onChange} />
                 {help ? (
                   <Text fontSize="xs" color="fg.muted">
                     {help}

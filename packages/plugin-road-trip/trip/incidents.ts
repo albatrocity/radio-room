@@ -44,12 +44,14 @@ import {
   narrativeSounds,
   seededIndex,
   siteBeatNarrations,
+  waitingElapsedBeatIndexes,
   type Transition,
   type TransitionContext,
   type TransitionResult,
   type TripEffect,
 } from "./helpers"
 import {
+  beatRunConditionFacts,
   conditionFacts,
   gallonsLeft,
   installedPartIds,
@@ -150,8 +152,9 @@ function startBeats(
   incidentId?: string,
 ): TripState {
   const armed = armedElapsedBeatIndexes(event.beats, conditionFacts(state))
+  const waiting = waitingElapsedBeatIndexes(event.beats)
   if (
-    armed.length === 0 ||
+    (armed.length === 0 && waiting.length === 0) ||
     state.beatRuns.some((run) => run.target.kind === "event" && run.target.id === event.id)
   ) {
     return state
@@ -165,6 +168,7 @@ function startBeats(
         startedAt: now,
         armed,
         fired: [],
+        ...(waiting.length > 0 ? { waiting } : {}),
         ...(incidentId ? { incidentId } : {}),
       },
     ],
@@ -799,13 +803,34 @@ function finishIncident(
   incident: ActiveIncident,
   options: { quiet?: boolean; startQueue?: boolean } = {},
 ): Acc {
-  let state: TripState = {
-    ...release(acc.next, incident),
-    incident: undefined,
-    beatRuns: acc.next.beatRuns.filter((run) => run.incidentId !== incident.id),
+  let cleared: Acc = { next: release(acc.next, incident), log: [...acc.log], effects: [...acc.effects] }
+  const event = ctx.map.events?.find((e) => e.id === incident.incident)
+  const eventRun = cleared.next.beatRuns.find(
+    (run) => run.target.kind === "event" && run.target.id === incident.incident,
+  )
+  // Close open story polls so departure beats see winners (ADR 0252).
+  for (const [pollId, vote] of Object.entries(eventRun?.votes ?? {})) {
+    if (vote.phase === "open" || vote.phase === "pending") {
+      cleared = flow(cleared, ctx, {
+        type: "VOTE_CLOSED",
+        target: {
+          kind: "story",
+          target: { kind: "event", id: incident.incident },
+          pollId,
+        },
+      })
+    }
   }
-  const log: TripLogEvent[] = [...acc.log]
-  const effects: TripEffect[] = [...acc.effects]
+  const departFacts = event
+    ? beatRunConditionFacts(cleared.next, { kind: "event", id: event.id })
+    : conditionFacts(cleared.next)
+  let state: TripState = {
+    ...cleared.next,
+    incident: undefined,
+    beatRuns: cleared.next.beatRuns.filter((run) => run.incidentId !== incident.id),
+  }
+  const log: TripLogEvent[] = [...cleared.log]
+  const effects: TripEffect[] = [...cleared.effects]
   if (incident.refuels) {
     const preGallons = Math.max(0, gallonsLeft(state, ctx.gallonsUsed))
     const added = Math.max(0, state.tankGallons - preGallons)
@@ -834,8 +859,7 @@ function finishIncident(
     if (site) log.push({ kind: "site", siteId: site.id, name: site.name, phase: "departed" })
   }
   log.push(incidentEntry(incident, "cleared", incident.refuels ? { refueled: true } : {}))
-  const event = ctx.map.events?.find((e) => e.id === incident.incident)
-  const departBeats = event ? matchingBeats(event.beats, "departure", conditionFacts(state)) : []
+  const departBeats = event ? matchingBeats(event.beats, "departure", departFacts) : []
   for (const beat of departBeats) {
     if (beat.outcomes?.length && event) {
       const applied = flow({ next: state, log: [], effects: [] }, ctx, {
@@ -916,12 +940,16 @@ export function fireBeat(target: BeatRunTarget, index: number): Transition {
     if (ctx.now < run.startedAt + beat.at * 60_000) return null
     const fired = [...run.fired, index]
     const others = state.beatRuns.filter((r) => r !== run)
-    const remaining = run.armed.some((i) => !fired.includes(i))
+    // Later beats may still be waiting on a poll this beat just opened (ADR 0252).
+    const pending =
+      (run.waiting?.some((i) => !fired.includes(i)) ?? false) ||
+      Object.keys(run.votes ?? {}).length > 0
+    const keep = pending || run.armed.some((i) => !fired.includes(i))
     const narrative = beatNarrate(beat, site?.icon)
     let acc: Acc = {
       next: {
         ...state,
-        beatRuns: remaining ? [...others, { ...run, fired }] : others,
+        beatRuns: keep ? [...others, { ...run, fired }] : others,
       },
       log: [],
       effects: narrative ? [narrative] : [],

@@ -824,6 +824,108 @@ describe("apply-effect outcomes (ADR 0247)", () => {
   })
 })
 
+describe("story-beat poll outcomes (ADR 0252)", () => {
+  const poll = {
+    kind: "poll" as const,
+    id: "rookie-work",
+    question: "Let the rookie try?",
+    options: [
+      { id: "yes", label: "Yes" },
+      { id: "no", label: "No" },
+    ],
+    default: "no",
+    minutes: 1,
+  }
+
+  it("accepts a poll outcome and rejects a bad default, short option list, and minutes above 10", () => {
+    const valid = clone()
+    valid.sites[0]!.beats = [{ at: "arrival", outcomes: [poll] }]
+    expect(parseTripMap(valid).ok).toBe(true)
+
+    const badDefault = clone()
+    badDefault.sites[0]!.beats = [{ at: "arrival", outcomes: [{ ...poll, default: "maybe" }] }]
+    expect(parseTripMap(badDefault).ok).toBe(false)
+
+    const oneOption = clone()
+    oneOption.sites[0]!.beats = [
+      {
+        at: "arrival",
+        outcomes: [{ ...poll, options: [{ id: "yes", label: "Yes" }], default: "yes" }],
+      },
+    ]
+    expect(parseTripMap(oneOption).ok).toBe(false)
+
+    const tooLong = clone()
+    tooLong.sites[0]!.beats = [{ at: "arrival", outcomes: [{ ...poll, minutes: 11 }] }]
+    expect(parseTripMap(tooLong).ok).toBe(false)
+  })
+
+  it("lints unknown, same-moment, and duplicate story polls", () => {
+    const unknown = clone()
+    unknown.sites[0]!.beats = [
+      { at: "arrival", outcomes: [poll] },
+      { at: 2, when: { chose: "missing", option: "yes" }, narrative: "Nope." },
+    ]
+    expect(codes(parseTripMap(unknown))).toContain("unknown-poll")
+
+    const badOption = clone()
+    badOption.sites[0]!.beats = [
+      { at: "arrival", outcomes: [poll] },
+      { at: 2, when: { chose: "rookie-work", option: "maybe" }, narrative: "Nope." },
+    ]
+    expect(codes(parseTripMap(badOption))).toContain("unknown-poll-option")
+
+    const sameMoment = clone()
+    sameMoment.sites[0]!.beats = [
+      { at: 1, outcomes: [poll] },
+      { at: 1, when: { chose: "rookie-work", option: "yes" }, narrative: "Too soon." },
+    ]
+    expect(codes(parseTripMap(sameMoment))).toContain("poll-not-earlier")
+
+    const duplicate = clone()
+    duplicate.sites[0]!.beats = [
+      { at: "arrival", outcomes: [poll] },
+      { at: 1, outcomes: [poll] },
+    ]
+    expect(codes(parseTripMap(duplicate))).toContain("duplicate-poll-id")
+
+    const ok = clone()
+    ok.sites[0]!.beats = [
+      { at: "arrival", outcomes: [poll] },
+      { at: 2, when: { chose: "rookie-work", option: "yes" }, narrative: "The mishap." },
+    ]
+    expect(codes(parseTripMap(ok)).filter((code) => code.includes("poll"))).toEqual([])
+  })
+})
+
+describe("depart outcomes (ADR 0253)", () => {
+  it("accepts leave-now on an elapsed site beat", () => {
+    const input = clone()
+    input.sites[0]!.beats = [
+      { at: 1, outcomes: [{ kind: "depart" }] },
+      { at: "departure", narrative: "Back on the road." },
+    ]
+    expect(parseTripMap(input).ok).toBe(true)
+  })
+
+  it("accepts leave-now on a stop that also pumps gas", () => {
+    const gas = clone()
+    gas.sites[0]!.services = { gas: { pricePerGallon: 4 } }
+    gas.sites[0]!.beats = [{ at: 1, outcomes: [{ kind: "depart" }] }]
+    expect(parseTripMap(gas).ok).toBe(true)
+  })
+
+  it("rejects leave-now on a departure beat and on an event", () => {
+    const onDeparture = clone()
+    onDeparture.sites[0]!.beats = [{ at: "departure", outcomes: [{ kind: "depart" }] }]
+    expect(codes(parseTripMap(onDeparture))).toContain("depart-on-departure")
+
+    const event = clone()
+    event.events![0]!.beats = [{ at: 1, outcomes: [{ kind: "depart" }] }]
+    expect(codes(parseTripMap(event))).toContain("depart-outside-site")
+  })
+})
+
 describe("van-effect outcomes (ADR 0251)", () => {
   it("accepts each effect and rejects factor 1, none immunity, and minutes above 60", () => {
     const valid = clone()

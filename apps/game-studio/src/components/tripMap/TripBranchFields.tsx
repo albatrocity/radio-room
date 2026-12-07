@@ -31,7 +31,7 @@ import {
 } from "@repo/road-trip-map"
 import { PHYSICAL_MEDIA_FORMATS, type PhysicalMediaFormat } from "@repo/types"
 import { routeOptions } from "../../tripMap/branchesDraft"
-import { offerCatalogFor } from "../../tripMap/tripMapDraft"
+import { offerCatalogFor, siteSlugFromName } from "../../tripMap/tripMapDraft"
 import { DraftInput } from "./DraftField"
 import { ConditionControl } from "./TripConditionPill"
 import { PickedAlbums } from "./TripPhysicalMediaService"
@@ -51,6 +51,8 @@ const OUTCOME_LABELS: Record<TripOutcome["kind"], string> = {
   "give-item": "Give item",
   "apply-effect": "Apply effect",
   "van-effect": "Van effect",
+  poll: "Open poll",
+  depart: "Leave now",
 }
 
 const VAN_EFFECT_LABELS: Record<VanEffectKind, string> = {
@@ -187,6 +189,20 @@ function newOutcome(draft: TripCardDraft, kind: TripOutcome["kind"]): TripOutcom
     }
   }
   if (kind === "van-effect") return newVanEffect("speed")
+  if (kind === "depart") return { kind: "depart" }
+  if (kind === "poll") {
+    return {
+      kind: "poll",
+      id: "room-vote",
+      question: "What should we do?",
+      options: [
+        { id: "yes", label: "Yes" },
+        { id: "no", label: "No" },
+      ],
+      default: "no",
+      minutes: 1,
+    }
+  }
   return { kind: "give-item", item: roadTripItemId(VAN_ITEM_IDS.tripGuide), to: "everyone", qty: 1 }
 }
 
@@ -196,6 +212,7 @@ export function TripOutcomesEditor({
   helper,
   outcomes,
   onChange,
+  allowDepart = false,
 }: {
   draft: TripCardDraft
   label: string
@@ -203,10 +220,12 @@ export function TripOutcomesEditor({
   helper?: string
   outcomes: TripOutcome[]
   onChange: (outcomes: TripOutcome[] | undefined) => void
+  /** Site arrival and elapsed beats only. Departure beats cannot leave early. */
+  allowDepart?: boolean
 }) {
   const set = (next: TripOutcome[]) => onChange(next.length > 0 ? next : undefined)
   const kinds = (Object.keys(OUTCOME_LABELS) as TripOutcome["kind"][]).filter(
-    (kind) => newOutcome(draft, kind) !== null,
+    (kind) => (kind === "depart" ? allowDepart : true) && newOutcome(draft, kind) !== null,
   )
   const keys = keyChoices(draft)
   const items = offerCatalogFor(draft).filter(
@@ -284,6 +303,14 @@ export function TripOutcomesEditor({
                       )
                     }}
                   />
+                ) : outcome.kind === "poll" ? (
+                  <Text fontSize="xs" color="fg.muted" truncate title={outcome.question}>
+                    {outcome.question}
+                  </Text>
+                ) : outcome.kind === "depart" ? (
+                  <Text fontSize="xs" color="fg.muted">
+                    Ends the stay
+                  </Text>
                 ) : (
                   <Select
                     value={
@@ -533,6 +560,141 @@ export function TripOutcomesEditor({
                 </Text>
               </Stack>
             ) : null}
+            {outcome.kind === "poll" ? (
+              <Stack gap="2">
+                <SimpleGrid columns={{ base: 1, md: 3 }} gap="2">
+                  <Field.Root>
+                    <Field.Label fontSize="xs">Poll id</Field.Label>
+                    <DraftInput
+                      size="sm"
+                      value={outcome.id}
+                      onCommit={(id) => {
+                        const next = siteSlugFromName(id) || outcome.id
+                        replace(index, { ...outcome, id: next })
+                      }}
+                    />
+                  </Field.Root>
+                  <Field.Root gridColumn={{ md: "span 2" }}>
+                    <Field.Label fontSize="xs">Question</Field.Label>
+                    <DraftInput
+                      size="sm"
+                      maxLength={120}
+                      value={outcome.question}
+                      onCommit={(question) => replace(index, { ...outcome, question })}
+                    />
+                  </Field.Root>
+                </SimpleGrid>
+                <SimpleGrid columns={{ base: 1, md: 2 }} gap="2">
+                  <Field.Root>
+                    <Field.Label fontSize="xs">Minutes open</Field.Label>
+                    <Input
+                      size="sm"
+                      type="number"
+                      min={0.5}
+                      max={10}
+                      step={0.5}
+                      value={outcome.minutes}
+                      onChange={(e) => {
+                        const minutes = Number(e.target.value)
+                        if (Number.isFinite(minutes) && minutes > 0) {
+                          replace(index, { ...outcome, minutes: Math.min(10, minutes) })
+                        }
+                      }}
+                    />
+                  </Field.Root>
+                  <Field.Root>
+                    <Field.Label fontSize="xs">Timeout / tie =</Field.Label>
+                    <Select
+                      value={outcome.default}
+                      options={outcome.options.map((option) => ({
+                        id: option.id,
+                        label: option.label,
+                      }))}
+                      onChange={(value) => replace(index, { ...outcome, default: value })}
+                    />
+                  </Field.Root>
+                </SimpleGrid>
+                {outcome.options.map((option, optionIndex) => (
+                  <HStack key={option.id} gap="2" align="end">
+                    <Field.Root flex="1">
+                      <Field.Label fontSize="xs">Option {optionIndex + 1}</Field.Label>
+                      <DraftInput
+                        size="sm"
+                        maxLength={60}
+                        value={option.label}
+                        onCommit={(label) => {
+                          const options = outcome.options.map((entry, i) =>
+                            i === optionIndex ? { ...entry, label } : entry,
+                          )
+                          replace(index, { ...outcome, options })
+                        }}
+                      />
+                    </Field.Root>
+                    <Field.Root flex="1">
+                      <Field.Label fontSize="xs">Id</Field.Label>
+                      <DraftInput
+                        size="sm"
+                        value={option.id}
+                        onCommit={(raw) => {
+                          const id = siteSlugFromName(raw) || option.id
+                          if (outcome.options.some((entry, i) => i !== optionIndex && entry.id === id)) {
+                            return
+                          }
+                          const options = outcome.options.map((entry, i) =>
+                            i === optionIndex ? { ...entry, id } : entry,
+                          )
+                          replace(index, {
+                            ...outcome,
+                            options,
+                            default: outcome.default === option.id ? id : outcome.default,
+                          })
+                        }}
+                      />
+                    </Field.Root>
+                    <Button
+                      size="xs"
+                      variant="ghost"
+                      colorPalette="red"
+                      disabled={outcome.options.length <= 2}
+                      onClick={() => {
+                        const options = outcome.options.filter((_, i) => i !== optionIndex)
+                        replace(index, {
+                          ...outcome,
+                          options,
+                          default:
+                            outcome.default === option.id ? options[0]!.id : outcome.default,
+                        })
+                      }}
+                    >
+                      Remove
+                    </Button>
+                  </HStack>
+                ))}
+                <Button
+                  size="xs"
+                  variant="subtle"
+                  alignSelf="start"
+                  disabled={outcome.options.length >= 4}
+                  onClick={() => {
+                    const label = `Option ${outcome.options.length + 1}`
+                    const base = siteSlugFromName(label) || "option"
+                    const taken = new Set(outcome.options.map((entry) => entry.id))
+                    let id = base
+                    for (let n = 2; taken.has(id); n++) id = `${base}-${n}`
+                    replace(index, {
+                      ...outcome,
+                      options: [...outcome.options, { id, label }],
+                    })
+                  }}
+                >
+                  + Option
+                </Button>
+                <Text fontSize="xs" color="fg.muted">
+                  Later beats on this stop can require the winner with a “voted …” condition. Options
+                  do not carry their own outcomes.
+                </Text>
+              </Stack>
+            ) : null}
             {outcome.kind === "give-item" ? (
               <Stack gap="2">
                 {!outcome.physicalMedia ? (
@@ -705,6 +867,13 @@ export function TripOutcomesEditor({
                   />
                 </HStack>
               </Stack>
+            ) : null}
+            {outcome.kind === "depart" ? (
+              <Text fontSize="xs" color="fg.muted">
+                The van leaves when this beat fires. Elapsed beats that have not fired are skipped.
+                Departure beats still run. If this stop is still pumping gas, the van stays until
+                the tank is paid for.
+              </Text>
             ) : null}
             {outcome.kind === "give-key" ? (
               <DraftInput

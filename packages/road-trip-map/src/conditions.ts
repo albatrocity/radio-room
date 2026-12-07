@@ -1,14 +1,19 @@
 import type { SiteNarrativeVariant, TripCondition } from "./schema"
 
 /**
- * Conditions on site behavior (ADR 0230). The evaluator never reads trip state
- * directly: it asks a `ConditionFacts`, which the runtime builds from state and
- * Game Studio builds from its simulator. A new fact source is one leaf in
- * `tripConditionSchema`, one method here, and one lint rule.
+ * Conditions on site behavior (ADR 0230, 0252). The evaluator never reads trip
+ * state directly: it asks a `ConditionFacts`, which the runtime builds from
+ * state and Game Studio builds from its simulator. A new fact source is one
+ * leaf in `tripConditionSchema`, one method here, and one lint rule.
  */
 export interface ConditionFacts {
   /** The van holds this key item (`map.keyItems` id). */
   hasKey(id: string): boolean
+  /**
+   * The winner of a story-beat poll on the current stop or event (ADR 0252).
+   * Absent until that poll closes.
+   */
+  pollWinner?(pollId: string): string | undefined
 }
 
 /** Facts from the key ids the van holds. */
@@ -17,11 +22,28 @@ export function keyItemFacts(held: Iterable<string>): ConditionFacts {
   return { hasKey: (id) => keys.has(id) }
 }
 
+/**
+ * Facts for a stop or event: keys plus any story-poll winners recorded on its
+ * beat run (ADR 0252).
+ */
+export function beatRunFacts(
+  held: Iterable<string>,
+  decisions: Readonly<Record<string, string>> | undefined,
+): ConditionFacts {
+  const keys = keyItemFacts(held)
+  if (!decisions) return keys
+  return {
+    hasKey: keys.hasKey,
+    pollWinner: (pollId) => decisions[pollId],
+  }
+}
+
 /** Facts for a van holding nothing. */
 export const NO_CONDITION_FACTS: ConditionFacts = { hasKey: () => false }
 
 export function evaluateCondition(condition: TripCondition, facts: ConditionFacts): boolean {
   if ("has" in condition) return facts.hasKey(condition.has)
+  if ("chose" in condition) return facts.pollWinner?.(condition.chose) === condition.option
   if ("not" in condition) return !evaluateCondition(condition.not, facts)
   if ("all" in condition) return condition.all.every((c) => evaluateCondition(c, facts))
   return condition.any.some((c) => evaluateCondition(c, facts))
@@ -37,12 +59,43 @@ export function conditionKeys(condition: TripCondition): string[] {
   const keys = new Set<string>()
   const walk = (c: TripCondition) => {
     if ("has" in c) keys.add(c.has)
+    else if ("chose" in c) return
     else if ("not" in c) walk(c.not)
     else if ("all" in c) c.all.forEach(walk)
     else c.any.forEach(walk)
   }
   walk(condition)
   return Array.from(keys)
+}
+
+/** Every `{ chose, option }` leaf a condition reads, in first-seen order. */
+export function conditionChoses(
+  condition: TripCondition,
+): { chose: string; option: string }[] {
+  const out: { chose: string; option: string }[] = []
+  const seen = new Set<string>()
+  const walk = (c: TripCondition) => {
+    if ("has" in c) return
+    if ("chose" in c) {
+      const key = `${c.chose}:${c.option}`
+      if (!seen.has(key)) {
+        seen.add(key)
+        out.push({ chose: c.chose, option: c.option })
+      }
+      return
+    }
+    if ("not" in c) walk(c.not)
+    else if ("all" in c) c.all.forEach(walk)
+    else c.any.forEach(walk)
+  }
+  walk(condition)
+  return out
+}
+
+/** True when `when` reads any story-poll winner (ADR 0252). */
+export function conditionReadsChose(when: TripCondition | undefined): boolean {
+  if (!when) return false
+  return conditionChoses(when).length > 0
 }
 
 /** The entries whose `when` holds (or that have none), in order. */
@@ -102,16 +155,21 @@ export function pickNarrativeCase<V extends string = SiteNarrativeVariant>(
 export function describeCondition(
   condition: TripCondition,
   keyName: (id: string) => string = (id) => id,
+  pollName: (pollId: string, optionId: string) => string = (pollId, optionId) =>
+    `${pollId}=${optionId}`,
 ): string {
   if ("has" in condition) return `van has ${keyName(condition.has)}`
+  if ("chose" in condition) return `voted ${pollName(condition.chose, condition.option)}`
   if ("not" in condition) {
     const inner = condition.not
-    return "has" in inner
-      ? `van lacks ${keyName(inner.has)}`
-      : `not (${describeCondition(inner, keyName)})`
+    if ("has" in inner) return `van lacks ${keyName(inner.has)}`
+    if ("chose" in inner) return `did not vote ${pollName(inner.chose, inner.option)}`
+    return `not (${describeCondition(inner, keyName, pollName)})`
   }
   const parts = ("all" in condition ? condition.all : condition.any).map((c) =>
-    "has" in c ? describeCondition(c, keyName) : `(${describeCondition(c, keyName)})`,
+    "has" in c || "chose" in c
+      ? describeCondition(c, keyName, pollName)
+      : `(${describeCondition(c, keyName, pollName)})`,
   )
   if (parts.length === 1) return parts[0]!
   return parts.join("all" in condition ? " and " : " or ")

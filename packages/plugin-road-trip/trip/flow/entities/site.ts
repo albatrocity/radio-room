@@ -7,6 +7,7 @@ import {
   findSite,
   joinBeatNarratives,
   matchingBeats,
+  waitingElapsedBeatIndexes,
   milesLabel,
   narrativeSounds,
   pullOffHold,
@@ -14,7 +15,13 @@ import {
   type TransitionContext,
   type TripEffect,
 } from "../../helpers"
-import { conditionFacts, type SiteRuntime, type SkipVotes, type TripState } from "../../state"
+import {
+  beatRunConditionFacts,
+  conditionFacts,
+  type SiteRuntime,
+  type SkipVotes,
+  type TripState,
+} from "../../state"
 import { parkAt } from "../../stops"
 import type { FlowAcc, FlowEntity } from "../dispatch"
 import type { TripFlowEvent } from "../events"
@@ -190,8 +197,29 @@ export const siteEntity: FlowEntity<SitePhase, SiteMachineEvent> = {
       }
       case "SITE_POLL":
         return event.open ? { type: "POLL_OPENED" } : { type: "POLL_CANCELLED" }
-      case "SITE_LEAVE":
+      case "SITE_LEAVE": {
+        // Close story polls while still parked so `votable` holds (ADR 0252).
+        const run = state.beatRuns.find((r) => r.target.kind === "site" && r.target.id === id)
+        const openPolls = Object.entries(run?.votes ?? {}).filter(
+          ([, vote]) => vote.phase === "open" || vote.phase === "pending",
+        )
+        if (openPolls.length > 0) {
+          return {
+            then: [
+              ...openPolls.map(([pollId]) => ({
+                type: "VOTE_CLOSED" as const,
+                target: {
+                  kind: "story" as const,
+                  target: { kind: "site" as const, id },
+                  pollId,
+                },
+              })),
+              { type: "SITE_LEAVE", siteId: id },
+            ],
+          }
+        }
         return { type: "LEAVE" }
+      }
       case "SITE_DECIDE":
         return event.decision === "stop" ? { type: "STOP" } : { type: "SKIP" }
       case "SITE_BYPASS": {
@@ -259,6 +287,7 @@ export const siteEntity: FlowEntity<SitePhase, SiteMachineEvent> = {
       const facts = conditionFacts(acc.next)
       const arrivalBeats = matchingBeats(site.beats, "arrival", facts)
       const armed = armedElapsedBeatIndexes(site.beats, facts)
+      const waiting = waitingElapsedBeatIndexes(site.beats)
       const arrivalNarrations = siteBeatNarrations(site, arrivalBeats)
       const marked = markVisited(acc, ctx, site, joinBeatNarratives(arrivalBeats))
       const parked =
@@ -270,9 +299,9 @@ export const siteEntity: FlowEntity<SitePhase, SiteMachineEvent> = {
               arrivalNarrations,
             })
           : marked
-      // Arm elapsed beats while parked (ADR 0245).
+      // Arm elapsed beats while parked (ADR 0245); poll-gated ones wait (ADR 0252).
       let next: FlowAcc =
-        armed.length > 0 &&
+        (armed.length > 0 || waiting.length > 0) &&
         !parked.next.beatRuns.some((r) => r.target.kind === "site" && r.target.id === id)
           ? {
               ...parked,
@@ -280,7 +309,13 @@ export const siteEntity: FlowEntity<SitePhase, SiteMachineEvent> = {
                 ...parked.next,
                 beatRuns: [
                   ...parked.next.beatRuns,
-                  { target: { kind: "site", id }, startedAt: ctx.now, armed, fired: [] },
+                  {
+                    target: { kind: "site", id },
+                    startedAt: ctx.now,
+                    armed,
+                    fired: [],
+                    ...(waiting.length > 0 ? { waiting } : {}),
+                  },
                 ],
               },
             }
@@ -301,23 +336,25 @@ export const siteEntity: FlowEntity<SitePhase, SiteMachineEvent> = {
       // Departure beats apply when the van pulls back onto the road (ADR 0245).
       // Ending the trip while parked also leaves, after status has left `driving`.
       if (event.type === "SITE_LEAVE") {
-        // Drop any armed elapsed beats for this site that have not fired yet.
-        const dropped: FlowAcc = {
-          ...acc,
+        let cur: FlowAcc = acc
+        // Story polls were closed in interpret before LEAVE (ADR 0252).
+        const facts = beatRunConditionFacts(cur.next, { kind: "site", id })
+        // Drop remaining elapsed beats for this site.
+        cur = {
+          ...cur,
           next: {
-            ...acc.next,
-            beatRuns: acc.next.beatRuns.filter(
-              (run) => !(run.target.kind === "site" && run.target.id === id),
+            ...cur.next,
+            beatRuns: cur.next.beatRuns.filter(
+              (r) => !(r.target.kind === "site" && r.target.id === id),
             ),
           },
         }
-        if (dropped.next.status !== "driving") return dropped
+        if (cur.next.status !== "driving") return cur
         const site = findSite(ctx.map, id)
-        if (!site || isDestination(site)) return patchSite(dropped, id, { leftAt: ctx.now })
-        const facts = conditionFacts(dropped.next)
+        if (!site || isDestination(site)) return patchSite(cur, id, { leftAt: ctx.now })
         const departBeats = matchingBeats(site.beats, "departure", facts)
         const departNarrative = joinBeatNarratives(departBeats)
-        let cur = patchSite(dropped, id, {
+        cur = patchSite(cur, id, {
           leftAt: ctx.now,
           ...(departNarrative !== undefined ? { departNarrative } : {}),
         })

@@ -133,6 +133,21 @@ function keyDisplayName(map: TripMap, keyId: string): string {
   return map.keyItems?.find((k) => k.id === keyId)?.name ?? keyId
 }
 
+function pollOptionDisplay(map: TripMap, pollId: string, optionId: string): string {
+  const beats = [
+    ...(map.sites ?? []).flatMap((site) => site.beats ?? []),
+    ...(map.events ?? []).flatMap((event) => event.beats ?? []),
+  ]
+  for (const beat of beats) {
+    for (const outcome of beat.outcomes ?? []) {
+      if (outcome.kind !== "poll" || outcome.id !== pollId) continue
+      const option = outcome.options.find((entry) => entry.id === optionId)
+      if (option) return `"${option.label}"`
+    }
+  }
+  return `${pollId}=${optionId}`
+}
+
 function describeOutcomeHtml(
   map: TripMap,
   outcome: TripOutcome,
@@ -216,16 +231,29 @@ function describeOutcomeHtml(
       body = `<span class="outcome-pill">${esc(label)}</span>`
       break
     }
+    case "poll": {
+      const options = outcome.options.map((option) => option.label).join(" / ")
+      body = `<span class="outcome-pill">Open poll (${outcome.minutes} min): ${esc(outcome.question)} — ${esc(options)}</span>`
+      break
+    }
+    case "depart":
+      body = `<span class="outcome-pill">Leave now</span>`
+      break
   }
   if (outcome.when) {
-    return `${conditionChip(describeCondition(outcome.when, keyName))} ${body}`
+    return `${conditionChip(describeCondition(outcome.when, keyName, (pollId, optionId) => pollOptionDisplay(map, pollId, optionId)))} ${body}`
   }
   return body
 }
 
-/** A key-item condition: "🔑 if van has Ticket Stub". */
+/** A key-item or poll condition: "🔑 if van has Ticket Stub" / "🗳️ if voted …". */
 function conditionChip(described: string, prefix = "if"): string {
-  return `<span class="cond-chip" title="Checked against the van's key items">🔑 ${esc(prefix)} ${esc(described)}</span>`
+  const chose = described.startsWith("voted ") || described.startsWith("did not vote ")
+  const emoji = chose ? "🗳️" : "🔑"
+  const title = chose
+    ? "Checked against a story-poll winner on this stop"
+    : "Checked against the van's key items"
+  return `<span class="cond-chip" title="${esc(title)}">${emoji} ${esc(prefix)} ${esc(described)}</span>`
 }
 
 /** Flow-outline source names, with any "(if …)" condition drawn as a key pill. */
@@ -271,6 +299,7 @@ function renderStoryBeats(
 ): string {
   if (!beats || beats.length === 0) return ""
   const keyName = (id: string) => keyDisplayName(map, id)
+  const pollName = (pollId: string, optionId: string) => pollOptionDisplay(map, pollId, optionId)
   const ordered = beats
     .map((beat, index) => ({ beat, index }))
     .sort((a, b) => compareBeatAt(a.beat.at, b.beat.at) || a.index - b.index)
@@ -279,7 +308,7 @@ function renderStoryBeats(
     .map((beat) => {
       const head = [
         beatAtChip(beat.at, mode),
-        beat.when ? conditionChip(describeCondition(beat.when, keyName), "only if") : "",
+        beat.when ? conditionChip(describeCondition(beat.when, keyName, pollName), "only if") : "",
         beat.narrative && beat.narrativeVariant && beat.narrativeVariant !== DEFAULT_BEAT_VARIANT[mode]
           ? `<span class="beat-variant">${esc(beat.narrativeVariant)}</span>`
           : "",

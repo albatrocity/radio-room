@@ -13,6 +13,7 @@ import type {
 } from "@repo/road-trip-map"
 import {
   BOOK_SERIES,
+  beatRunFacts,
   keyItemFacts,
   baseGallonsPerMile,
   compileVan,
@@ -227,14 +228,23 @@ export type QueuedIncident = { incident: string; source: IncidentSource; eventId
 
 export type BeatRunTarget = { kind: "site" | "event"; id: string }
 
-/** Timed story beats for a parked site or running event (ADR 0245). */
+/** Timed story beats for a parked site or running event (ADR 0245, 0252). */
 export type BeatRun = {
   target: BeatRunTarget
   startedAt: number
   /** Elapsed beat indexes whose `when` held when the stop parked or event started. */
   armed: number[]
+  /**
+   * Elapsed beat indexes whose `when` reads a story poll (ADR 0252). Armed when
+   * that poll closes, if the full `when` then holds.
+   */
+  waiting?: number[]
   /** Beat indexes already fired. */
   fired: number[]
+  /** Winners of story-beat polls on this run (`pollId` → option id). */
+  decisions?: Record<string, string>
+  /** Open or pending story polls keyed by poll id. */
+  votes?: Record<string, VoteRuntime>
   /** The incident they belong to; absent for a site or narrative-only event. */
   incidentId?: string
 }
@@ -519,9 +529,23 @@ function legacySnapshot(id: string): IncidentSnapshot {
   }
 }
 
-/** What conditions can ask about this trip (ADR 0230): today, the key items in the van. */
+/** What conditions can ask about this trip (ADR 0230): the key items in the van. */
 export function conditionFacts(state: Pick<TripState, "keyItems">): ConditionFacts {
   return keyItemFacts(Object.keys(state.keyItems ?? {}))
+}
+
+/**
+ * Facts for beats of a stop or event: keys plus that run's story-poll winners
+ * (ADR 0252).
+ */
+export function beatRunConditionFacts(
+  state: Pick<TripState, "keyItems" | "beatRuns">,
+  target: BeatRunTarget,
+): ConditionFacts {
+  const run = state.beatRuns.find(
+    (r) => r.target.kind === target.kind && r.target.id === target.id,
+  )
+  return beatRunFacts(Object.keys(state.keyItems ?? {}), run?.decisions)
 }
 
 /** Installed part short ids, in slot order. */

@@ -991,3 +991,217 @@ describe("site story beats (ADR 0245)", () => {
     expect(sim.state.layers["local-tips"]?.phase).toBe("unlocked")
   })
 })
+
+describe("elapsed story polls keep later beats (ADR 0252)", () => {
+  const MIN = 60_000
+
+  it("a yes vote on a mid-stay poll does not drop the stay on the next step", () => {
+    const sim = start(
+      branchMap((map) => {
+        const site = map.sites.find((s) => s.id === "welcome-center")!
+        site.parkMinutes = 6
+        site.beats = [
+          {
+            at: 0.5,
+            outcomes: [
+              {
+                kind: "poll",
+                id: "trainee-tuneup",
+                question: "Let the trainee tune up the van?",
+                options: [
+                  { id: "yes", label: "Yes" },
+                  { id: "no", label: "No" },
+                ],
+                default: "no",
+                minutes: 1,
+              },
+            ],
+          },
+          {
+            at: 1.5,
+            when: { chose: "trainee-tuneup", option: "yes" },
+            narrative: "Give us some time.",
+          },
+          {
+            at: 4,
+            when: { chose: "trainee-tuneup", option: "no" },
+            narrative: "Take care.",
+            outcomes: [{ kind: "depart" }],
+          },
+          {
+            at: 5,
+            when: { chose: "trainee-tuneup", option: "yes" },
+            narrative: "Good to go.",
+          },
+        ]
+      }),
+    )
+    stepUntil(sim, () => sim.state.sites["welcome-center"]?.phase === "parked")
+    stepUntil(sim, () => sim.polls.some((p) => p.target.kind === "story"))
+    expect(sim.polls.some((p) => p.target.kind === "story")).toBe(true)
+    sim.tallies["story:site:welcome-center:trainee-tuneup"] = [1, 0]
+    const closed = sim.stepNext()
+    expect(closed?.event.kind).toBe("poll-close")
+    expect(sim.state.sites["welcome-center"]?.phase).toBe("parked")
+    const run = sim.state.beatRuns.find(
+      (r) => r.target.kind === "site" && r.target.id === "welcome-center",
+    )
+    expect(run?.decisions).toEqual({ "trainee-tuneup": "yes" })
+    sim.stepNext()
+    const lines = sim.effects.flatMap(({ effect }) =>
+      effect.type === "narrate" ? [effect.body] : [],
+    )
+    expect(sim.state.sites["welcome-center"]?.phase).toBe("parked")
+    expect(lines).toContain("Give us some time.")
+    expect(lines).not.toContain("Take care.")
+    const parkedAt = run?.startedAt ?? sim.now
+    sim.runUntil(parkedAt + 5.1 * MIN)
+    expect(sim.effects.some(({ effect }) => effect.type === "narrate" && effect.body === "Good to go.")).toBe(
+      true,
+    )
+    expect(sim.state.sites["welcome-center"]?.phase).toBe("parked")
+  })
+})
+
+describe("depart from a story beat (ADR 0253)", () => {
+  const MIN = 60_000
+
+  it("leaves when the beat fires and skips later elapsed beats", () => {
+    const sim = start(
+      branchMap((map) => {
+        const site = map.sites.find((s) => s.id === "welcome-center")!
+        site.parkMinutes = 5
+        site.beats = [
+          { at: 1, narrative: "Nothing to stay for.", outcomes: [{ kind: "depart" }] },
+          { at: 4, narrative: "This should not play." },
+          { at: "departure", narrative: "The van pulls out." },
+        ]
+      }),
+    )
+    stepUntil(sim, () => sim.state.sites["welcome-center"]?.phase === "parked")
+    const parkedAt = sim.now
+    sim.runUntil(parkedAt + 1.1 * MIN)
+    expect(sim.state.sites["welcome-center"]?.phase).toBe("visited")
+    const lines = sim.effects.flatMap(({ effect }) =>
+      effect.type === "narrate" ? [effect.body] : [],
+    )
+    expect(lines).toContain("Nothing to stay for.")
+    expect(lines).toContain("The van pulls out.")
+    expect(lines).not.toContain("This should not play.")
+    sim.runUntil(parkedAt + 5 * MIN)
+    expect(
+      sim.effects.some(
+        ({ effect }) => effect.type === "narrate" && effect.body === "This should not play.",
+      ),
+    ).toBe(false)
+  })
+})
+
+describe("story beat polls (ADR 0252)", () => {
+  const MIN = 60_000
+  const POLL = {
+    kind: "poll" as const,
+    id: "rookie-work",
+    question: "Let the rookie try?",
+    options: [
+      { id: "yes", label: "Yes" },
+      { id: "no", label: "No" },
+    ],
+    default: "no",
+    minutes: 1,
+  }
+  const STORY_KEY = "story:site:welcome-center:rookie-work"
+
+  function rookieMap(): TripMapInput {
+    return branchMap((map) => {
+      const site = map.sites.find((s) => s.id === "welcome-center")!
+      site.parkMinutes = 5
+      site.beats = [
+        { at: "arrival", outcomes: [POLL] },
+        {
+          at: 2,
+          when: { chose: "rookie-work", option: "yes" },
+          narrative: "The rookie jams the clutch.",
+          narrativeVariant: "warning",
+          outcomes: [{ kind: "van-effect", effect: "speed", factor: 0.5, minutes: 5 }],
+        },
+        {
+          at: 2,
+          when: { chose: "rookie-work", option: "no" },
+          narrative: "They wave the rookie off.",
+          narrativeVariant: "info",
+        },
+        {
+          at: "departure",
+          when: { chose: "rookie-work", option: "yes" },
+          narrative: "Leaving with a grinding gearbox.",
+        },
+        {
+          at: "departure",
+          when: { chose: "rookie-work", option: "no" },
+          narrative: "Leaving unscathed.",
+        },
+      ]
+    })
+  }
+
+  function bodies(sim: TripSim): string[] {
+    return sim.effects.flatMap(({ effect }) =>
+      effect.type === "narrate" ? [effect.body] : effect.type === "sign" ? [effect.title] : [],
+    )
+  }
+
+  it("a yes vote arms the later mishap beat and applies its van-effect", () => {
+    const sim = start(rookieMap())
+    stepUntil(sim, () => sim.state.sites["welcome-center"]?.phase === "parked")
+    expect(sim.polls.some((p) => p.target.kind === "story")).toBe(true)
+    const run = sim.state.beatRuns.find(
+      (r) => r.target.kind === "site" && r.target.id === "welcome-center",
+    )
+    expect(run?.waiting?.length).toBeGreaterThan(0)
+    expect(run?.decisions).toBeUndefined()
+
+    sim.tallies[STORY_KEY] = [3, 0]
+    const parkedAt = sim.now
+    sim.runUntil(parkedAt + 1.1 * MIN)
+    const decided = sim.state.beatRuns.find(
+      (r) => r.target.kind === "site" && r.target.id === "welcome-center",
+    )
+    expect(decided?.decisions).toEqual({ "rookie-work": "yes" })
+    expect(decided?.waiting).toBeUndefined()
+    expect(bodies(sim)).not.toContain("The rookie jams the clutch.")
+
+    sim.runUntil(parkedAt + 2.1 * MIN)
+    expect(bodies(sim)).toContain("The rookie jams the clutch.")
+    expect(bodies(sim)).not.toContain("They wave the rookie off.")
+    expect(sim.state.grants.some((g) => g.effect === "speed" && g.factor === 0.5)).toBe(true)
+  })
+
+  it("a timeout with no votes takes the default and arms the matching beat", () => {
+    const sim = start(rookieMap())
+    stepUntil(sim, () => sim.state.sites["welcome-center"]?.phase === "parked")
+    const parkedAt = sim.now
+    sim.runUntil(parkedAt + 1.1 * MIN)
+    const decided = sim.state.beatRuns.find(
+      (r) => r.target.kind === "site" && r.target.id === "welcome-center",
+    )
+    expect(decided?.decisions).toEqual({ "rookie-work": "no" })
+    sim.runUntil(parkedAt + 2.1 * MIN)
+    expect(bodies(sim)).toContain("They wave the rookie off.")
+    expect(bodies(sim)).not.toContain("The rookie jams the clutch.")
+    expect(sim.state.grants.some((g) => g.effect === "speed")).toBe(false)
+  })
+
+  it("leaving before the poll closes resolves it on the default for departure beats", () => {
+    const sim = start(rookieMap())
+    stepUntil(sim, () => sim.state.sites["welcome-center"]?.phase === "parked")
+    expect(sim.polls.some((p) => p.target.kind === "story")).toBe(true)
+    sim.tallies[STORY_KEY] = [0, 0]
+    expect(sim.apply(finishPark())).toBe(true)
+    expect(sim.polls.some((p) => p.target.kind === "story")).toBe(false)
+    expect(bodies(sim)).toContain("Leaving unscathed.")
+    expect(bodies(sim)).not.toContain("Leaving with a grinding gearbox.")
+    expect(bodies(sim)).not.toContain("The rookie jams the clutch.")
+    expect(sim.state.beatRuns).toEqual([])
+  })
+})

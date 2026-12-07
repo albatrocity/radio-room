@@ -17,7 +17,7 @@ import {
   type PhysicalMediaFormat,
   type PhysicalMediaStock,
 } from "@repo/types"
-import { conditionKeys } from "./conditions"
+import { conditionChoses, conditionKeys, conditionReadsChose } from "./conditions"
 import { conditionSources, outcomeSources } from "./flowOutline"
 import { eventTrigger, nearestMechanicAhead } from "./incidents"
 import {
@@ -29,7 +29,13 @@ import {
   routeLength,
   siteRoute,
 } from "./paths"
-import { MAIN_ROUTE_ID, type TripMap } from "./schema"
+import {
+  MAIN_ROUTE_ID,
+  beatIsStrictlyAfter,
+  storyPollsOnBeats,
+  type StoryBeat,
+  type TripMap,
+} from "./schema"
 import { tripKeyIdForDefinition, tripKeyItemDefinitionId } from "./tripKeyItems"
 import { vanConsumable } from "./van"
 
@@ -368,6 +374,128 @@ export function lintTripMap(map: TripMap, deps: LintTripMapDeps = {}): TripMapIs
 
   issues.push(...lintBranches(map, paths.map((p) => p.path), capped))
   issues.push(...lintKeyItems(map))
+  issues.push(...lintStoryPolls(map))
+  issues.push(...lintDepart(map))
+  return issues
+}
+
+/**
+ * `depart` ends a site stay early (ADR 0253). It cannot sit on a departure
+ * beat, because those beats already run as the van leaves. A stop that also
+ * pumps gas may still leave; an open fuel payment holds the van at runtime.
+ */
+function lintDepart(map: TripMap): TripMapIssue[] {
+  const issues: TripMapIssue[] = []
+  const error = (code: string, message: string, path: string) =>
+    issues.push({ severity: "error", code, message, path })
+
+  map.sites.forEach((site, index) => {
+    ;(site.beats ?? []).forEach((beat, beatIndex) => {
+      const outcomes = beat.outcomes ?? []
+      outcomes.forEach((outcome, i) => {
+        if (outcome.kind !== "depart") return
+        const path = `sites.${index}.beats.${beatIndex}.outcomes.${i}`
+        if (beat.at === "departure") {
+          error(
+            "depart-on-departure",
+            `${site.name} leaves from a departure beat. Leave now belongs on an arrival or elapsed beat; departure beats already run as the van leaves.`,
+            path,
+          )
+        }
+      })
+    })
+  })
+
+  for (const { outcome, path, name } of outcomeSources(map)) {
+    if (outcome.kind !== "depart") continue
+    if (path.startsWith("sites.")) continue
+    error(
+      "depart-outside-site",
+      `${name} tries to leave a site, but Leave now only belongs on a site story beat.`,
+      path,
+    )
+  }
+  return issues
+}
+
+/** Story-beat polls and the `chose` conditions that read them (ADR 0252). */
+function lintStoryPolls(map: TripMap): TripMapIssue[] {
+  const issues: TripMapIssue[] = []
+  const error = (code: string, message: string, path: string) =>
+    issues.push({ severity: "error", code, message, path })
+
+  for (const { outcome, path, name } of outcomeSources(map)) {
+    if (outcome.kind !== "poll") continue
+    if (!path.includes(".beats.")) {
+      error(
+        "poll-outside-beat",
+        `${name} opens a poll, but polls belong on a site or event story beat.`,
+        path,
+      )
+    }
+  }
+
+  const checkBeats = (beats: readonly StoryBeat[] | undefined, pathPrefix: string, name: string) => {
+    const polls = storyPollsOnBeats(beats)
+    const seen = new Set<string>()
+    for (const { index, poll } of polls) {
+      if (seen.has(poll.id)) {
+        error(
+          "duplicate-poll-id",
+          `${name} opens poll "${poll.id}" more than once.`,
+          `${pathPrefix}.beats.${index}.outcomes`,
+        )
+      }
+      seen.add(poll.id)
+    }
+    const byId = new Map(polls.map(({ index, poll }) => [poll.id, { index, poll }]))
+
+    ;(beats ?? []).forEach((beat, beatIndex) => {
+      const whens: { when: NonNullable<StoryBeat["when"]>; path: string }[] = []
+      if (beat.when) whens.push({ when: beat.when, path: `${pathPrefix}.beats.${beatIndex}.when` })
+      ;(beat.outcomes ?? []).forEach((outcome, i) => {
+        if (outcome.when) {
+          whens.push({
+            when: outcome.when,
+            path: `${pathPrefix}.beats.${beatIndex}.outcomes.${i}.when`,
+          })
+        }
+      })
+      for (const { when, path } of whens) {
+        if (!conditionReadsChose(when)) continue
+        for (const { chose, option } of conditionChoses(when)) {
+          const authored = byId.get(chose)
+          if (!authored) {
+            error(
+              "unknown-poll",
+              `${name} checks poll "${chose}", which no earlier beat on this stop opens.`,
+              path,
+            )
+            continue
+          }
+          if (!authored.poll.options.some((o) => o.id === option)) {
+            error(
+              "unknown-poll-option",
+              `${name} checks option "${option}" on poll "${chose}", which that poll doesn't offer.`,
+              path,
+            )
+          }
+          if (!beatIsStrictlyAfter(beat.at, beats![authored.index]!.at)) {
+            error(
+              "poll-not-earlier",
+              `${name} checks poll "${chose}" before that poll can close. Put the check on a later beat.`,
+              path,
+            )
+          }
+        }
+      }
+    })
+  }
+
+  map.sites.forEach((site, index) => checkBeats(site.beats, `sites.${index}`, site.name))
+  ;(map.events ?? []).forEach((event, index) =>
+    checkBeats(event.beats, `events.${index}`, event.name),
+  )
   return issues
 }
 

@@ -12,6 +12,15 @@ export type VoteTarget =
   | { kind: "junction"; id: string }
   /** The active incident's current choice step. */
   | { kind: "choice"; incidentId: string; step: number }
+  /**
+   * A story-beat poll on a parked site or running event (ADR 0252).
+   * `target` is the beat run; `pollId` is the `poll` outcome's id.
+   */
+  | {
+      kind: "story"
+      target: { kind: "site" | "event"; id: string }
+      pollId: string
+    }
 
 /** Poll counts by option order (the I/O layer maps option ids to positions). */
 export type VoteTally = number[]
@@ -106,6 +115,23 @@ export type TripFlowEvent =
       label?: string
       by: OutcomeSource
     }
+  /** End the current site stay from a story beat (ADR 0253). */
+  | { type: "DEPART_SITE"; by: OutcomeSource }
+  /** Open a story-beat room poll (ADR 0252). */
+  | {
+      type: "OPEN_POLL"
+      poll: Extract<TripOutcome, { kind: "poll" }>
+      by: OutcomeSource
+    }
+  /** A story-beat poll closed with a winner (ADR 0252). */
+  | {
+      type: "STORY_POLL_DECIDED"
+      target: { kind: "site" | "event"; id: string }
+      pollId: string
+      winner: string
+      votes?: number[]
+      defaulted: boolean
+    }
   // Votes (target-agnostic)
   | { type: "VOTE_OPENED"; target: VoteTarget; pollId: string; optionIds: string[] }
   | { type: "VOTE_DEFERRED"; target: VoteTarget; retryAt: number }
@@ -135,6 +161,13 @@ export function sameTarget(a: VoteTarget, b: VoteTarget): boolean {
   if (a.kind === "choice" && b.kind === "choice") {
     return a.incidentId === b.incidentId && a.step === b.step
   }
+  if (a.kind === "story" && b.kind === "story") {
+    return (
+      a.pollId === b.pollId &&
+      a.target.kind === b.target.kind &&
+      a.target.id === b.target.id
+    )
+  }
   return (a as { id: string }).id === (b as { id: string }).id
 }
 
@@ -148,7 +181,7 @@ export const FLOW_EVENT_DOCS: Record<TripFlowEventType, string> = {
   SITE_ARRIVE:
     "The van reaches a site: an undecided exit's vote closes first, then it parks or passes.",
   SITE_POLL: "The site's vote opened or closed undecided.",
-  SITE_LEAVE: "A stop ends (park timer, trip end, the Mechanic's incident clears).",
+  SITE_LEAVE: "A stop ends (park timer, a depart outcome, trip end, or the Mechanic's incident clearing).",
   SITE_DECIDE: "The exit vote's winner: stop or skip.",
   SITE_BYPASS: "A rejoin skipped it, or its layer unlocked after the van passed.",
   SITE_TOW_PAST: "A tow carries the van past it.",
@@ -172,6 +205,11 @@ export const FLOW_EVENT_DOCS: Record<TripFlowEventType, string> = {
     "An apply-effect outcome: the plugin applies an ambient timed UI effect to every online traveler, or one at random.",
   VAN_EFFECT:
     "A van-effect outcome: a timed speed, economy, immunity, headway, or fee-waiver grant on the van.",
+  DEPART_SITE:
+    "A depart outcome: end this site's stay now. Elapsed beats still waiting are dropped; departure beats run (ADR 0253).",
+  OPEN_POLL: "A poll outcome: open a room poll for this stop or event (ADR 0252).",
+  STORY_POLL_DECIDED:
+    "A story-beat poll's winner: recorded on the beat run so later beats can require it.",
   VOTE_OPENED: "The plugin opened the room poll.",
   VOTE_DEFERRED: "Another poll holds the room; retry later.",
   VOTE_CLOSED: "The vote closes with a tally, or with no poll (the default wins).",
@@ -179,5 +217,5 @@ export const FLOW_EVENT_DOCS: Record<TripFlowEventType, string> = {
   CHOICE_DECIDED:
     "An event choice's winner: its outcomes and narrative apply, then the step advances.",
   APPLY_OUTCOMES:
-    "Expanded by outcomes.ts: each outcome whose `when` held as the list started becomes LAYER_UNLOCK, LAYER_LOCK, DIVERT, KEY_GIVE, KEY_TAKE, ITEMS_GIVE, USER_EFFECT, or VAN_EFFECT.",
+    "Expanded by outcomes.ts: each outcome whose `when` held as the list started becomes LAYER_UNLOCK, LAYER_LOCK, DIVERT, KEY_GIVE, KEY_TAKE, ITEMS_GIVE, USER_EFFECT, VAN_EFFECT, DEPART_SITE, or OPEN_POLL.",
 }

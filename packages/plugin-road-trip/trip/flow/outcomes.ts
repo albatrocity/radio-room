@@ -79,6 +79,10 @@ export function outcomeEvents(
             by: source,
           },
         ]
+      case "poll":
+        return [{ type: "OPEN_POLL", poll: outcome, by: source }]
+      case "depart":
+        return [{ type: "DEPART_SITE", by: source }]
     }
   })
 }

@@ -1,6 +1,8 @@
 import { Box, Button, Field, HStack, NativeSelect, Stack, Text } from "@chakra-ui/react"
 import {
+  beatIsStrictlyAfter,
   compareBeatAt,
+  conditionReadsChose,
   NARRATIVE_VARIANTS,
   SITE_NARRATIVE_VARIANTS,
   STORY_BEATS_MAX,
@@ -12,7 +14,7 @@ import {
 } from "@repo/road-trip-map"
 import { DraftInput, DraftTextarea } from "./DraftField"
 import { TripOutcomesEditor } from "./TripBranchFields"
-import { ConditionControl } from "./TripConditionPill"
+import { ConditionControl, type ConditionPoll } from "./TripConditionPill"
 import type { TripCardDraft } from "../../tripMap/stableProps"
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react"
 
@@ -29,6 +31,8 @@ type Props<B extends AnyBeat> = {
   draft: TripCardDraft
   beats: B[] | undefined
   allowDeparture?: boolean
+  /** Arrival and elapsed beats on a site may offer Leave now. Events cannot. */
+  canDepart?: boolean
   onChange: (next: B[] | undefined) => void
 }
 
@@ -66,11 +70,37 @@ const TIMING_CHIP = {
   departure: { bg: "gray.muted", color: "gray.fg" },
 } as const
 
+/** Polls opened on strictly earlier beats of the same stop or event (ADR 0252). */
+function pollsBeforeBeat(list: readonly AnyBeat[], beatIndex: number): ConditionPoll[] {
+  const current = list[beatIndex]
+  if (!current) return []
+  const polls: ConditionPoll[] = []
+  const seen = new Set<string>()
+  for (let i = 0; i < list.length; i++) {
+    if (i === beatIndex) continue
+    const beat = list[i]!
+    if (!beatIsStrictlyAfter(current.at, beat.at)) continue
+    for (const raw of beat.outcomes ?? []) {
+      const outcome = raw as TripOutcome
+      if (!outcome || typeof outcome !== "object" || outcome.kind !== "poll") continue
+      if (seen.has(outcome.id)) continue
+      seen.add(outcome.id)
+      polls.push({
+        id: outcome.id,
+        question: outcome.question,
+        options: outcome.options.map((option) => ({ id: option.id, label: option.label })),
+      })
+    }
+  }
+  return polls
+}
+
 export function StoryBeatList<B extends AnyBeat>({
   mode,
   draft,
   beats,
   allowDeparture = true,
+  canDepart = false,
   onChange,
 }: Props<B>) {
   const list = beats ?? []
@@ -253,11 +283,14 @@ export function StoryBeatList<B extends AnyBeat>({
                     <ConditionControl
                       when={beat.when}
                       keys={keyItems}
+                      polls={pollsBeforeBeat(list, index)}
                       onChange={(when) => patchBeat(index, { when } as Partial<B>)}
                       help={
                         beat.at === "departure"
                           ? `Checked as the ${mode === "site" ? "van leaves" : "event clears"}. If it fails, this beat is skipped.`
-                          : `Checked as the ${mode === "site" ? "van parks" : "event starts"}. If it fails, this beat is skipped.`
+                          : conditionReadsChose(beat.when)
+                            ? `Poll conditions wait until the vote closes, then arm if they still hold. If the minute has passed, the beat fires then.`
+                            : `Checked as the ${mode === "site" ? "van parks" : "event starts"}. If it fails, this beat is skipped.`
                       }
                     />
                   </HStack>
@@ -322,6 +355,7 @@ export function StoryBeatList<B extends AnyBeat>({
                 <TripOutcomesEditor
                   draft={draft}
                   label="Outcomes"
+                  allowDepart={canDepart && beat.at !== "departure"}
                   outcomes={(beat.outcomes ?? []) as TripOutcome[]}
                   onChange={(outcomes) =>
                     patchBeat(index, {

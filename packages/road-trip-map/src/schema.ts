@@ -54,13 +54,15 @@ export const siteSkipPollSchema = z.object({
 export type SiteSkipPoll = z.infer<typeof siteSkipPollSchema>
 
 /**
- * A condition on site behavior (ADR 0230): an outcome, a narrative case, or a
- * shop offer applies only when it holds. Leaves ask a fact about the trip; today
- * the only one is `has` (the van holds that key item). `not`, `all`, and `any`
- * combine them, at most 4 levels deep with 8 children per list.
+ * A condition on site behavior (ADR 0230, 0252): an outcome, a narrative case,
+ * or a shop offer applies only when it holds. Leaves ask a fact: `has` (the van
+ * holds that key item) or `chose` (a story-beat poll on this stop or event
+ * picked that option). `not`, `all`, and `any` combine them, at most 4 levels
+ * deep with 8 children per list.
  */
 export type TripCondition =
   | { has: string }
+  | { chose: string; option: string }
   | { not: TripCondition }
   | { all: TripCondition[] }
   | { any: TripCondition[] }
@@ -79,6 +81,7 @@ export function conditionDepth(condition: TripCondition): number {
 const conditionNodeSchema: z.ZodType<TripCondition, TripCondition> = z.lazy(() =>
   z.union([
     z.object({ has: siteIdSchema }).strict(),
+    z.object({ chose: siteIdSchema, option: siteIdSchema }).strict(),
     z.object({ not: conditionNodeSchema }).strict(),
     z.object({ all: z.array(conditionNodeSchema).min(1).max(TRIP_CONDITION_MAX_CHILDREN) }).strict(),
     z.object({ any: z.array(conditionNodeSchema).min(1).max(TRIP_CONDITION_MAX_CHILDREN) }).strict(),
@@ -428,6 +431,34 @@ export const tripOutcomeSchema = z
       label: vanEffectLabelSchema,
       when: outcomeWhenSchema,
     }),
+    /**
+     * End this site's stay now (ADR 0253). Elapsed beats that have not fired
+     * are skipped. Departure beats still run. Not valid on a departure beat.
+     * An open gas payment still holds the van until the tank is paid for.
+     */
+    z.object({ kind: z.literal("depart"), when: outcomeWhenSchema }),
+    /**
+     * Open a room poll for this stop or event (ADR 0252). The winner is a
+     * stop-local fact later beats can require with `{ chose, option }`.
+     */
+    z.object({
+      kind: z.literal("poll"),
+      id: siteIdSchema,
+      question: z.string().min(1).max(120),
+      options: z
+        .array(
+          z.object({
+            id: siteIdSchema,
+            label: z.string().min(1).max(60),
+          }),
+        )
+        .min(2)
+        .max(4),
+      default: siteIdSchema,
+      /** How long the poll stays open. */
+      minutes: z.number().positive().max(10),
+      when: outcomeWhenSchema,
+    }),
   ])
   .superRefine((val, ctx) => {
     if (val.kind === "apply-effect") {
@@ -537,6 +568,24 @@ export const tripOutcomeSchema = z
           code: z.ZodIssueCode.custom,
           path: ["family"],
           message: "waive-fee does not take family",
+        })
+      }
+      return
+    }
+    if (val.kind === "poll") {
+      const ids = val.options.map((option) => option.id)
+      if (new Set(ids).size !== ids.length) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["options"],
+          message: "poll option ids must be unique",
+        })
+      }
+      if (!ids.includes(val.default)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["default"],
+          message: "poll default must be one of the option ids",
         })
       }
       return
@@ -657,6 +706,34 @@ export const siteBeatSchema = z.object({
 export type SiteBeat = z.infer<typeof siteBeatSchema>
 
 export type StoryBeat = SiteBeat | EventBeat
+
+/** Order for comparing when beats fire: arrival, then minutes, then departure. */
+export function beatAtOrder(at: StoryBeatAt): number {
+  if (at === "arrival") return Number.NEGATIVE_INFINITY
+  if (at === "departure") return Number.POSITIVE_INFINITY
+  return at
+}
+
+/** True when `later` fires strictly after `earlier` on the same stop or event. */
+export function beatIsStrictlyAfter(later: StoryBeatAt, earlier: StoryBeatAt): boolean {
+  return beatAtOrder(later) > beatAtOrder(earlier)
+}
+
+/** A `poll` outcome authored on a story beat. */
+export type StoryPollOutcome = Extract<TripOutcome, { kind: "poll" }>
+
+/** Every `poll` outcome on `beats`, with its beat index. */
+export function storyPollsOnBeats(
+  beats: readonly StoryBeat[] | undefined,
+): { index: number; poll: StoryPollOutcome }[] {
+  const out: { index: number; poll: StoryPollOutcome }[] = []
+  ;(beats ?? []).forEach((beat, index) => {
+    for (const outcome of beat.outcomes ?? []) {
+      if (outcome.kind === "poll") out.push({ index, poll: outcome })
+    }
+  })
+  return out
+}
 
 /** Sort key for chronological beat display: arrival, then ascending minutes, then departure. */
 export function compareBeatAt(a: StoryBeatAt, b: StoryBeatAt): number {

@@ -28,7 +28,7 @@ Ownership rules (enforced by `trip/flow/architecture.test.ts`):
 | `SITE_REVEAL` | site machine | A reveal threshold or a Trip Guide names a site (data only, no move). |
 | `SITE_ARRIVE` | site machine | The van reaches a site: an undecided exit's vote closes first, then it parks or passes. |
 | `SITE_POLL` | site machine | The site's vote opened or closed undecided. |
-| `SITE_LEAVE` | site machine | A stop ends (park timer, trip end, the Mechanic's incident clears). |
+| `SITE_LEAVE` | site machine | A stop ends (park timer, a depart outcome, trip end, or the Mechanic's incident clearing). |
 | `SITE_DECIDE` | site machine | The exit vote's winner: stop or skip. |
 | `SITE_BYPASS` | site machine | A rejoin skipped it, or its layer unlocked after the van passed. |
 | `SITE_TOW_PAST` | site machine | A tow carries the van past it. |
@@ -46,12 +46,15 @@ Ownership rules (enforced by `trip/flow/architecture.test.ts`):
 | `ITEMS_GIVE` | handler | A give-item outcome: the plugin hands the item to every online traveler, or one at random. |
 | `USER_EFFECT` | handler | An apply-effect outcome: the plugin applies an ambient timed UI effect to every online traveler, or one at random. |
 | `VAN_EFFECT` | handler | A van-effect outcome: a timed speed, economy, immunity, headway, or fee-waiver grant on the van. |
+| `DEPART_SITE` | handler | A depart outcome: end this site's stay now. Elapsed beats still waiting are dropped; departure beats run (ADR 0253). |
+| `OPEN_POLL` | handler | A poll outcome: open a room poll for this stop or event (ADR 0252). |
+| `STORY_POLL_DECIDED` | handler | A story-beat poll's winner: recorded on the beat run so later beats can require it. |
 | `VOTE_OPENED` | vote machine | The plugin opened the room poll. |
 | `VOTE_DEFERRED` | vote machine | Another poll holds the room; retry later. |
 | `VOTE_CLOSED` | vote machine | The vote closes with a tally, or with no poll (the default wins). |
 | `VOTE_CANCEL` | vote machine | The poll closes without a decision. |
 | `CHOICE_DECIDED` | handler | An event choice's winner: its outcomes and narrative apply, then the step advances. |
-| `APPLY_OUTCOMES` | handler | Expanded by outcomes.ts: each outcome whose `when` held as the list started becomes LAYER_UNLOCK, LAYER_LOCK, DIVERT, KEY_GIVE, KEY_TAKE, ITEMS_GIVE, USER_EFFECT, or VAN_EFFECT. |
+| `APPLY_OUTCOMES` | handler | Expanded by outcomes.ts: each outcome whose `when` held as the list started becomes LAYER_UNLOCK, LAYER_LOCK, DIVERT, KEY_GIVE, KEY_TAKE, ITEMS_GIVE, USER_EFFECT, VAN_EFFECT, DEPART_SITE, or OPEN_POLL. |
 
 ## Trip
 

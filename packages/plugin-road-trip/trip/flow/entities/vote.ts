@@ -3,7 +3,9 @@ import {
   altRoute,
   resolveSiteSettings,
   skipPollQuestion,
+  storyPollsOnBeats,
   type IncidentChoice,
+  type StoryPollOutcome,
 } from "@repo/road-trip-map"
 import { skipPollPresentation } from "../../../presenters"
 import {
@@ -301,28 +303,139 @@ const choiceSpec: VoteSpec = {
       : [],
 }
 
+function storyPollOf(
+  state: TripState,
+  ctx: TransitionContext,
+  target: VoteTarget,
+): StoryPollOutcome | undefined {
+  if (target.kind !== "story") return undefined
+  const beats =
+    target.target.kind === "site"
+      ? ctx.source.sites.find((s) => s.id === target.target.id)?.beats
+      : ctx.source.events?.find((e) => e.id === target.target.id)?.beats
+  return storyPollsOnBeats(beats).find((entry) => entry.poll.id === target.pollId)?.poll
+}
+
+function storyRun(state: TripState, target: VoteTarget) {
+  if (target.kind !== "story") return undefined
+  return state.beatRuns.find(
+    (run) => run.target.kind === target.target.kind && run.target.id === target.target.id,
+  )
+}
+
+const storySpec: VoteSpec = {
+  read: (state, target) => {
+    if (target.kind !== "story") return undefined
+    const run = storyRun(state, target)
+    if (!run) return undefined
+    if (run.decisions?.[target.pollId] !== undefined) return { phase: "decided" }
+    return run.votes?.[target.pollId]
+  },
+  write: (state, target, vote) => {
+    if (target.kind !== "story") return state
+    const run = storyRun(state, target)
+    if (!run) return state
+    // Keep the row through DECIDE so onEnter can read the room pollId and
+    // emit close-poll; STORY_POLL_DECIDED drops it after the winner is stored.
+    const votes = { ...run.votes, [target.pollId]: vote }
+    return {
+      ...state,
+      beatRuns: state.beatRuns.map((r) =>
+        r === run ? { ...r, votes } : r,
+      ),
+    }
+  },
+  votable: (state, _ctx, target) => {
+    if (target.kind !== "story") return false
+    if (state.status !== "driving") return false
+    const run = storyRun(state, target)
+    if (!run || run.decisions?.[target.pollId] !== undefined) return false
+    if (target.target.kind === "site") {
+      return state.sites[target.target.id]?.phase === "parked"
+    }
+    return (
+      run.incidentId === undefined ||
+      state.incident?.id === run.incidentId ||
+      state.beatRuns.some(
+        (r) => r.target.kind === "event" && r.target.id === target.target.id,
+      )
+    )
+  },
+  options: (state, ctx, target) => storyPollOf(state, ctx, target)?.options.map((o) => o.id) ?? [],
+  defaultOption: (state, ctx, target) => storyPollOf(state, ctx, target)?.default ?? "",
+  prompt: (state, ctx, target) => {
+    const poll = storyPollOf(state, ctx, target)
+    const run = storyRun(state, target)
+    if (target.kind !== "story" || !poll || !run) return null
+    if (run.votes?.[target.pollId]?.phase !== "pending") return null
+    const closesAt = ctx.now + Math.round(poll.minutes * 60_000)
+    if (closesAt - ctx.now < POLL_MIN_DURATION_MS) return { kind: "default" }
+    const defaultLabel =
+      poll.options.find((o) => o.id === poll.default)?.label ?? poll.default
+    return {
+      kind: "open",
+      question: poll.question,
+      options: poll.options.map((o) => o.label),
+      closesAt,
+      giveUpAt: closesAt - POLL_MIN_DURATION_MS,
+      presentation: {
+        theme: "road-trip",
+        variant: "info",
+        eyebrow: "STORY",
+        headline: poll.question.toUpperCase().slice(0, 80),
+        icon: "🗳️",
+        body: poll.question,
+        footnote: `No votes = ${defaultLabel}`.slice(0, 120),
+        resultsInChat: true,
+      },
+    }
+  },
+  opened: () => [],
+  cancelled: () => [],
+  decided: (target, winner, counts, defaulted) =>
+    target.kind === "story"
+      ? [
+          {
+            type: "STORY_POLL_DECIDED",
+            target: target.target,
+            pollId: target.pollId,
+            winner,
+            ...(counts ? { votes: counts } : {}),
+            defaulted,
+          },
+        ]
+      : [],
+}
+
 export const VOTE_SPECS: Record<VoteTarget["kind"], VoteSpec> = {
   site: siteSpec,
   junction: junctionSpec,
   choice: choiceSpec,
+  story: storySpec,
 }
 
 export function targetKey(target: VoteTarget): string {
-  return target.kind === "choice"
-    ? `choice:${target.incidentId}:${target.step}`
-    : `${target.kind}:${target.id}`
+  if (target.kind === "choice") return `choice:${target.incidentId}:${target.step}`
+  if (target.kind === "story") {
+    return `story:${target.target.kind}:${target.target.id}:${target.pollId}`
+  }
+  return `${target.kind}:${target.id}`
 }
 
 export function parseTargetKey(key: string): VoteTarget | null {
-  const [kind, id, step] = key.split(":")
+  const parts = key.split(":")
+  const [kind, id, third, fourth] = parts
   if (kind === "site" || kind === "junction") return id ? { kind, id } : null
-  if (kind === "choice" && id && step !== undefined) {
-    return { kind, incidentId: id, step: Number(step) }
+  if (kind === "choice" && id && third !== undefined) {
+    return { kind, incidentId: id, step: Number(third) }
+  }
+  if (kind === "story" && (id === "site" || id === "event") && third && fourth) {
+    return { kind: "story", target: { kind: id, id: third }, pollId: fourth }
   }
   return null
 }
 
-/** Every vote with a room poll open, in a stable order (sites, junctions, the incident's choice). */
+/** Every vote with a room poll open, in a stable order (sites, junctions, choice, story). */
 export function openVoteTargets(state: TripState): VoteTarget[] {
   const targets: VoteTarget[] = []
   for (const [id, runtime] of Object.entries(state.sites)) {
@@ -334,6 +447,13 @@ export function openVoteTargets(state: TripState): VoteTarget[] {
   const incident = state.incident
   if (incident?.choice?.vote.phase === "open") {
     targets.push({ kind: "choice", incidentId: incident.id, step: incident.step })
+  }
+  for (const run of state.beatRuns) {
+    for (const [pollId, vote] of Object.entries(run.votes ?? {})) {
+      if (vote.phase === "open") {
+        targets.push({ kind: "story", target: run.target, pollId })
+      }
+    }
   }
   return targets
 }

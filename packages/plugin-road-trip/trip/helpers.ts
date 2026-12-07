@@ -13,6 +13,7 @@ import {
   USER_EFFECT_CATALOG,
   FUND_PURPOSE_LABELS,
   conditionHolds,
+  conditionReadsChose,
   formatShare,
   resolveSiteSettings,
   siteShopRequest,
@@ -213,18 +214,37 @@ export function matchingBeats<T extends StoryBeat>(
   return (beats ?? []).filter((beat) => beat.at === at && conditionHolds(beat.when, facts))
 }
 
-/** Elapsed beat indexes whose `when` holds when the stop parks or event starts (ADR 0245). */
+/**
+ * Elapsed beat indexes whose `when` holds when the stop parks or event starts
+ * (ADR 0245). Beats that read a story poll wait until that poll closes (ADR 0252).
+ */
 export function armedElapsedBeatIndexes(
   beats: readonly StoryBeat[] | undefined,
   facts: ConditionFacts,
 ): number[] {
   const armed: number[] = []
   ;(beats ?? []).forEach((beat, index) => {
-    if (typeof beat.at === "number" && beat.at > 0 && conditionHolds(beat.when, facts)) {
+    if (
+      typeof beat.at === "number" &&
+      beat.at > 0 &&
+      !conditionReadsChose(beat.when) &&
+      conditionHolds(beat.when, facts)
+    ) {
       armed.push(index)
     }
   })
   return armed
+}
+
+/** Elapsed beat indexes whose `when` reads a story poll (ADR 0252). */
+export function waitingElapsedBeatIndexes(beats: readonly StoryBeat[] | undefined): number[] {
+  const waiting: number[] = []
+  ;(beats ?? []).forEach((beat, index) => {
+    if (typeof beat.at === "number" && beat.at > 0 && conditionReadsChose(beat.when)) {
+      waiting.push(index)
+    }
+  })
+  return waiting
 }
 
 /** Format a beat's narrative as a `narrate` effect, or null if blank (ADR 0245). */

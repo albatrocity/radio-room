@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest"
 import {
+  beatRunFacts,
+  conditionChoses,
   conditionKeys,
+  conditionReadsChose,
   describeCondition,
   evaluateCondition,
   filterByCondition,
@@ -169,6 +172,26 @@ describe("condition grammar (ADR 0230)", () => {
     expect(
       describeCondition({ any: [TICKET, { not: { all: [{ has: "a" }, { has: "b" }] } }] }, name),
     ).toBe("van has Ticket Stub or (not (van has a and van has b))")
+  })
+
+  it("evaluates and describes story-poll chose leaves (ADR 0252)", () => {
+    const choseYes: TripCondition = { chose: "rookie-work", option: "yes" }
+    expect(tripConditionSchema.parse(choseYes)).toEqual(choseYes)
+    expect(conditionReadsChose(choseYes)).toBe(true)
+    expect(conditionChoses(choseYes)).toEqual([{ chose: "rookie-work", option: "yes" }])
+    expect(conditionKeys(choseYes)).toEqual([])
+    expect(evaluateCondition(choseYes, NO_CONDITION_FACTS)).toBe(false)
+    expect(evaluateCondition(choseYes, beatRunFacts([], { "rookie-work": "no" }))).toBe(false)
+    expect(evaluateCondition(choseYes, beatRunFacts([], { "rookie-work": "yes" }))).toBe(true)
+    expect(evaluateCondition({ not: choseYes }, beatRunFacts([], { "rookie-work": "yes" }))).toBe(
+      false,
+    )
+    expect(
+      describeCondition(choseYes, (id) => id, (_poll, option) => `"${option}"`),
+    ).toBe('voted "yes"')
+    expect(
+      describeCondition({ not: choseYes }, (id) => id, (_poll, option) => `"${option}"`),
+    ).toBe('did not vote "yes"')
   })
 })
 

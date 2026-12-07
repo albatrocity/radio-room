@@ -649,6 +649,7 @@ export const TripSiteCard = memo(function TripSiteCard({
             draft={draft}
             beats={site.beats}
             allowDeparture={!dest}
+            canDepart={!dest}
             onChange={(beats) => onChange({ beats })}
           />
         </StorySection>
