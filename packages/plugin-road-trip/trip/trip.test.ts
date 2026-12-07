@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest"
-import { eventFromPreset, SAMPLE_TRIP_MAP, type TripMapInput, type TripOutcome } from "@repo/road-trip-map"
+import {
+  eventFromPreset,
+  SAMPLE_TRIP_MAP,
+  type TripMapInput,
+  type TripOutcome,
+} from "@repo/road-trip-map"
 import { contextFor } from "./commit"
 import { dispatch } from "./flow"
 import { buildStatusLines, buildTripStore } from "./projection"
@@ -760,7 +765,11 @@ describe("gas and money (Phase 2)", () => {
     expect(Math.abs(sim.state.arrivedAt! - (T0 + 18 * MIN + 20_000))).toBeLessThan(10)
     expect(sim.signs()).toContain("Out of gas")
     expect(sim.effects.map(({ effect }) => effect)).toContainEqual(
-      expect.objectContaining({ type: "sign", title: "Back on the road", body: "Fuel's in. Full tank." }),
+      expect.objectContaining({
+        type: "sign",
+        title: "Back on the road",
+        body: "Fuel's in. Full tank.",
+      }),
     )
     expect(sim.effects.map(({ effect }) => effect)).toContainEqual({
       type: "narrate",
@@ -1055,7 +1064,11 @@ describe("trip events (ADR 0228)", () => {
     })
     sim.apply(depart)
     sim.runUntil(T0 + MIN + 1_000)
-    expect(sim.state.incident).toMatchObject({ incident: "crawl", name: "Traffic jam", family: "jam" })
+    expect(sim.state.incident).toMatchObject({
+      incident: "crawl",
+      name: "Traffic jam",
+      family: "jam",
+    })
     expect(sim.current.mph).toBeCloseTo(12, 9)
     expect(narrations(sim)).toContain("Hit some traffic. The van crawls along.")
     expect(sim.signs()).toContain("Traffic jam")
@@ -1085,7 +1098,14 @@ describe("trip events (ADR 0228)", () => {
       sample((m) => {
         m.sites = m.sites.filter((s) => !s.services?.gas)
         m.events = [
-          { id: "fog", name: "Fog bank", icon: "🌫️", mile: 6, effect: { kind: "slow", factor: 0.5 }, durationMinutes: 10 },
+          {
+            id: "fog",
+            name: "Fog bank",
+            icon: "🌫️",
+            mile: 6,
+            effect: { kind: "slow", factor: 0.5 },
+            durationMinutes: 10,
+          },
         ]
       }),
     )
@@ -1099,7 +1119,9 @@ describe("trip events (ADR 0228)", () => {
 
   it("Road-Grip tires shrug off a custom flat with the part's copy", () => {
     const sim = incidentTrip((m) => {
-      m.events = [{ ...eventFromPreset("blown-tire", "nails", 2), name: "Roofing nails", icon: "📌" }]
+      m.events = [
+        { ...eventFromPreset("blown-tire", "nails", 2), name: "Roofing nails", icon: "📌" },
+      ]
     })
     sim.apply(installPart("road-grip-tires", ADA))
     sim.apply(depart)
@@ -1228,7 +1250,9 @@ describe("van-effect grants (ADR 0251)", () => {
 
     expect(
       sim.apply(
-        grant([{ kind: "van-effect", effect: "speed", factor: 1.5, minutes: 5, label: "Tailwind" }]),
+        grant([
+          { kind: "van-effect", effect: "speed", factor: 1.5, minutes: 5, label: "Tailwind" },
+        ]),
       ),
     ).toBe(true)
     expect(sim.state.grants).toHaveLength(1)
@@ -1242,8 +1266,8 @@ describe("van-effect grants (ADR 0251)", () => {
     expect(sim.current.mph).toBe(45)
     expect(sim.legs.at(-1)?.reason).toBe("factor-on")
 
-    // Past-due grants re-arm at `now + 500ms`, so step a second past the window.
-    sim.runUntil(T0 + 5 * MIN + 1_000)
+    // Past-due grants re-arm at `now + 2s`, so step past that window.
+    sim.runUntil(T0 + 5 * MIN + 3_000)
     expect(sim.state.grants).toEqual([])
     expect(sim.current.mph).toBe(60)
   })

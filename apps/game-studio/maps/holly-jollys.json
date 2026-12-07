@@ -1105,6 +1105,9 @@
           "at": 1,
           "speaker": "character-4",
           "narrative": "Hey, I can take that off your hands for a fair price. Whaddya say?",
+          "when": {
+            "has": "key-item"
+          },
           "outcomes": [
             {
               "kind": "poll",
@@ -1134,6 +1137,10 @@
             "option": "yes"
           },
           "outcomes": [
+            {
+              "kind": "take-key",
+              "key": "key-item"
+            },
             {
               "kind": "give-coin",
               "amount": 20,

@@ -1,9 +1,6 @@
-import {
-  conditionChoses,
-  conditionHolds,
-  type StoryBeat,
-} from "@repo/road-trip-map"
-import type { FlowHandler } from "../dispatch"
+import { conditionChoses, conditionHolds, type StoryBeat } from "@repo/road-trip-map"
+import { deliverBeat } from "../../deliverBeat"
+import type { FlowAcc, FlowHandler } from "../dispatch"
 import type { BeatRun, BeatRunTarget } from "../../state"
 import { beatRunConditionFacts } from "../../state"
 
@@ -62,7 +59,10 @@ export const openPollHandler: FlowHandler = (acc, event, ctx) => {
 
 /**
  * STORY_POLL_DECIDED: record the winner and arm waiting beats whose `when`
- * now holds (ADR 0252).
+ * now holds (ADR 0252). A follow-up whose minute has already passed fires in
+ * this same turn. Waiting for a schedule would drop it: durable callbacks
+ * cannot be armed less than a second out, and a beat due at the close is
+ * solved only half a second ahead.
  */
 export const storyPollDecidedHandler: FlowHandler = (acc, event, ctx) => {
   if (event.type !== "STORY_POLL_DECIDED") return acc
@@ -105,8 +105,14 @@ export const storyPollDecidedHandler: FlowHandler = (acc, event, ctx) => {
     armed: [...nextRun.armed, ...newlyArmed],
     ...(stillWaiting.length > 0 ? { waiting: stillWaiting } : { waiting: undefined }),
   }
-  return {
-    ...acc,
-    next: patchRun(acc.next, event.target, nextRun),
+  const dueNow = newlyArmed.filter((index) => {
+    const at = beats?.[index]?.at
+    return typeof at === "number" && ctx.now >= nextRun.startedAt + at * 60_000
+  })
+  let cur: FlowAcc = { ...acc, next: patchRun(acc.next, event.target, nextRun) }
+  for (const index of dueNow) {
+    const delivered = deliverBeat(cur, ctx, event.target, index)
+    if (delivered) cur = delivered
   }
+  return cur
 }

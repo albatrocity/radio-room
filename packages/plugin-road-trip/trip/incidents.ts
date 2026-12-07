@@ -27,6 +27,7 @@ import {
   vanConsumable,
   vanPart,
 } from "@repo/road-trip-map"
+import { deliverBeat } from "./deliverBeat"
 import { flow, refresh, type Emit, type FlowHandler } from "./flow"
 import {
   ARRIVAL_MILE_EPSILON,
@@ -297,7 +298,10 @@ function beginIncident(acc: Acc, rawCtx: TransitionContext, queued: QueuedIncide
   const event = eventFor(rawCtx, queued)
   if (!event) return thenStartQueued(acc, rawCtx)
   acc = applyStartOutcomes(acc, rawCtx, event)
-  if ((event.resolution ?? []).some((entry) => entry.kind === "tow") && event.effect?.kind === "stop") {
+  if (
+    (event.resolution ?? []).some((entry) => entry.kind === "tow") &&
+    event.effect?.kind === "stop"
+  ) {
     acc = settleForksForTow(acc, refresh(rawCtx, acc.next))
   }
   const ctx = refresh(rawCtx, acc.next)
@@ -318,7 +322,8 @@ function beginIncident(acc: Acc, rawCtx: TransitionContext, queued: QueuedIncide
               g.effect === "immune" && g.family === snapshot.family,
           )
         : undefined
-    if (!part && !grant) return thenStartQueued(noteEvent(acc, ctx, event, queued.source, true), ctx)
+    if (!part && !grant)
+      return thenStartQueued(noteEvent(acc, ctx, event, queued.source, true), ctx)
     if (part) {
       const copy = part.immuneCopy ?? {
         title: `${part.name} to the rescue`,
@@ -328,7 +333,10 @@ function beginIncident(acc: Acc, rawCtx: TransitionContext, queued: QueuedIncide
         {
           next: { ...state, incidentSeq: seq },
           log: [...acc.log, incidentEntry(named, "immune", { partId: part.shortId })],
-          effects: [...acc.effects, { type: "sign", variant: "success", icon: part.emoji, ...copy }],
+          effects: [
+            ...acc.effects,
+            { type: "sign", variant: "success", icon: part.emoji, ...copy },
+          ],
         },
         ctx,
       )
@@ -373,7 +381,11 @@ function beginIncident(acc: Acc, rawCtx: TransitionContext, queued: QueuedIncide
   const sign: TripEffect = {
     type: "sign",
     variant:
-      first.kind === "slow" ? "warning" : first.kind === "choice" && !first.holds ? "info" : "error",
+      first.kind === "slow"
+        ? "warning"
+        : first.kind === "choice" && !first.holds
+          ? "info"
+          : "error",
     icon: snapshot.icon,
     title: snapshot.name,
     ...(body ? { body } : {}),
@@ -464,7 +476,8 @@ function enterStep(
   let state = acc.next
   const effects: TripEffect[] = []
   delete current.choice
-  const choice = step.kind === "choice" ? step.choice : step.kind === "slow" ? step.choice : undefined
+  const choice =
+    step.kind === "choice" ? step.choice : step.kind === "slow" ? step.choice : undefined
   if (choice) {
     // The room votes now; `CHOICE_DECIDED` resolves it (ADR 0222).
     current.choice = { vote: { phase: "pending" } }
@@ -521,7 +534,11 @@ function enterStep(
       const site = findSite(ctx.map, step.siteId)
       if (!site) return enterStep(acc, ctx, incident, index + 1)
       current.towFromMile = ctx.mile
-      const passed = towPast({ next: release(state, incident), log: [], effects: [] }, ctx, site.mile)
+      const passed = towPast(
+        { next: release(state, incident), log: [], effects: [] },
+        ctx,
+        site.mile,
+      )
       state = passed.next
       acc = { ...acc, log: [...acc.log, ...passed.log] }
       effects.push(...passed.effects, {
@@ -803,7 +820,11 @@ function finishIncident(
   incident: ActiveIncident,
   options: { quiet?: boolean; startQueue?: boolean } = {},
 ): Acc {
-  let cleared: Acc = { next: release(acc.next, incident), log: [...acc.log], effects: [...acc.effects] }
+  let cleared: Acc = {
+    next: release(acc.next, incident),
+    log: [...acc.log],
+    effects: [...acc.effects],
+  }
   const event = ctx.map.events?.find((e) => e.id === incident.incident)
   const eventRun = cleared.next.beatRuns.find(
     (run) => run.target.kind === "event" && run.target.id === incident.incident,
@@ -932,46 +953,8 @@ export function fireScripted(eventId: string): Transition {
 /** A parked site's or running event's timed story beat came due (ADR 0245). */
 export function fireBeat(target: BeatRunTarget, index: number): Transition {
   return (state, ctx) => {
-    if (state.status !== "driving") return null
-    const run = state.beatRuns.find(
-      (r) => r.target.kind === target.kind && r.target.id === target.id,
-    )
-    if (!run || !run.armed.includes(index) || run.fired.includes(index)) return null
-    if (target.kind === "site") {
-      if (state.sites[target.id]?.phase !== "parked") return null
-    } else if (run.incidentId !== undefined && state.incident?.id !== run.incidentId) {
-      return null
-    }
-    const site = target.kind === "site" ? findSite(ctx.map, target.id) : undefined
-    const event =
-      target.kind === "event" ? ctx.map.events?.find((e) => e.id === target.id) : undefined
-    const beat = target.kind === "site" ? site?.beats?.[index] : event?.beats?.[index]
-    if (!beat || typeof beat.at !== "number") return null
-    if (ctx.now < run.startedAt + beat.at * 60_000) return null
-    const fired = [...run.fired, index]
-    const others = state.beatRuns.filter((r) => r !== run)
-    // Later beats may still be waiting on a poll this beat just opened (ADR 0252).
-    const pending =
-      (run.waiting?.some((i) => !fired.includes(i)) ?? false) ||
-      Object.keys(run.votes ?? {}).length > 0
-    const keep = pending || run.armed.some((i) => !fired.includes(i))
-    const narrative = beatNarrate(beat, site?.icon, ctx.map.characters)
-    let acc: Acc = {
-      next: {
-        ...state,
-        beatRuns: keep ? [...others, { ...run, fired }] : others,
-      },
-      log: [],
-      effects: narrative ? [narrative] : [],
-    }
-    if (beat.outcomes?.length) {
-      acc = flow(acc, ctx, {
-        type: "APPLY_OUTCOMES",
-        outcomes: beat.outcomes,
-        source: target,
-      })
-    }
-    return result(acc)
+    const delivered = deliverBeat({ next: state, log: [], effects: [] }, ctx, target, index)
+    return delivered ? result(delivered) : null
   }
 }
 
@@ -986,7 +969,12 @@ export function advanceIncident(incidentId: string, step: number): Transition {
     if (current.kind === "tow") return towArrived(acc, ctx, incident, current.siteId)
     if (current.kind === "fund") return null
     if (incident.stepEndsAt === undefined || ctx.now < incident.stepEndsAt) return null
-    const choice = current.kind === "choice" ? current.choice : current.kind === "slow" ? current.choice : undefined
+    const choice =
+      current.kind === "choice"
+        ? current.choice
+        : current.kind === "slow"
+          ? current.choice
+          : undefined
     if (choice && incident.choice?.winner === undefined) {
       const deadline = incident.stepStartedAt + choice.ms + CHOICE_GRACE_MS
       if (current.kind === "slow" && ctx.now < deadline) {
@@ -1025,7 +1013,8 @@ export const choiceDecidedHandler: FlowHandler = (acc, event, ctx, emit: Emit) =
   const incident = acc.next.incident
   if (!incident || incident.id !== event.incidentId || incident.step !== event.step) return acc
   const step = incident.steps[incident.step]
-  const choice = step?.kind === "choice" ? step.choice : step?.kind === "slow" ? step.choice : undefined
+  const choice =
+    step?.kind === "choice" ? step.choice : step?.kind === "slow" ? step.choice : undefined
   if (!choice || incident.choice?.winner !== undefined) return acc
   const option = choice.options.find((o) => o.id === event.winner) ?? choice.options[0]!
   const recorded: ActiveIncident = {
@@ -1061,7 +1050,9 @@ export const choiceDecidedHandler: FlowHandler = (acc, event, ctx, emit: Emit) =
     effects: [
       ...acc.effects,
       { type: "sign", variant: "info", icon: incident.icon, title: choice.question, body },
-      ...(option.narrative?.trim() ? [{ type: "narrate" as const, body: option.narrative.trim() }] : []),
+      ...(option.narrative?.trim()
+        ? [{ type: "narrate" as const, body: option.narrative.trim() }]
+        : []),
     ],
   }
   next = emit(next, {

@@ -1194,6 +1194,56 @@ describe("elapsed story polls keep later beats (ADR 0252)", () => {
     ).toBe(true)
     expect(sim.state.sites["welcome-center"]?.phase).toBe("parked")
   })
+
+  it("a yes vote whose follow-up minute has already passed speaks and pays on the close", () => {
+    const sim = start(
+      branchMap((map) => {
+        map.keyItems = [
+          ...(map.keyItems ?? []),
+          { id: "encrypted-cd", name: "Encrypted CD", icon: "💽" },
+        ]
+        const site = map.sites.find((s) => s.id === "welcome-center")!
+        site.parkMinutes = 5
+        site.beats = [
+          {
+            at: 1,
+            narrative: "Sell the Encrypted CD?",
+            outcomes: [
+              {
+                kind: "poll",
+                id: "room-vote",
+                question: "Sell the Encrypted CD?",
+                options: [
+                  { id: "yes", label: "Yes" },
+                  { id: "no", label: "No" },
+                ],
+                default: "no",
+                minutes: 1,
+              },
+            ],
+          },
+          {
+            at: 2,
+            when: { chose: "room-vote", option: "yes" },
+            narrative: "Pleasure doing business with you.",
+            outcomes: [{ kind: "take-key", key: "encrypted-cd" }],
+          },
+        ]
+      }),
+    )
+    expect(sim.setKeyItem("encrypted-cd", true)).toBe(true)
+    stepUntil(sim, () => sim.state.sites["welcome-center"]?.phase === "parked")
+    stepUntil(sim, () => sim.polls.some((p) => p.target.kind === "story"))
+    sim.tallies["story:site:welcome-center:room-vote"] = [1, 0]
+    const closed = sim.stepNext()
+    expect(closed?.event.kind).toBe("poll-close")
+    const lines = (closed?.effects ?? []).flatMap((effect) =>
+      effect.type === "narrate" ? [effect.body] : [],
+    )
+    expect(lines).toContain("Pleasure doing business with you.")
+    expect(sim.state.keyItems["encrypted-cd"]).toBeUndefined()
+    expect(sim.state.sites["welcome-center"]?.phase).toBe("parked")
+  })
 })
 
 describe("depart from a story beat (ADR 0253)", () => {

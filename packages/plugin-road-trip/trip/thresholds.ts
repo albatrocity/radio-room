@@ -57,13 +57,7 @@ export function thresholdTarget(payload: ThresholdPayload): string | undefined {
   if (payload.incidentId !== undefined) return `${payload.incidentId}:${payload.step ?? 0}`
   if (payload.beat !== undefined) return `${payload.eventId}:${payload.beat}`
   if (payload.routeId !== undefined) return routeTarget(payload.routeId)
-  return (
-    payload.siteId ??
-    payload.blockerId ??
-    payload.grantId ??
-    payload.level ??
-    payload.eventId
-  )
+  return payload.siteId ?? payload.blockerId ?? payload.grantId ?? payload.level ?? payload.eventId
 }
 
 /** Route thresholds' target: `route:<id>` can't collide with a site id (no colons). */
@@ -71,8 +65,12 @@ export function routeTarget(routeId: string): string {
   return `route:${routeId}`
 }
 
-/** Never arm in the past; durable schedules fire "soon" instead. */
-const MIN_DELAY_MS = 500
+/**
+ * Never arm in the past. Durable schedules reject anything under 1s from now
+ * (`PLUGIN_SCHEDULE_MIN_MS` in the server), and the gap between solving and
+ * the schedule call can eat part of that window, so "soon" sits at 2s.
+ */
+const MIN_DELAY_MS = 2_000
 
 /**
  * Solve every threshold from the current leg (ADR 0213). Re-solved after every
@@ -180,8 +178,7 @@ export function solveThresholds(
 
   for (const event of mileEvents(map)) {
     if (state.scriptedFired.includes(event.id)) continue
-    const at =
-      event.mile <= mile + ARRIVAL_MILE_EPSILON ? soon : timeToMile(current, event.mile)
+    const at = event.mile <= mile + ARRIVAL_MILE_EPSILON ? soon : timeToMile(current, event.mile)
     if (at === null) continue
     out.push({
       id: thresholdId("scripted", event.id),
@@ -217,7 +214,8 @@ export function solveThresholds(
   const leg = currentLeg(state)
   const end = path.ends.find((e) => e.routeId === leg?.route)
   if (end) {
-    const endAt = end.odometer <= mile + ARRIVAL_MILE_EPSILON ? soon : timeToMile(current, end.odometer)
+    const endAt =
+      end.odometer <= mile + ARRIVAL_MILE_EPSILON ? soon : timeToMile(current, end.odometer)
     if (endAt !== null) {
       out.push({
         id: thresholdId("route-end", routeTarget(end.routeId)),
