@@ -358,6 +358,61 @@ export function removeKeyItem(draft: TripMapInput, keyId: string): TripMapInput 
   return keyItems.length > 0 ? { ...rest, keyItems } : rest
 }
 
+export type TripCharacterDraft = NonNullable<TripMapInput["characters"]>[number]
+
+/** A named speaker for story-beat dialogue (ADR 0254). */
+export function addCharacter(draft: TripMapInput): { draft: TripMapInput; characterId: string } {
+  const id = uniqueId(
+    (draft.characters ?? []).map((character) => character.id),
+    "character",
+  )
+  const character: TripCharacterDraft = { id, name: "Character", icon: "🗣️" }
+  return {
+    draft: { ...draft, characters: [...(draft.characters ?? []), character] },
+    characterId: id,
+  }
+}
+
+export function updateCharacter(
+  draft: TripMapInput,
+  characterId: string,
+  patch: Partial<TripCharacterDraft>,
+): TripMapInput {
+  return {
+    ...draft,
+    characters: (draft.characters ?? []).map((character) => {
+      if (character.id !== characterId) return character
+      const next: Record<string, unknown> = { ...character, ...patch }
+      for (const key of Object.keys(next)) if (next[key] === undefined) delete next[key]
+      return next as TripCharacterDraft
+    }),
+  }
+}
+
+/** Remove a character and clear `speaker` on beats that named it. */
+export function removeCharacter(draft: TripMapInput, characterId: string): TripMapInput {
+  const clearSpeaker = <B extends { speaker?: string }>(beats: B[] | undefined): B[] | undefined => {
+    if (!beats?.length) return beats
+    const next = beats.map((beat) => {
+      if (beat.speaker !== characterId) return beat
+      const { speaker: _drop, ...rest } = beat
+      return rest as B
+    })
+    return next
+  }
+  const sites = draft.sites.map((site) => {
+    const beats = clearSpeaker(site.beats)
+    return beats === site.beats ? site : { ...site, beats }
+  })
+  const events = draft.events?.map((event) => {
+    const beats = clearSpeaker(event.beats)
+    return beats === event.beats ? event : { ...event, beats }
+  })
+  const characters = (draft.characters ?? []).filter((character) => character.id !== characterId)
+  const { characters: _drop, ...rest } = { ...draft, sites, ...(events ? { events } : {}) }
+  return characters.length > 0 ? { ...rest, characters } : rest
+}
+
 const MAX_DRIVE_MINUTES = 24 * 60
 
 export type ScaleTripDriveResult = { ok: true; draft: TripMapInput } | { ok: false; error: string }

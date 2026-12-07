@@ -166,6 +166,18 @@ describe("renderTripOverviewHtml", () => {
     expect(html).toContain("to everyone online")
   })
 
+  it("renders give-coin outcomes (ADR 0255)", () => {
+    const raw = structuredClone(SAMPLE_BRANCH_MAP)
+    raw.sites[0]!.beats = [
+      {
+        at: "arrival",
+        outcomes: [{ kind: "give-coin", amount: 50, to: "everyone" }],
+      },
+    ]
+    const html = renderTripOverviewHtml(mustParse(raw), new Map())
+    expect(html).toContain("Give 50 coins to everyone online")
+  })
+
   it("renders story beats as a chronological timeline with conditions and variants (ADR 0245)", () => {
     const raw = structuredClone(SAMPLE_TRIP_MAP)
     raw.keyItems = [{ id: "pass", name: "Backstage Pass" }]

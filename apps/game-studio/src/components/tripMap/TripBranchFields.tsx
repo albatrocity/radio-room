@@ -5,7 +5,9 @@ import {
   Field,
   HStack,
   Input,
+  Menu,
   NativeSelect,
+  Portal,
   SimpleGrid,
   Stack,
   Text,
@@ -48,6 +50,7 @@ const OUTCOME_LABELS: Record<TripOutcome["kind"], string> = {
   "give-key": "Give key item",
   "take-key": "Take key item",
   "give-item": "Give item",
+  "give-coin": "Give coins",
   "apply-effect": "Apply effect",
   "van-effect": "Van effect",
   poll: "Open poll",
@@ -176,6 +179,9 @@ function newOutcome(draft: TripCardDraft, kind: TripOutcome["kind"]): TripOutcom
       minutes: 1,
     }
   }
+  if (kind === "give-coin") {
+    return { kind: "give-coin", amount: 10, to: "everyone" }
+  }
   return { kind: "give-item", item: roadTripItemId(VAN_ITEM_IDS.tripGuide), to: "everyone", qty: 1 }
 }
 
@@ -280,6 +286,10 @@ export function TripOutcomesEditor({
                 ) : outcome.kind === "depart" ? (
                   <Text fontSize="xs" color="fg.muted">
                     Ends the stay
+                  </Text>
+                ) : outcome.kind === "give-coin" ? (
+                  <Text fontSize="xs" color="fg.muted">
+                    {outcome.amount} coin{outcome.amount === 1 ? "" : "s"}
                   </Text>
                 ) : (
                   <Select
@@ -412,6 +422,39 @@ export function TripOutcomesEditor({
                 outcome={outcome}
                 onChange={(next) => replace(index, next)}
               />
+            ) : null}
+            {outcome.kind === "give-coin" ? (
+              <HStack gap="2">
+                <Input
+                  size="sm"
+                  type="number"
+                  min={1}
+                  max={100_000}
+                  maxW="120px"
+                  aria-label="Coin amount"
+                  value={outcome.amount}
+                  onChange={(event) => {
+                    const n = Math.round(Number(event.target.value))
+                    if (!Number.isFinite(n)) return
+                    replace(index, {
+                      ...outcome,
+                      amount: Math.min(100_000, Math.max(1, n)),
+                    })
+                  }}
+                />
+                <Box flex="1">
+                  <Select
+                    value={outcome.to}
+                    options={[
+                      { id: "everyone", label: "Everyone online" },
+                      { id: "random", label: "One traveler" },
+                    ]}
+                    onChange={(to) =>
+                      replace(index, { ...outcome, to: to === "random" ? "random" : "everyone" })
+                    }
+                  />
+                </Box>
+              </HStack>
             ) : null}
             {outcome.kind === "give-item" ? (
               <Stack gap="2">
@@ -624,23 +667,36 @@ export function TripOutcomesEditor({
         )
       })}
       {kinds.length > 0 ? (
-        <HStack gap="1" flexWrap="wrap">
-          {kinds.map((kind) => (
+        <Menu.Root>
+          <Menu.Trigger asChild>
             <Button
-              key={kind}
               size="2xs"
               variant="ghost"
               color="fg.muted"
               disabled={outcomes.length >= 8}
-              onClick={() => {
-                const fresh = newOutcome(draft, kind)
-                if (fresh) set([...outcomes, fresh])
-              }}
             >
-              + {OUTCOME_LABELS[kind]}
+              + Add outcome
             </Button>
-          ))}
-        </HStack>
+          </Menu.Trigger>
+          <Portal>
+            <Menu.Positioner>
+              <Menu.Content minW="180px" maxH="280px" overflowY="auto">
+                {kinds.map((kind) => (
+                  <Menu.Item
+                    key={kind}
+                    value={kind}
+                    onClick={() => {
+                      const fresh = newOutcome(draft, kind)
+                      if (fresh) set([...outcomes, fresh])
+                    }}
+                  >
+                    {OUTCOME_LABELS[kind]}
+                  </Menu.Item>
+                ))}
+              </Menu.Content>
+            </Menu.Positioner>
+          </Portal>
+        </Menu.Root>
       ) : null}
       {kinds.length === 0 || helper ? (
         <Text fontSize="xs" color="fg.muted">

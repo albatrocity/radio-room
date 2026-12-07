@@ -89,6 +89,35 @@ describe("SystemMessage prose", () => {
   })
 })
 
+describe("SystemMessage dialogue", () => {
+  it("renders a named speech bubble with portrait and no site marker", () => {
+    harness.peek = false
+    harness.username = "ada"
+    const html = render(
+      <SystemMessage
+        {...prose(
+          {
+            type: "dialogue",
+            speaker: {
+              name: "Record Clerk",
+              icon: "🎧",
+              imageUrl: "https://cdn.example/clerk.png",
+            },
+            theme: "road-trip",
+          },
+          { content: "Try the jazz crate." },
+        )}
+      />,
+    )
+    expect(html).toContain('data-dialogue-message=""')
+    expect(html).toContain("Record Clerk")
+    expect(html).toContain("Try the jazz crate.")
+    expect(html).toContain("https://cdn.example/clerk.png")
+    expect(html).not.toContain("data-site-message")
+    expect(html).not.toContain("data-road-sign")
+  })
+})
+
 describe("SystemMessage site", () => {
   it("stays an info-style row with the site icon, even when a road-trip theme is set", () => {
     harness.peek = false

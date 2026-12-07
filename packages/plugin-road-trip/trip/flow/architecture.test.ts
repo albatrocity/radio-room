@@ -60,7 +60,7 @@ describe("trip flow ownership (ADR 0222)", () => {
   it("rule 2: only outcomes.ts interprets outcomes", () => {
     expect(
       offenders(
-        /(case|===)\s*"(unlock|lock|divert|give-key|take-key|give-item)"/,
+        /(case|===)\s*"(unlock|lock|divert|give-key|take-key|give-item|give-coin)"/,
         (path) => path === "trip/flow/outcomes.ts",
       ),
     ).toEqual([])

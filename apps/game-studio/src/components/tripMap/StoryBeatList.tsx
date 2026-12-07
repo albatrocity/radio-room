@@ -23,6 +23,7 @@ type AnyBeat = {
   when?: TripCondition
   narrative?: string
   narrativeVariant?: string
+  speaker?: string
   outcomes?: unknown[]
 }
 
@@ -61,6 +62,26 @@ export function beatAtBetween(before: StoryBeatAt, after: StoryBeatAt): StoryBea
   if (typeof before === "number" && after === "departure") return round(before + 1)
   // Arrival then departure: stay with arrival, right after the earlier beat.
   return before
+}
+
+/**
+ * Timing for a beat appended after the chronologically last beat: empty →
+ * arrival; after arrival → 1 min; after a timed beat → one minute later (capped
+ * at 240); after departure → another departure when allowed.
+ */
+export function nextAppendedBeatAt(
+  beats: readonly { at: StoryBeatAt }[],
+  allowDeparture = true,
+): StoryBeatAt {
+  if (beats.length === 0) return "arrival"
+  const lastIndex = displayOrder(beats)[beats.length - 1]!
+  const last = beats[lastIndex]!.at
+  if (last === "arrival") return 1
+  if (typeof last === "number") {
+    const later = Math.round((last + 1) * 100) / 100
+    return Math.min(240, later)
+  }
+  return allowDeparture ? "departure" : 1
 }
 
 /** Chip colours per slot, matching the trip overview export's timeline. */
@@ -106,6 +127,7 @@ export function StoryBeatList<B extends AnyBeat>({
   const list = beats ?? []
   const variants = mode === "site" ? SITE_NARRATIVE_VARIANTS : NARRATIVE_VARIANTS
   const defaultVariant = mode === "site" ? "site" : "info"
+  const characters = draft.characters ?? []
   const order = displayOrder(list)
   const indexed = order.map((index) => ({ beat: list[index]!, index }))
 
@@ -162,7 +184,8 @@ export function StoryBeatList<B extends AnyBeat>({
   const addBeat = () => {
     if (list.length >= STORY_BEATS_MAX) return
     expectGrowth.current = true
-    commit([...list, blankBeat("arrival")])
+    const at = nextAppendedBeatAt(list, allowDeparture)
+    commit([...list, blankBeat(at)])
     revealBeat(list.length)
   }
 
@@ -308,35 +331,62 @@ export function StoryBeatList<B extends AnyBeat>({
 
 
                 <Field.Root>
-                  <HStack justify="space-between" w="full" mb="1">
+                  <HStack justify="space-between" w="full" mb="1" gap="2" flexWrap="wrap">
                     <Field.Label fontSize="xs" mb="0">
                       Chat line
                     </Field.Label>
-                    <NativeSelect.Root size="xs" w="110px">
-                      <NativeSelect.Field
-                        aria-label="Narrative variant"
-                        value={beat.narrativeVariant ?? defaultVariant}
-                        onChange={(e) => {
-                          const raw = e.target.value
-                          const v =
-                            mode === "site"
-                              ? (SITE_NARRATIVE_VARIANTS.find((x) => x === raw) as
-                                  | SiteNarrativeVariant
-                                  | undefined)
-                              : (NARRATIVE_VARIANTS.find((x) => x === raw) as
-                                  | NarrativeVariant
-                                  | undefined)
-                          patchBeat(index, { narrativeVariant: v } as Partial<B>)
-                        }}
-                      >
-                        {variants.map((v) => (
-                          <option key={v} value={v}>
-                            {v}
-                          </option>
-                        ))}
-                      </NativeSelect.Field>
-                      <NativeSelect.Indicator />
-                    </NativeSelect.Root>
+                    <HStack gap="1">
+                      <NativeSelect.Root size="xs" w="130px">
+                        <NativeSelect.Field
+                          aria-label="Speaker"
+                          value={beat.speaker ?? ""}
+                          onChange={(e) => {
+                            const speaker = e.target.value || undefined
+                            if (speaker) {
+                              patchBeat(index, {
+                                speaker,
+                                narrativeVariant: undefined,
+                              } as Partial<B>)
+                            } else {
+                              patchBeat(index, { speaker: undefined } as Partial<B>)
+                            }
+                          }}
+                        >
+                          <option value="">Narrator</option>
+                          {characters.map((character) => (
+                            <option key={character.id} value={character.id}>
+                              {character.icon} {character.name}
+                            </option>
+                          ))}
+                        </NativeSelect.Field>
+                        <NativeSelect.Indicator />
+                      </NativeSelect.Root>
+                      <NativeSelect.Root size="xs" w="110px" disabled={Boolean(beat.speaker)}>
+                        <NativeSelect.Field
+                          aria-label="Narrative variant"
+                          value={beat.narrativeVariant ?? defaultVariant}
+                          onChange={(e) => {
+                            const raw = e.target.value
+                            const v =
+                              mode === "site"
+                                ? (SITE_NARRATIVE_VARIANTS.find((x) => x === raw) as
+                                    | SiteNarrativeVariant
+                                    | undefined)
+                                : (NARRATIVE_VARIANTS.find((x) => x === raw) as
+                                    | NarrativeVariant
+                                    | undefined)
+                            patchBeat(index, { narrativeVariant: v } as Partial<B>)
+                          }}
+                        >
+                          {variants.map((v) => (
+                            <option key={v} value={v}>
+                              {v}
+                            </option>
+                          ))}
+                        </NativeSelect.Field>
+                        <NativeSelect.Indicator />
+                      </NativeSelect.Root>
+                    </HStack>
                   </HStack>
                   <DraftTextarea
                     size="xs"

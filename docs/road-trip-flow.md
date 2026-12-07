@@ -12,7 +12,7 @@ routes it to the entity below, which runs `interpret` (conditions) → the table
 Ownership rules (enforced by `trip/flow/architecture.test.ts`):
 
 1. Only `dispatch` changes a machine: nothing outside `trip/flow/entities/` writes a phase or the trip status.
-2. Only `trip/flow/outcomes.ts` interprets outcomes (`unlock`, `lock`, `divert`, `give-key`, `take-key`, `give-item`),
+2. Only `trip/flow/outcomes.ts` interprets outcomes (`unlock`, `lock`, `divert`, `give-key`, `take-key`, `give-item`, `give-coin`),
    and it checks each outcome's `when` against the trip as the list started.
 3. Only `road-trip-map/src/paths.ts` reads authored miles: runtime code reads the path map
    (`ctx.map`, `pathFor(...)`), where sites and events sit at odometer miles.
@@ -44,6 +44,7 @@ Ownership rules (enforced by `trip/flow/architecture.test.ts`):
 | `KEY_GIVE` | key machine | A give-key outcome (or a bought key): it lands in the van with its found narrative; a held key stays put. |
 | `KEY_TAKE` | key machine | A take-key outcome: the key leaves the van. |
 | `ITEMS_GIVE` | handler | A give-item outcome: the plugin hands the item to every online traveler, or one at random. |
+| `COINS_GIVE` | handler | A give-coin outcome: the plugin credits coins to every online traveler, or one at random (ADR 0255). |
 | `USER_EFFECT` | handler | An apply-effect outcome: the plugin applies an ambient timed UI effect to every online traveler, or one at random. |
 | `VAN_EFFECT` | handler | A van-effect outcome: a timed speed, economy, immunity, headway, or fee-waiver grant on the van. |
 | `DEPART_SITE` | handler | A depart outcome: end this site's stay now. Elapsed beats still waiting are dropped; departure beats run (ADR 0253). |
@@ -54,7 +55,7 @@ Ownership rules (enforced by `trip/flow/architecture.test.ts`):
 | `VOTE_CLOSED` | vote machine | The vote closes with a tally, or with no poll (the default wins). |
 | `VOTE_CANCEL` | vote machine | The poll closes without a decision. |
 | `CHOICE_DECIDED` | handler | An event choice's winner: its outcomes and narrative apply, then the step advances. |
-| `APPLY_OUTCOMES` | handler | Expanded by outcomes.ts: each outcome whose `when` held as the list started becomes LAYER_UNLOCK, LAYER_LOCK, DIVERT, KEY_GIVE, KEY_TAKE, ITEMS_GIVE, USER_EFFECT, VAN_EFFECT, DEPART_SITE, or OPEN_POLL. |
+| `APPLY_OUTCOMES` | handler | Expanded by outcomes.ts: each outcome whose `when` held as the list started becomes LAYER_UNLOCK, LAYER_LOCK, DIVERT, KEY_GIVE, KEY_TAKE, ITEMS_GIVE, COINS_GIVE, USER_EFFECT, VAN_EFFECT, DEPART_SITE, or OPEN_POLL. |
 
 ## Trip
 

@@ -1,4 +1,9 @@
-import type { ChatMessageAction, PresentationTheme, TextSegment } from "@repo/types"
+import type {
+  ChatDialogueSpeaker,
+  ChatMessageAction,
+  PresentationTheme,
+  TextSegment,
+} from "@repo/types"
 import { Reaction } from "./Reaction"
 import { User } from "./User"
 
@@ -11,7 +16,7 @@ export type ChatMessage = {
   reactions?: Reaction["type"][]
   meta?: {
     status?: "error" | "success" | "warning" | "info"
-    type?: "alert" | "prose" | "site" | null
+    type?: "alert" | "prose" | "site" | "dialogue" | null
     title?: string | null
     /** Anonymous attribution ids for X-Ray pierce (ADR 0149). */
     maskedUserIds?: string[]
@@ -20,6 +25,8 @@ export type ChatMessage = {
     /** Themed system message renderer (ADR 0216); unknown themes render plain. */
     theme?: PresentationTheme
     icon?: string
+    /** Baked character for dialogue bubbles (ADR 0254). */
+    speaker?: ChatDialogueSpeaker
     action?: ChatMessageAction
   }
   /** Unix epoch (ms) when this message should be hidden (ephemeral / sender-only previews). */

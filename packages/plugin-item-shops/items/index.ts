@@ -77,6 +77,14 @@ import { antacid } from "./antacid"
 import { preroll } from "./preroll"
 import { caviarJoint } from "./caviar-joint"
 import { indicaGummies } from "./indica-gummies"
+import { margarita } from "./margarita"
+import { tequilaShot } from "./tequila-shot"
+import { whiskeyShot } from "./whiskey-shot"
+import { ginAndTonic } from "./gin-and-tonic"
+import { rumplemintzShot } from "./rumplemintz-shot"
+import { redWine } from "./red-wine"
+import { martini } from "./martini"
+import { draftBeer } from "./draft-beer"
 
 /**
  * All registered items. Import from here in shops: `import { items } from "../items"` or
@@ -156,6 +164,14 @@ export const items = {
   preroll,
   caviarJoint,
   indicaGummies,
+  margarita,
+  tequilaShot,
+  whiskeyShot,
+  ginAndTonic,
+  rumplemintzShot,
+  redWine,
+  martini,
+  draftBeer,
 } as const
 
 /**

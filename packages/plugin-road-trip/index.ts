@@ -100,6 +100,7 @@ import {
 } from "./trip/incidents"
 import { openTripMap, revealAhead } from "./trip/guide"
 import {
+  giveCoinsSign,
   giveItemsRecipients,
   giveItemsSign,
   pickPhysicalMediaForRecipients,
@@ -532,6 +533,9 @@ export class RoadTripPlugin extends BasePlugin<RoadTripConfig> {
           case "give-items":
             await this.giveItems(effect, state)
             break
+          case "give-coins":
+            await this.giveCoins(effect, state)
+            break
           case "apply-user-effect":
             await this.applyUserEffect(effect, state)
             break
@@ -540,6 +544,32 @@ export class RoadTripPlugin extends BasePlugin<RoadTripConfig> {
         console.error(`[road-trip] effect ${effect.type} failed in ${roomId}:`, error)
       }
     }
+  }
+
+  /**
+   * A `give-coin` outcome (ADR 0255): credit coins to every online traveler
+   * (or one at random), then post a road sign naming the authored amount.
+   */
+  private async giveCoins(
+    effect: Extract<TripEffect, { type: "give-coins" }>,
+    state: TripState,
+  ): Promise<void> {
+    if (!this.context) return
+    const { api, roomId } = this.context
+    const recipients = giveItemsRecipients(effect, await api.getOnlineUserIds(roomId), state.seed)
+    if (recipients.length === 0) return
+
+    await Promise.all(
+      recipients.map((userId) =>
+        this.game.addScore(userId, "coin", effect.amount, "road-trip:give-coin"),
+      ),
+    )
+
+    const usernames =
+      effect.to === "random" ? await this.usernames(recipients) : new Map<string, string>()
+    const names = recipients.map((userId) => usernames.get(userId) ?? "Someone")
+    const sign = giveCoinsSign(effect, names)
+    if (sign) await this.tripAnnounce(sign.variant, sign.title, sign.body, sign.icon)
   }
 
   /**

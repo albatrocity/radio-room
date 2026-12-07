@@ -569,6 +569,60 @@ describe("RoadTripPlugin", () => {
     )
   })
 
+  it("credits give-coin to every online traveler from a story beat (ADR 0255)", async () => {
+    const { plugin, h } = await setup()
+    const branch = structuredClone(SAMPLE_BRANCH_MAP)
+    branch.sites[0]!.beats!.push({
+      at: "arrival",
+      outcomes: [{ kind: "give-coin", amount: 50, to: "everyone" }],
+    })
+    await plugin.executeAction("loadMap", ADMIN, { mapJson: JSON.stringify(branch) })
+    await plugin.executeAction("depart", ADMIN)
+    await runUntil(plugin, h, T0 + 4 * MIN)
+    const addScore = h.context.game.addScore as Mock
+    expect(addScore.mock.calls).toEqual(
+      expect.arrayContaining([
+        ["host", "coin", 50, "road-trip:give-coin"],
+        ["ada", "coin", 50, "road-trip:give-coin"],
+      ]),
+    )
+    expect(addScore).toHaveBeenCalledTimes(2)
+    expect(h.signs).toContainEqual(
+      expect.objectContaining({
+        title: "Everyone got 50 coins",
+        icon: "🪙",
+        theme: "road-trip",
+      }),
+    )
+  })
+
+  it("credits give-coin to one random online traveler (ADR 0255)", async () => {
+    const { plugin, h } = await setup()
+    const branch = structuredClone(SAMPLE_BRANCH_MAP)
+    branch.sites[0]!.beats!.push({
+      at: "arrival",
+      outcomes: [{ kind: "give-coin", amount: 25, to: "random" }],
+    })
+    await plugin.executeAction("loadMap", ADMIN, { mapJson: JSON.stringify(branch) })
+    await plugin.executeAction("depart", ADMIN)
+    await runUntil(plugin, h, T0 + 4 * MIN)
+    const addScore = h.context.game.addScore as Mock
+    expect(addScore).toHaveBeenCalledTimes(1)
+    expect(addScore.mock.calls[0]).toEqual([
+      expect.stringMatching(/^(host|ada)$/),
+      "coin",
+      25,
+      "road-trip:give-coin",
+    ])
+    expect(h.signs).toContainEqual(
+      expect.objectContaining({
+        title: expect.stringMatching(/got 25 coins$/),
+        icon: "🪙",
+        theme: "road-trip",
+      }),
+    )
+  })
+
   it("applies ambient interface-blur stacks to every online traveler from a story beat (ADR 0247)", async () => {
     const { plugin, h } = await setup()
     const branch = structuredClone(SAMPLE_BRANCH_MAP)

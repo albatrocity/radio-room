@@ -7,18 +7,21 @@ import {
 } from "@repo/road-trip-map"
 import {
   addAltRoute,
+  addCharacter,
   addKeyItem,
   addLayer,
   addTripMap,
   moveRouteEnd,
   moveRouteFork,
   removeAltRoute,
+  removeCharacter,
   removeKeyItem,
   removeLayer,
   removeTripMap,
   scaleTripDrive,
   trackLayout,
   updateAltRoute,
+  updateCharacter,
   updateKeyItem,
   updateLayer,
   updateTripMap,
@@ -52,6 +55,29 @@ describe("trip map drafts (ADR 0227)", () => {
     expect(draft.maps).toBeUndefined()
     expect(draft.layers![0]!.maps).toBeUndefined()
     expect(draft.sites.find((s) => s.id === "gas-stop")!.shop!.offers).toEqual([])
+  })
+})
+
+describe("character drafts (ADR 0254)", () => {
+  it("adds a character, assigns it as a beat speaker, and clears speaker on remove", () => {
+    let draft = structuredClone(SAMPLE_TRIP_MAP)
+    const added = addCharacter(draft)
+    draft = updateCharacter(added.draft, added.characterId, {
+      name: "Record Clerk",
+      icon: "🎧",
+      homeSiteId: "gas-n-go",
+    })
+    draft = updateSite(draft, "gas-n-go", {
+      beats: [{ at: "arrival", narrative: "Hi.", speaker: added.characterId }],
+    })
+    expect(
+      parseDraft(draft, Date.now()).issues.filter((issue) => issue.severity === "error"),
+    ).toEqual([])
+    draft = removeCharacter(draft, added.characterId)
+    expect(draft.characters).toBeUndefined()
+    const gas = draft.sites.find((site) => site.id === "gas-n-go")!
+    expect(gas.beats?.[0]?.speaker).toBeUndefined()
+    expect(gas.beats?.[0]?.narrative).toBe("Hi.")
   })
 })
 

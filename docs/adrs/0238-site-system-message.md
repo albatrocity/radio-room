@@ -25,3 +25,4 @@ A site's arrival and departure narrative ([0220](0220-site-narrative-chat.md), [
 - [0220. Site narrative is chat prose, not a road sign](0220-site-narrative-chat.md)
 - [0235. Site departure narrative](0235-site-departure-narrative.md)
 - [0216. Presentation themes](0216-presentation-themes.md)
+- [0254. Site dialogue](0254-site-dialogue.md) — named character speech bubbles on story beats (`speaker`), separate from this `site` row

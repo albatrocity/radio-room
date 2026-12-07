@@ -6,7 +6,13 @@ import { layerEntity } from "./entities/layer"
 import { siteEntity } from "./entities/site"
 import { tripEntity } from "./entities/trip"
 import { openPollHandler, storyPollDecidedHandler } from "./entities/story"
-import { itemsGiveHandler, userEffectHandler, vanEffectHandler, vanEntity } from "./entities/van"
+import {
+  coinsGiveHandler,
+  itemsGiveHandler,
+  userEffectHandler,
+  vanEffectHandler,
+  vanEntity,
+} from "./entities/van"
 import { voteEntity } from "./entities/vote"
 import { departSiteHandler } from "./departSite"
 import { applyOutcomesHandler } from "./outcomes"
@@ -22,6 +28,7 @@ registerFlow(() => ({
   handlers: {
     APPLY_OUTCOMES: applyOutcomesHandler,
     ITEMS_GIVE: itemsGiveHandler,
+    COINS_GIVE: coinsGiveHandler,
     USER_EFFECT: userEffectHandler,
     VAN_EFFECT: vanEffectHandler,
     DEPART_SITE: departSiteHandler,

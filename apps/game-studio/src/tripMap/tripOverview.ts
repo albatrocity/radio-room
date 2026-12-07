@@ -197,6 +197,12 @@ function describeOutcomeHtml(
       }
       break
     }
+    case "give-coin": {
+      const recipient = outcome.to === "everyone" ? "everyone online" : "one random traveler"
+      const what = `${outcome.amount} coin${outcome.amount === 1 ? "" : "s"}`
+      body = `<span class="outcome-pill">🪙 Give ${esc(what)} to ${esc(recipient)}</span>`
+      break
+    }
     case "apply-effect": {
       const recipient = outcome.to === "everyone" ? "everyone online" : "one random traveler"
       const info = USER_EFFECT_CATALOG[outcome.effect]

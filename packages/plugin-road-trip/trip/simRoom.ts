@@ -24,6 +24,7 @@ import { conditionFacts, type SkipVotes, type TripLogEntry } from "./state"
 import { TripSim, type OpenPoll, type SimEvent, type SimStep, type TripSimCheckpoint } from "./testSim"
 import {
   fundPoolTitle,
+  giveCoinsSign,
   giveItemsRecipients,
   giveItemsSign,
   narrateMessageMeta,
@@ -122,6 +123,16 @@ export function giveItemsToChat(
   at: number,
 ): ChatMessage | null {
   const sign = giveItemsSign(effect, item, recipients)
+  return sign ? effectToChat(sign, at) : null
+}
+
+/** A `give-coins` effect as the plugin's road sign (ADR 0255). */
+export function giveCoinsToChat(
+  effect: Extract<TripEffect, { type: "give-coins" }>,
+  recipients: readonly string[],
+  at: number,
+): ChatMessage | null {
+  const sign = giveCoinsSign(effect, recipients)
   return sign ? effectToChat(sign, at) : null
 }
 
@@ -478,15 +489,17 @@ export class TripSimRoom {
                     : { name: "a record", icon: "💿" },
                 at,
               )
-            : effect.type === "apply-user-effect"
-              ? (() => {
-                  const sign = userEffectSign(
-                    effect,
-                    giveItemsRecipients(effect, Object.keys(this.sim.wallets), this.sim.state.seed),
-                  )
-                  return sign ? effectToChat(sign, at) : null
-                })()
-              : effectToChat(effect, at)
+            : effect.type === "give-coins"
+              ? giveCoinsToChat(effect, recipients ?? [], at)
+              : effect.type === "apply-user-effect"
+                ? (() => {
+                    const sign = userEffectSign(
+                      effect,
+                      giveItemsRecipients(effect, Object.keys(this.sim.wallets), this.sim.state.seed),
+                    )
+                    return sign ? effectToChat(sign, at) : null
+                  })()
+                : effectToChat(effect, at)
       if (!message) continue
       this.lastMessageAt = at
       this.messages = [...this.messages, message]

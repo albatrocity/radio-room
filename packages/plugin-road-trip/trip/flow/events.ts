@@ -95,6 +95,13 @@ export type TripFlowEvent =
       qty: number
       by: OutcomeSource
     }
+  /** Credit coins to every online traveler, or one at random (ADR 0255). */
+  | {
+      type: "COINS_GIVE"
+      amount: number
+      to: "everyone" | "random"
+      by: OutcomeSource
+    }
   /** Apply a timed ambient UI effect to every online traveler, or one at random (ADR 0247). */
   | {
       type: "USER_EFFECT"
@@ -201,6 +208,8 @@ export const FLOW_EVENT_DOCS: Record<TripFlowEventType, string> = {
   KEY_TAKE: "A take-key outcome: the key leaves the van.",
   ITEMS_GIVE:
     "A give-item outcome: the plugin hands the item to every online traveler, or one at random.",
+  COINS_GIVE:
+    "A give-coin outcome: the plugin credits coins to every online traveler, or one at random (ADR 0255).",
   USER_EFFECT:
     "An apply-effect outcome: the plugin applies an ambient timed UI effect to every online traveler, or one at random.",
   VAN_EFFECT:
@@ -217,5 +226,5 @@ export const FLOW_EVENT_DOCS: Record<TripFlowEventType, string> = {
   CHOICE_DECIDED:
     "An event choice's winner: its outcomes and narrative apply, then the step advances.",
   APPLY_OUTCOMES:
-    "Expanded by outcomes.ts: each outcome whose `when` held as the list started becomes LAYER_UNLOCK, LAYER_LOCK, DIVERT, KEY_GIVE, KEY_TAKE, ITEMS_GIVE, USER_EFFECT, VAN_EFFECT, DEPART_SITE, or OPEN_POLL.",
+    "Expanded by outcomes.ts: each outcome whose `when` held as the list started becomes LAYER_UNLOCK, LAYER_LOCK, DIVERT, KEY_GIVE, KEY_TAKE, ITEMS_GIVE, COINS_GIVE, USER_EFFECT, VAN_EFFECT, DEPART_SITE, or OPEN_POLL.",
 }

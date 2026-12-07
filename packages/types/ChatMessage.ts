@@ -7,14 +7,23 @@ import { userSchema } from "./User"
 // ChatMessage Meta Schema
 // =============================================================================
 
+/** Baked speaker for `meta.type: "dialogue"` (ADR 0254). */
+export const chatDialogueSpeakerSchema = z.object({
+  name: z.string().min(1).max(40),
+  icon: z.string().max(16).optional(),
+  imageUrl: z.string().url().optional(),
+})
+export type ChatDialogueSpeaker = z.infer<typeof chatDialogueSpeakerSchema>
+
 export const chatMessageMetaSchema = z.object({
   status: z.enum(["error", "success", "warning", "info"]).optional(),
   /**
    * `alert` is a notice. `prose` is a wrapping paragraph, not a road sign.
    * `site` is a site's arrival or departure narrative: the info-alert row,
    * with `icon` as the site glyph instead of the status indicator (ADR 0238).
+   * `dialogue` is a named character speech bubble (ADR 0254).
    */
-  type: z.enum(["alert", "prose", "site"]).nullable().optional(),
+  type: z.enum(["alert", "prose", "site", "dialogue"]).nullable().optional(),
   title: z.string().nullable().optional(),
   /**
    * User ids whose public label was masked in `content`, in left-to-right order
@@ -28,6 +37,8 @@ export const chatMessageMetaSchema = z.object({
   theme: presentationThemeSchema.optional(),
   /** Short glyph shown by themed renderers: an emoji, or a Lucide icon name ("Van"). */
   icon: z.string().max(16).optional(),
+  /** Baked character for `type: "dialogue"` (ADR 0254). */
+  speaker: chatDialogueSpeakerSchema.optional(),
   /** A button under a system message that opens part of the room UI. */
   action: z
     .object({

@@ -178,6 +178,18 @@ export class TripSim {
         this.effects.push({ at: this.now, effect, recipients })
         continue
       }
+      if (effect.type === "give-coins") {
+        const recipients = giveItemsRecipients(
+          effect,
+          this.online ?? Object.keys(this.wallets),
+          this.state.seed,
+        )
+        for (const userId of recipients) {
+          this.wallets[userId] = (this.wallets[userId] ?? 0) + effect.amount
+        }
+        this.effects.push({ at: this.now, effect, recipients })
+        continue
+      }
       this.effects.push({ at: this.now, effect })
       if (effect.type === "close-poll")
         this.polls = this.polls.filter((p) => p.pollId !== effect.pollId)

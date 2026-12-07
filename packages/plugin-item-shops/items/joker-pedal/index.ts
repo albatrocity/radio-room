@@ -1,8 +1,7 @@
 import type { TextEffectKind } from "@repo/plugin-base"
 import { timedModifierEffect } from "../shared/behaviorHelpers"
 import { createItem } from "../shared/types"
-
-const JOKER_FLAG = "joker"
+import { JOKER_FLAG } from "../textEffects/flags"
 
 const jokerTextEffect: TextEffectKind = {
   phase: "decorate",

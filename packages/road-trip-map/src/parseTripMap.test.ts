@@ -741,6 +741,41 @@ describe("give-item physicalMedia (ADR 0246)", () => {
   })
 })
 
+describe("give-coin outcomes (ADR 0255)", () => {
+  it("accepts a valid amount and rejects 0 or over 100_000", () => {
+    const valid = clone()
+    valid.sites[0]!.beats = [
+      {
+        at: "arrival",
+        outcomes: [
+          { kind: "give-coin", amount: 50, to: "everyone" },
+          { kind: "give-coin", amount: 1, to: "random" },
+        ],
+      },
+    ]
+    const parsed = parseTripMap(valid)
+    expect(parsed.ok).toBe(true)
+    if (parsed.ok) {
+      expect(parsed.map.sites[0]!.beats![0]!.outcomes).toEqual([
+        { kind: "give-coin", amount: 50, to: "everyone" },
+        { kind: "give-coin", amount: 1, to: "random" },
+      ])
+    }
+
+    const zero = clone()
+    zero.sites[0]!.beats = [
+      { at: "arrival", outcomes: [{ kind: "give-coin", amount: 0, to: "everyone" }] },
+    ]
+    expect(parseTripMap(zero).ok).toBe(false)
+
+    const tooMuch = clone()
+    tooMuch.sites[0]!.beats = [
+      { at: "arrival", outcomes: [{ kind: "give-coin", amount: 100_001, to: "everyone" }] },
+    ]
+    expect(parseTripMap(tooMuch).ok).toBe(false)
+  })
+})
+
 describe("apply-effect outcomes (ADR 0247)", () => {
   it("accepts interface-blur with default or explicit stacks and rejects out-of-range values", () => {
     const valid = clone()

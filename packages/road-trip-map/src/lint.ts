@@ -121,6 +121,16 @@ export function lintTripMap(map: TripMap, deps: LintTripMapDeps = {}): TripMapIs
       })
     }
   })
+  map.characters?.forEach((character, index) => {
+    if (character.imageUrl && !character.imageUrl.startsWith(assetOrigin)) {
+      issues.push({
+        severity: "warning",
+        code: "non-cdn-asset",
+        message: `${character.name}'s portrait isn't on the asset CDN; publish it from Game Studio so it can't move or vanish.`,
+        path: `characters.${index}.imageUrl`,
+      })
+    }
+  })
   map.sites.forEach((site, index) => {
     const assets = [
       { label: "image", url: site.imageUrl, path: `sites.${index}.imageUrl` },
@@ -374,6 +384,7 @@ export function lintTripMap(map: TripMap, deps: LintTripMapDeps = {}): TripMapIs
 
   issues.push(...lintBranches(map, paths.map((p) => p.path), capped))
   issues.push(...lintKeyItems(map))
+  issues.push(...lintCharacters(map))
   issues.push(...lintStoryPolls(map))
   issues.push(...lintDepart(map))
   return issues
@@ -496,6 +507,56 @@ function lintStoryPolls(map: TripMap): TripMapIssue[] {
   ;(map.events ?? []).forEach((event, index) =>
     checkBeats(event.beats, `events.${index}`, event.name),
   )
+  return issues
+}
+
+/** Characters and beat speakers (ADR 0254). */
+function lintCharacters(map: TripMap): TripMapIssue[] {
+  const issues: TripMapIssue[] = []
+  const error = (code: string, message: string, path: string) =>
+    issues.push({ severity: "error", code, message, path })
+  const characters = map.characters ?? []
+  const characterIds = new Set<string>()
+  const siteIds = new Set(map.sites.map((site) => site.id))
+
+  characters.forEach((character, index) => {
+    if (characterIds.has(character.id)) {
+      error(
+        "duplicate-character-id",
+        `Character id "${character.id}" is used more than once.`,
+        `characters.${index}.id`,
+      )
+    }
+    characterIds.add(character.id)
+    if (character.homeSiteId && !siteIds.has(character.homeSiteId)) {
+      error(
+        "unknown-character-home",
+        `${character.name} lists home site "${character.homeSiteId}", which this trip doesn't define.`,
+        `characters.${index}.homeSiteId`,
+      )
+    }
+  })
+
+  const checkBeats = (
+    beats: readonly { speaker?: string }[] | undefined,
+    pathPrefix: string,
+    name: string,
+  ) => {
+    ;(beats ?? []).forEach((beat, beatIndex) => {
+      if (!beat.speaker) return
+      if (!characterIds.has(beat.speaker)) {
+        error(
+          "unknown-speaker",
+          `${name} names speaker "${beat.speaker}", which this trip doesn't define.`,
+          `${pathPrefix}.beats.${beatIndex}.speaker`,
+        )
+      }
+    })
+  }
+
+  map.sites.forEach((site, index) => checkBeats(site.beats, `sites.${index}`, site.name))
+  map.events?.forEach((event, index) => checkBeats(event.beats, `events.${index}`, event.name))
+
   return issues
 }
 

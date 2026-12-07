@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { compareBeatAt } from "@repo/road-trip-map"
-import { beatAtBetween } from "./StoryBeatList"
+import { beatAtBetween, nextAppendedBeatAt } from "./StoryBeatList"
 
 describe("beatAtBetween", () => {
   it("picks a timing that sorts between its neighbors", () => {
@@ -20,5 +20,20 @@ describe("beatAtBetween", () => {
       expect(compareBeatAt(before, at)).toBeLessThanOrEqual(0)
       expect(compareBeatAt(at, after)).toBeLessThanOrEqual(0)
     }
+  })
+})
+
+describe("nextAppendedBeatAt", () => {
+  it("follows the chronologically last beat", () => {
+    expect(nextAppendedBeatAt([])).toBe("arrival")
+    expect(nextAppendedBeatAt([{ at: "arrival" }])).toBe(1)
+    expect(nextAppendedBeatAt([{ at: 2 }])).toBe(3)
+    expect(nextAppendedBeatAt([{ at: 239.5 }])).toBe(240)
+    expect(nextAppendedBeatAt([{ at: 240 }])).toBe(240)
+    expect(nextAppendedBeatAt([{ at: "departure" }])).toBe("departure")
+    expect(nextAppendedBeatAt([{ at: "departure" }], false)).toBe(1)
+    // Display order: timed beat is last even when authored first.
+    expect(nextAppendedBeatAt([{ at: 5 }, { at: "arrival" }])).toBe(6)
+    expect(nextAppendedBeatAt([{ at: "departure" }, { at: 2 }])).toBe("departure")
   })
 })

@@ -53,6 +53,15 @@ export function outcomeEvents(
             by: source,
           },
         ]
+      case "give-coin":
+        return [
+          {
+            type: "COINS_GIVE",
+            amount: outcome.amount,
+            to: outcome.to,
+            by: source,
+          },
+        ]
       case "apply-effect":
         return [
           {

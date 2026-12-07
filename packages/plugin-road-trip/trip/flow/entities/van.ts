@@ -81,6 +81,24 @@ export const itemsGiveHandler: FlowHandler = (acc, event, ctx) => {
   }
 }
 
+/** COINS_GIVE: the plugin credits coins after the CAS (`give-coins`), picking from who's online. */
+export const coinsGiveHandler: FlowHandler = (acc, event, ctx) => {
+  if (event.type !== "COINS_GIVE") return acc
+  if (acc.next.status !== "loaded" && acc.next.status !== "driving") return acc
+  return {
+    ...acc,
+    effects: [
+      ...acc.effects,
+      {
+        type: "give-coins",
+        amount: event.amount,
+        to: event.to,
+        pick: `${JSON.stringify(event.by)}:coins:${event.amount}:${ctx.now}:${acc.effects.length}`,
+      },
+    ],
+  }
+}
+
 /** USER_EFFECT: the plugin applies the ambient effect after the CAS (`apply-user-effect`), picking from who's online. */
 export const userEffectHandler: FlowHandler = (acc, event, ctx) => {
   if (event.type !== "USER_EFFECT") return acc

@@ -94,11 +94,14 @@ import { listSavedTripMaps, loadSavedTripMap, saveTripMapFile } from "../../trip
 import { downloadTripOverview, renderTripOverviewHtml } from "../../tripMap/tripOverview"
 import {
   addAltRoute,
+  addCharacter,
   addKeyItem,
   addLayer,
   addTripMap,
+  removeCharacter,
   removeKeyItem,
   removeTripMap,
+  updateCharacter,
   updateKeyItem,
   updateTripMap,
   moveRouteEnd,
@@ -121,6 +124,7 @@ import { NarrativeSoundsEditor } from "./NarrativeSoundsEditor"
 import { TripFlowPanel } from "./TripFlowPanel"
 import { TripLayerInspector } from "./TripLayerInspector"
 import { DraftInput } from "./DraftField"
+import { TripCharacterInspector } from "./TripCharacterInspector"
 import { TripKeyItemInspector } from "./TripKeyItemInspector"
 import { TripMapItemInspector } from "./TripMapItemInspector"
 import { TripRoadsBoard } from "./TripRoadsBoard"
@@ -312,6 +316,8 @@ function selectionStillExists(draft: TripMapInput, selection: MapSelection): boo
       return (draft.maps ?? []).some((m) => m.id === selection.id)
     case "key":
       return (draft.keyItems ?? []).some((k) => k.id === selection.id)
+    case "character":
+      return (draft.characters ?? []).some((c) => c.id === selection.id)
   }
 }
 
@@ -452,6 +458,10 @@ export function TripMapEditor() {
     selection?.kind === "map" ? draft.maps?.find((m) => m.id === selection.id) : undefined
   const selectedKey =
     selection?.kind === "key" ? draft.keyItems?.find((key) => key.id === selection.id) : undefined
+  const selectedCharacter =
+    selection?.kind === "character"
+      ? draft.characters?.find((character) => character.id === selection.id)
+      : undefined
   const selectAndScroll = (next: TrackSelection) => {
     setSelection(next)
     setScrollNonce((n) => n + 1)
@@ -1087,6 +1097,17 @@ export function TripMapEditor() {
                 >
                   🔑 Key
                 </Menu.Item>
+                <Menu.Item
+                  value="character"
+                  disabled={(draft.characters?.length ?? 0) >= 16}
+                  onClick={() => {
+                    const next = addCharacter(draft)
+                    setDraft(next.draft)
+                    setSelection({ kind: "character", id: next.characterId })
+                  }}
+                >
+                  🗣️ Character
+                </Menu.Item>
               </Menu.Content>
             </Menu.Positioner>
           </Portal>
@@ -1390,6 +1411,49 @@ export function TripMapEditor() {
           </SidebarSection>
 
           <SidebarSection
+            title={`Characters (${draft.characters?.length ?? 0})`}
+            defaultOpen={(draft.characters?.length ?? 0) > 0}
+            headerRight={
+              <Button
+                size="2xs"
+                variant="ghost"
+                disabled={(draft.characters?.length ?? 0) >= 16}
+                onClick={() => {
+                  const next = addCharacter(draft)
+                  setDraft(next.draft)
+                  setSelection({ kind: "character", id: next.characterId })
+                }}
+              >
+                + Add
+              </Button>
+            }
+          >
+            {(draft.characters?.length ?? 0) === 0 ? (
+              <Text fontSize="xs" color="fg.muted">
+                Characters speak story-beat dialogue as speech bubbles in chat. Pick one as the
+                Speaker on a beat.
+              </Text>
+            ) : (
+              <Stack gap="1">
+                {(draft.characters ?? []).map((character) => (
+                  <Button
+                    key={character.id}
+                    size="xs"
+                    variant="ghost"
+                    justifyContent="flex-start"
+                    px="1.5"
+                    onClick={() => setSelection({ kind: "character", id: character.id })}
+                  >
+                    <Text truncate>
+                      {character.icon} {character.name}
+                    </Text>
+                  </Button>
+                ))}
+              </Stack>
+            )}
+          </SidebarSection>
+
+          <SidebarSection
             title="Reference"
             open={referenceOpen}
             onOpenChange={setReferenceOpen}
@@ -1612,6 +1676,47 @@ export function TripMapEditor() {
                     onChange={(patch) => setDraft((d) => updateKeyItem(d, selectedKey.id, patch))}
                     onRemove={() => {
                       setDraft((d) => removeKeyItem(d, selectedKey.id))
+                      setSelection(null)
+                    }}
+                  />
+                ) : null}
+              </Dialog.Body>
+            </Dialog.Content>
+          </Dialog.Positioner>
+        </Portal>
+      </Dialog.Root>
+
+      <Dialog.Root
+        open={selectedCharacter != null}
+        onOpenChange={(details) => {
+          if (!details.open) setSelection(null)
+        }}
+        size="md"
+      >
+        <Portal>
+          <Dialog.Backdrop />
+          <Dialog.Positioner>
+            <Dialog.Content>
+              <Dialog.Header>
+                <Dialog.Title>
+                  {selectedCharacter
+                    ? `${selectedCharacter.icon} ${selectedCharacter.name}`
+                    : "Character"}
+                </Dialog.Title>
+                <Dialog.CloseTrigger asChild>
+                  <CloseButton size="sm" />
+                </Dialog.CloseTrigger>
+              </Dialog.Header>
+              <Dialog.Body pb="5">
+                {selectedCharacter ? (
+                  <TripCharacterInspector
+                    character={selectedCharacter}
+                    draft={draft}
+                    onChange={(patch) =>
+                      setDraft((d) => updateCharacter(d, selectedCharacter.id, patch))
+                    }
+                    onRemove={() => {
+                      setDraft((d) => removeCharacter(d, selectedCharacter.id))
                       setSelection(null)
                     }}
                   />

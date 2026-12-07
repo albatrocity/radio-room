@@ -242,8 +242,14 @@ export function buildSimTimeline(
       rows.push({
         kind: "narrate",
         at,
-        text: effect.body,
-        ...(effect.variant ? { variant: effect.variant } : effect.icon ? { variant: "site" } : {}),
+        text: effect.speaker ? `${effect.speaker.name}: ${effect.body}` : effect.body,
+        ...(effect.speaker
+          ? { variant: "dialogue" }
+          : effect.variant
+            ? { variant: effect.variant }
+            : effect.icon
+              ? { variant: "site" }
+              : {}),
       })
     } else if (effect.type === "sound") {
       rows.push({ kind: "sound", at, url: effect.url, label: soundEffectLabel(effect.url) })

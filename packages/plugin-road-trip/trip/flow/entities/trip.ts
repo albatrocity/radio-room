@@ -127,7 +127,11 @@ function arrive(
   const deadline = ctx.map.route.deadlineAt
   const closed = closeOpenWork(acc, emit)
   const narrations = site
-    ? siteBeatNarrations(site, matchingBeats(site.beats, "arrival", conditionFacts(acc.next)))
+    ? siteBeatNarrations(
+        site,
+        matchingBeats(site.beats, "arrival", conditionFacts(acc.next)),
+        ctx.map.characters,
+      )
     : []
   return {
     next: { ...closed.next, arrivedAt: ctx.now },

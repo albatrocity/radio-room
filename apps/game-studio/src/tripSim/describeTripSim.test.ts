@@ -58,4 +58,29 @@ describe("buildSimTimeline", () => {
       },
     ])
   })
+
+  it("labels spoken narrate effects as dialogue", () => {
+    expect(
+      buildSimTimeline(
+        [],
+        [
+          {
+            at: 1_000,
+            effect: {
+              type: "narrate",
+              body: "Try the jazz crate.",
+              speaker: { name: "Record Clerk", icon: "🎧" },
+            },
+          },
+        ],
+      ),
+    ).toEqual([
+      {
+        kind: "narrate",
+        at: 1_000,
+        text: "Record Clerk: Try the jazz crate.",
+        variant: "dialogue",
+      },
+    ])
+  })
 })

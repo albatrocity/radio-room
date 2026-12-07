@@ -5,6 +5,7 @@ import type {
   PhysicalMediaGive,
   SiteNarrativeSoundTrigger,
   StoryBeat,
+  TripCharacter,
   TripMap,
   TripNarrativeSoundTrigger,
   TripSite,
@@ -34,9 +35,16 @@ export type TripEffect =
   | { type: "sign"; variant: SignVariant; title: string; body?: string; icon?: string }
   /**
    * Narrative. `icon` is set only when a site's system message is `site`
-   * (ADR 0229): that line posts with the site glyph. `variant` is an alert status.
+   * (ADR 0238): that line posts with the site glyph. `variant` is an alert status.
+   * `speaker` is a baked character snapshot for dialogue (ADR 0254).
    */
-  | { type: "narrate"; body: string; variant?: SignVariant; icon?: string }
+  | {
+      type: "narrate"
+      body: string
+      variant?: SignVariant
+      icon?: string
+      speaker?: { name: string; icon?: string; imageUrl?: string }
+    }
   /** Room-wide sound effect (ADR 0240); the plugin queues it after the CAS. */
   | { type: "sound"; url: string }
   | { type: "open-shop"; siteId: string; scopeId: string }
@@ -66,6 +74,16 @@ export type TripEffect =
       physicalMedia?: PhysicalMediaGive
       to: "everyone" | "random"
       qty: number
+      pick: string
+    }
+  /**
+   * A `give-coin` outcome (ADR 0255): `amount` coins to every online traveler,
+   * or to one of them. `pick` seeds the random choice (`giveItemsRecipients`).
+   */
+  | {
+      type: "give-coins"
+      amount: number
+      to: "everyone" | "random"
       pick: string
     }
   /**
@@ -247,10 +265,35 @@ export function waitingElapsedBeatIndexes(beats: readonly StoryBeat[] | undefine
   return waiting
 }
 
-/** Format a beat's narrative as a `narrate` effect, or null if blank (ADR 0245). */
-export function beatNarrate(beat: StoryBeat, siteIcon?: string): TripEffect | null {
+/** Resolve a beat's speaker from the map roster, or undefined if missing/unknown. */
+export function resolveBeatSpeaker(
+  beat: StoryBeat,
+  characters?: readonly TripCharacter[],
+): TripCharacter | undefined {
+  if (!beat.speaker || !characters?.length) return undefined
+  return characters.find((c) => c.id === beat.speaker)
+}
+
+/** Format a beat's narrative as a `narrate` effect, or null if blank (ADR 0245 / 0254). */
+export function beatNarrate(
+  beat: StoryBeat,
+  siteIcon?: string,
+  characters?: readonly TripCharacter[],
+): TripEffect | null {
   const body = beat.narrative?.trim()
   if (!body) return null
+  const character = resolveBeatSpeaker(beat, characters)
+  if (character) {
+    return {
+      type: "narrate",
+      body,
+      speaker: {
+        name: character.name,
+        ...(character.icon ? { icon: character.icon } : {}),
+        ...(character.imageUrl ? { imageUrl: character.imageUrl } : {}),
+      },
+    }
+  }
   if (beat.narrativeVariant === "site" && siteIcon) {
     return { type: "narrate", body, icon: siteIcon }
   }
@@ -260,8 +303,18 @@ export function beatNarrate(beat: StoryBeat, siteIcon?: string): TripEffect | nu
 }
 
 /** Join non-empty narrative lines from a list of beats for recap/export. */
-export function joinBeatNarratives(beats: readonly StoryBeat[]): string | undefined {
-  const lines = beats.map((b) => b.narrative?.trim()).filter((t): t is string => Boolean(t))
+export function joinBeatNarratives(
+  beats: readonly StoryBeat[],
+  characters?: readonly TripCharacter[],
+): string | undefined {
+  const lines = beats
+    .map((b) => {
+      const body = b.narrative?.trim()
+      if (!body) return undefined
+      const speaker = resolveBeatSpeaker(b, characters)
+      return speaker ? `${speaker.name}: ${body}` : body
+    })
+    .filter((t): t is string => Boolean(t))
   return lines.length > 0 ? lines.join("\n\n") : undefined
 }
 
@@ -269,15 +322,29 @@ export function joinBeatNarratives(beats: readonly StoryBeat[]): string | undefi
  * Chat prose for a stop: the arrival narrative(s) that posted, else unconditional
  * arrival beats as a fallback.
  */
-export function siteNarrative(site: TripSite, runtime?: PostedNarratives): string | undefined {
+export function siteNarrative(
+  site: TripSite,
+  runtime?: PostedNarratives,
+  characters?: readonly TripCharacter[],
+): string | undefined {
   if (runtime) return runtime.arrivalNarrative
-  return joinBeatNarratives((site.beats ?? []).filter((b) => b.at === "arrival" && !b.when))
+  return joinBeatNarratives(
+    (site.beats ?? []).filter((b) => b.at === "arrival" && !b.when),
+    characters,
+  )
 }
 
 /** Chat prose for leaving a stop: the departure narrative(s) that posted. */
-export function siteDepartNarrative(site: TripSite, runtime?: PostedNarratives): string | undefined {
+export function siteDepartNarrative(
+  site: TripSite,
+  runtime?: PostedNarratives,
+  characters?: readonly TripCharacter[],
+): string | undefined {
   if (runtime) return runtime.departNarrative
-  return joinBeatNarratives((site.beats ?? []).filter((b) => b.at === "departure" && !b.when))
+  return joinBeatNarratives(
+    (site.beats ?? []).filter((b) => b.at === "departure" && !b.when),
+    characters,
+  )
 }
 
 export type TripNarrativeEntry = {
@@ -307,11 +374,11 @@ export function tripNarrative(
       const runtime = sites[site.id]
       const base = { siteId: site.id, name: site.name, icon: site.icon }
       const entries: TripNarrativeEntry[] = []
-      const visit = siteNarrative(site, runtime)
+      const visit = siteNarrative(site, runtime, map.characters)
       if (runtime?.visitedAt !== undefined && visit) {
         entries.push({ ...base, moment: "visit", at: runtime.visitedAt, body: visit })
       }
-      const depart = siteDepartNarrative(site, runtime)
+      const depart = siteDepartNarrative(site, runtime, map.characters)
       if (runtime?.leftAt !== undefined && depart) {
         entries.push({ ...base, moment: "depart", at: runtime.leftAt, body: depart })
       }
@@ -321,8 +388,14 @@ export function tripNarrative(
 }
 
 /** Narrate effects for a list of beats on a site. */
-export function siteBeatNarrations(site: TripSite, beats: readonly StoryBeat[]): TripEffect[] {
-  return beats.map((beat) => beatNarrate(beat, site.icon)).filter((e): e is TripEffect => e !== null)
+export function siteBeatNarrations(
+  site: TripSite,
+  beats: readonly StoryBeat[],
+  characters?: readonly TripCharacter[],
+): TripEffect[] {
+  return beats
+    .map((beat) => beatNarrate(beat, site.icon, characters))
+    .filter((e): e is TripEffect => e !== null)
 }
 
 /**
@@ -340,8 +413,9 @@ export function narrativeSounds(
 }
 
 /**
- * Who a `give-items` or `apply-user-effect` effect reaches (ADR 0230, 0247):
- * every online traveler, or one picked from them by the trip seed and `pick`.
+ * Who a `give-items`, `give-coins`, or `apply-user-effect` effect reaches
+ * (ADR 0230, 0247, 0255): every online traveler, or one picked from them by
+ * the trip seed and `pick`.
  */
 export function giveItemsRecipients(
   effect: { to: "everyone" | "random"; pick: string },
@@ -397,6 +471,23 @@ export function giveItemsSign(
   }
 }
 
+/** The road sign after a `give-coins` effect ran; null when nobody was online. */
+export function giveCoinsSign(
+  effect: Extract<TripEffect, { type: "give-coins" }>,
+  recipients: readonly string[],
+): Extract<TripEffect, { type: "sign" }> | null {
+  if (recipients.length === 0) return null
+  const what = `${effect.amount} coin${effect.amount === 1 ? "" : "s"}`
+  const who = effect.to === "everyone" ? "Everyone" : (recipients[0] ?? "Someone")
+  return {
+    type: "sign",
+    variant: "success",
+    icon: "🪙",
+    title: `${who} got ${what}`,
+    body: effect.to === "everyone" ? "Check your wallets." : `It's in ${who}'s wallet.`,
+  }
+}
+
 function formatEffectMinutes(minutes: number): string {
   if (minutes < 1) return `${Math.round(minutes * 60)}s`
   const rounded = Math.round(minutes * 10) / 10
@@ -423,10 +514,14 @@ export function userEffectSign(
 
 /** Chat meta for a `narrate` effect. An `icon` means the author picked the site message. */
 export function narrateMessageMeta(effect: Extract<TripEffect, { type: "narrate" }>): {
-  type: "site" | "prose"
+  type: "site" | "prose" | "dialogue"
   icon?: string
   status?: SignVariant
+  speaker?: { name: string; icon?: string; imageUrl?: string }
 } {
+  if (effect.speaker) {
+    return { type: "dialogue", speaker: effect.speaker }
+  }
   if (effect.icon) {
     return {
       type: "site",

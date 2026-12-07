@@ -81,6 +81,33 @@ describe("layers (ADR 0222)", () => {
     expect(sim.state.sites["hidden-falls"]).toMatchObject({ phase: "visited", revealed: true })
   })
 
+  it("posts site dialogue as a spoken narrate effect with a baked speaker", () => {
+    const sim = start(
+      branchMap((map) => {
+        map.characters = [{ id: "clerk", name: "Record Clerk", icon: "🎧" }]
+        map.sites[0]!.beats = [
+          {
+            at: "arrival",
+            narrative: "Dusty bins tonight.",
+            narrativeVariant: "site",
+            speaker: "clerk",
+          },
+        ]
+      }),
+    )
+    stepUntil(sim, () => sim.state.sites["welcome-center"]?.phase === "parked")
+    expect(
+      sim.effects.find(
+        ({ effect }) => effect.type === "narrate" && effect.body === "Dusty bins tonight.",
+      )?.effect,
+    ).toMatchObject({
+      speaker: { name: "Record Clerk", icon: "🎧" },
+    })
+    expect(sim.state.sites["welcome-center"]?.arrivalNarrative).toBe(
+      "Record Clerk: Dusty bins tonight.",
+    )
+  })
+
   it("posts the departure narrative on leave, before the departure unlock sign", () => {
     const sim = start(
       branchMap((map) => {
@@ -781,6 +808,47 @@ describe("key items and conditions (ADR 0230)", () => {
     stepUntil(random, () => random.state.sites["welcome-center"]?.phase === "parked")
     expect(once).toHaveBeenCalledTimes(1)
     expect(once.mock.calls[0]![2]).toBe(1)
+  })
+
+  it("give-coin credits wallets for everyone online or one random traveler (ADR 0255)", () => {
+    const everyone = start(
+      branchMap((map) => {
+        map.sites.find((s) => s.id === "welcome-center")!.beats!.push({
+          at: "arrival",
+          outcomes: [{ kind: "give-coin", amount: 40, to: "everyone" }],
+        })
+      }),
+    )
+    everyone.online = ["ada", "bo"]
+    const before = { ada: everyone.wallets.ada!, bo: everyone.wallets.bo!, cy: everyone.wallets.cy! }
+    stepUntil(everyone, () => everyone.state.sites["welcome-center"]?.phase === "parked")
+    expect(everyone.wallets.ada).toBe(before.ada + 40)
+    expect(everyone.wallets.bo).toBe(before.bo + 40)
+    expect(everyone.wallets.cy).toBe(before.cy)
+    expect(
+      everyone.effects.some(
+        (entry) =>
+          entry.effect.type === "give-coins" &&
+          entry.effect.amount === 40 &&
+          entry.recipients?.length === 2,
+      ),
+    ).toBe(true)
+
+    const random = start(
+      branchMap((map) => {
+        map.sites.find((s) => s.id === "welcome-center")!.beats!.push({
+          at: "arrival",
+          outcomes: [{ kind: "give-coin", amount: 15, to: "random" }],
+        })
+      }),
+    )
+    const walletsBefore = { ...random.wallets }
+    stepUntil(random, () => random.state.sites["welcome-center"]?.phase === "parked")
+    const credited = Object.keys(random.wallets).filter(
+      (userId) => (random.wallets[userId] ?? 0) > (walletsBefore[userId] ?? 0),
+    )
+    expect(credited).toHaveLength(1)
+    expect(random.wallets[credited[0]!]).toBe((walletsBefore[credited[0]!] ?? 0) + 15)
   })
 
   it("take-key removes the key from the van", () => {

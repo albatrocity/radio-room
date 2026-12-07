@@ -134,41 +134,14 @@
     },
     {
       "id": "sister-anne-s",
-      "name": "Sister Anne's",
-      "description": "A singular Kansas City establishment. Good coffee and records, with plenty of local selections.",
-      "icon": "☕️",
-      "mile": 7.2,
+      "name": "Record Barn",
+      "description": "A barn-sheltered record store focusing on country and folk music",
+      "icon": "🚜💿",
+      "mile": 10.7,
       "lore": "A charming coffee and records shop sporting one of the worst websites of all time.",
       "services": {
         "physicalMedia": {
           "picks": [
-            {
-              "source": "local",
-              "id": "1CiZxXHjsZTyJKy1pRd5gu",
-              "title": "The Love of the Game",
-              "artist": "Perfect Spiral",
-              "trackCount": 13,
-              "format": "CD"
-            },
-            {
-              "source": "local",
-              "id": "2Efjv6apwWgrJvVMcpFLUf",
-              "title": "Kountry",
-              "artist": "Don QuiKoné",
-              "year": 2024,
-              "trackCount": 2,
-              "format": "CD",
-              "lore": "A familiar face on the cover of this dusty 45, but nobody seems to have any information on it."
-            },
-            {
-              "source": "local",
-              "id": "12o6JqXuEJml60DhdU3kAu",
-              "title": "long faced daze",
-              "artist": "yeomon",
-              "year": 2020,
-              "trackCount": 12,
-              "format": "CD"
-            },
             {
               "source": "local",
               "id": "16FOtABZo4n6KDR225YiM1",
@@ -188,37 +161,6 @@
               "format": "CD"
             },
             {
-              "source": "local",
-              "id": "1Mq3K3EgX5xsoce2LRyQIe",
-              "title": "Introducing...",
-              "artist": "Fullbloods",
-              "year": 2022,
-              "trackCount": 5,
-              "format": "CD"
-            },
-            {
-              "source": "spotify",
-              "id": "2erFiJJ0G3egH1WnT3g56J",
-              "title": "Good Morning (I Love You)",
-              "artist": "Eggs on Mars",
-              "year": 2026,
-              "trackCount": 10,
-              "imageUrl": "https://i.scdn.co/image/ab67616d0000b273079cb5b4ec4d840ac8e3b049",
-              "lore": "Released 2026 on Enigmatic Brunch Records. ℗ 2026 Eggs on Mars",
-              "format": "CD"
-            },
-            {
-              "source": "spotify",
-              "id": "7l4YHawBHBxQPTOYF3dJqI",
-              "title": "The Great Conjunction",
-              "artist": "Daniel Gum",
-              "year": 2025,
-              "trackCount": 10,
-              "imageUrl": "https://i.scdn.co/image/ab67616d0000b2737f20ee7b508dcdebf8ea3171",
-              "lore": "Released 2025 on 818710 Records DK2. ℗ 2025 Daniel Gum",
-              "format": "CD"
-            },
-            {
               "source": "spotify",
               "id": "5mLANM5yc95OjojxLets8W",
               "title": "Blazing Prairie Star",
@@ -231,119 +173,178 @@
             },
             {
               "source": "spotify",
-              "id": "1lv2Q6fHwDueRrF7bBsZJB",
-              "title": "Nos",
-              "artist": "Les Marmoppes",
+              "id": "5DDHUckKY0K5nkZHO2Kngz",
+              "title": "Psychobiography",
+              "artist": "The Matchsellers",
               "year": 2025,
-              "trackCount": 1,
-              "imageUrl": "https://i.scdn.co/image/ab67616d0000b273f0eadf00a130b57b94294e9f",
-              "format": "CD",
-              "lore": "Released 2025 on Big Nip Records. ℗ 2025 Big Nip Records"
+              "trackCount": 14,
+              "imageUrl": "https://i.scdn.co/image/ab67616d0000b27354a6abf2751d3744be327b45",
+              "lore": "Released 2025 on Streichholz Records. ℗ 2025 Andrew R Morris",
+              "format": "CD"
             },
             {
-              "source": "spotify",
-              "id": "56u9nsrU3bWA3kZMTDypco",
-              "title": "Ned's Night-Hole",
-              "artist": "Ned Stacie",
-              "year": 2025,
-              "trackCount": 5,
-              "imageUrl": "https://i.scdn.co/image/ab67616d0000b273f5241e2ca464b1af438dd507",
-              "format": "TAPE",
-              "lore": "Released 2025 on Big Nip Records. ℗ 2025 Big Nip Records"
+              "source": "local",
+              "id": "1Cjr2G0pfPlbgT5OZJ1khp",
+              "title": "In Pieces",
+              "artist": "Garth Brooks",
+              "year": 1993,
+              "trackCount": 10,
+              "format": "CD"
             },
             {
-              "source": "spotify",
-              "id": "0oK6z7b8UTBXVc30oQYbyG",
-              "title": "Smile in the Mirror",
-              "artist": "joel vs joel",
-              "year": 2025,
-              "trackCount": 11,
-              "imageUrl": "https://i.scdn.co/image/ab67616d0000b273214233bd304f6e7fb821dbdb",
-              "lore": "Released 2025 on Enigmatic Brunch Records. ℗ 2025 joel vs joel",
+              "source": "local",
+              "id": "7MBffOYoRwkAV1sI9W5vb2",
+              "title": "21 Number Ones",
+              "artist": "Kenny Rogers",
+              "year": 2006,
+              "trackCount": 22,
               "format": "CD"
             },
             {
               "source": "spotify",
-              "id": "13P5OBtVwwkUycfw4aVH7W",
-              "title": "Chasm Spasm, Pt. 1",
-              "artist": "schemada",
+              "id": "6UQujMGmR5MbFsML9amCuN",
+              "title": "Grievous Angel",
+              "artist": "Gram Parsons",
+              "year": 1974,
+              "trackCount": 9,
+              "imageUrl": "https://i.scdn.co/image/ab67616d0000b2733290cfb92676fc191323fba4",
+              "lore": "Released 1974 on Rhino/Warner Records. ℗ 2008 ℗ 1974 Warner Records Inc. Marketed by Rhino Entertainment Company, a Warner Music Group Company",
+              "format": "CD"
+            },
+            {
+              "source": "spotify",
+              "id": "0bHiuso3WXpchgSlfX48uY",
+              "title": "No Other",
+              "artist": "Gene Clark",
+              "year": 1974,
+              "trackCount": 8,
+              "imageUrl": "https://i.scdn.co/image/ab67616d0000b2735ea13d1d3de281fff0b7c785",
+              "lore": "Released 1974 on 4AD. ℗ 1974 4AD Ltd",
+              "format": "CD"
+            },
+            {
+              "source": "spotify",
+              "id": "7pvtnidoCEO4BQlhIjNY7y",
+              "title": "Hard Workin' Man",
+              "artist": "Brooks & Dunn",
+              "year": 1993,
+              "trackCount": 11,
+              "imageUrl": "https://i.scdn.co/image/ab67616d0000b273cd61e14a58287b221ca18821",
+              "lore": "Released 1993 on Arista Nashville. ℗ (P) 1993 Arista Records, Inc.",
+              "format": "CD"
+            },
+            {
+              "source": "local",
+              "id": "2Efjv6apwWgrJvVMcpFLUf",
+              "title": "Kountry",
+              "artist": "Don QuiKoné",
               "year": 2024,
+              "trackCount": 2,
+              "format": "CD"
+            },
+            {
+              "source": "local",
+              "id": "6Yk8JGGLYBQJluBXfaNZnD",
+              "title": "Back In My Day...",
+              "artist": "Simple Pleasures",
+              "year": 2020,
+              "trackCount": 1,
+              "format": "45"
+            },
+            {
+              "source": "local",
+              "id": "1YMBhlHTky4km7GoHVn5Ie",
+              "title": "I'd Wear That On a T-Shirt",
+              "artist": "Nika and Ross",
+              "year": 2021,
+              "trackCount": 1,
+              "format": "45"
+            },
+            {
+              "source": "spotify",
+              "id": "53pSggIeFEzinYKx6LEUcE",
+              "title": "...Say When",
+              "artist": "Nicolette Larson",
+              "year": 1985,
+              "trackCount": 10,
+              "imageUrl": "https://i.scdn.co/image/ab67616d0000b273e5576b1bdff5737073366f85",
+              "lore": "Released 1985 on Geffen. ℗ 1985 UMG Recordings, Inc.",
+              "format": "TAPE"
+            },
+            {
+              "source": "spotify",
+              "id": "4vslpYaKUd2FnMGkZcq7vK",
+              "title": "Out Of Hand",
+              "artist": "Gary Stewart",
+              "year": 1975,
+              "trackCount": 10,
+              "imageUrl": "https://i.scdn.co/image/ab67616d0000b2736bc6d92f3a08df23436c7bc3",
+              "lore": "Released 1975 on RCA/Legacy. ℗ (P) 1975 Sony Music Entertainment",
+              "format": "LP"
+            },
+            {
+              "source": "spotify",
+              "id": "03vHLq8Zn6OMO2yaScSR8w",
+              "title": "Honky Tonk Angels",
+              "artist": "Dolly Parton, Tammy Wynette, Loretta Lynn",
+              "year": 1993,
+              "trackCount": 12,
+              "imageUrl": "https://i.scdn.co/image/ab67616d0000b273a25e424e04bdde9f452fc8d6",
+              "lore": "Released 1993 on Columbia Nashville. ℗ (P) 1993 Sony Music Entertainment",
+              "format": "CD"
+            },
+            {
+              "source": "spotify",
+              "id": "7ddhrJqVCguGmLhvffzxkA",
+              "title": "Why Not Me",
+              "artist": "The Judds",
+              "year": 1984,
+              "trackCount": 10,
+              "imageUrl": "https://i.scdn.co/image/ab67616d0000b273501fb9db222be904c7c1188c",
+              "lore": "Released 1984 on Curb Records. ℗ 1984 Curb Records, Inc.",
+              "format": "TAPE"
+            },
+            {
+              "source": "spotify",
+              "id": "6ry5iI1ik4H2DvoiWhluYh",
+              "title": "Give It Up (2008 Remaster)",
+              "artist": "Bonnie Raitt",
+              "year": 1972,
+              "trackCount": 10,
+              "imageUrl": "https://i.scdn.co/image/ab67616d0000b273e0ac4c3ecdadb568d49d85eb",
+              "lore": "Released 1972 on Rhino/Warner Records. ℗ 1972 Warner Records Inc., Marketed by Rhino Entertainment Company, a Warner Music Group Company",
+              "format": "LP"
+            },
+            {
+              "source": "spotify",
+              "id": "6F8jGix1jDe4yvmFuX1wPw",
+              "title": "Visions",
+              "artist": "Don Williams",
+              "year": 1977,
               "trackCount": 11,
-              "imageUrl": "https://i.scdn.co/image/ab67616d0000b273770aa2e86a09c1acf22cd838",
-              "lore": "Released 2024 on parkour sound records. ℗ 2024 parkour sound records",
-              "format": "CD"
-            },
-            {
-              "source": "spotify",
-              "id": "6WzKicSNdPw8rphOnYQRNr",
-              "title": "Chasm Spasm, Pt. 2",
-              "artist": "schemada",
-              "year": 2025,
-              "trackCount": 13,
-              "imageUrl": "https://i.scdn.co/image/ab67616d0000b27366bf6242a20c1a29f7762d3a",
-              "lore": "Released 2025 on parkour sound records. ℗ 2025 parkour sound records",
-              "format": "CD"
-            },
-            {
-              "source": "spotify",
-              "id": "4I9q7xNDSnFZGIhywFCY6O",
-              "title": "Superbowl",
-              "artist": "Alyssa Murray",
-              "year": 2023,
-              "trackCount": 1,
-              "imageUrl": "https://i.scdn.co/image/ab67616d0000b2739f52deef47c513c1ed76603c",
-              "format": "CD",
-              "lore": "Released 2023 on LYSSA RECORDS. ℗ 2023 LYSSA RECORDS"
-            },
-            {
-              "source": "local",
-              "id": "3RNMHh7DY7WlBCJMeWvMvS",
-              "title": "Saturday Night",
-              "artist": "Deegan Poores",
-              "trackCount": 3,
-              "format": "CD"
-            },
-            {
-              "source": "local",
-              "id": "5D10RdHxVxHAMAgjMz4Y0C",
-              "title": "Love U 2",
-              "artist": "GHOSTY",
-              "year": 2013,
-              "trackCount": 1,
-              "format": "CD"
+              "imageUrl": "https://i.scdn.co/image/ab67616d0000b273437602b913ede076eeb86611",
+              "lore": "Released 1977 on MCA Nashville. ℗ 1977 UMG Recordings, Inc.",
+              "format": "LP"
             }
           ]
         }
       },
       "shop": {
-        "offers": [
-          {
-            "definitionId": "item-shops:scratched-cd"
-          },
-          {
-            "definitionId": "item-shops:coffee"
-          },
-          {
-            "definitionId": "item-shops:matcha-latte"
-          },
-          {
-            "definitionId": "road-trip:map-local-map"
-          }
-        ],
         "title": "Sister Anne's record bins",
         "openingMessage": "Flip through and find something. There's also a bajillion CDs in the back.",
-        "sample": {
-          "count": 3,
-          "weights": "rarity"
-        },
         "buybackRate": 0.4
       },
       "revealMiles": 1,
       "beats": [
         {
           "at": "arrival",
-          "narrative": "You enter to the smell of delicious baked goods and drop coffee. You look up to the counter and spot Stick pulling his 6th espresso shot to \"see how it tastes\". ",
+          "narrative": "The van parks on the open field in front of Record Barn, a towering structure that looks like it could collapse at any moment. The staff seem unbothered.",
           "narrativeVariant": "site"
+        },
+        {
+          "at": "arrival",
+          "speaker": "character-8",
+          "narrative": "Hey y'all, hope you find what you're lookin' for. Our buyer has a pretty loose understanding of \"country and folk\", so you can direct all complaints his way."
         }
       ]
     },
@@ -808,8 +809,41 @@
           "when": {
             "has": "key-item"
           },
-          "narrative": "Jarvis points to a CD that has fallen out of the van. \"You dropped something\". After mentioning that it's useless to us, his eyes light up. \"I bet I can figure out what's on it!\" You agree to let him try and hand over the CD.",
-          "narrativeVariant": "site",
+          "narrative": "Jarvis points to a CD that has fallen out of the van. We explain it's useless to us and his eyes light up.",
+          "narrativeVariant": "site"
+        },
+        {
+          "at": 1.5,
+          "speaker": "character",
+          "narrative": "I bet I can figure out what's on it! Can I take a crack at it?",
+          "outcomes": [
+            {
+              "kind": "poll",
+              "id": "room-vote",
+              "question": "Give Jarvis the Encrypted CD?",
+              "options": [
+                {
+                  "id": "yes",
+                  "label": "Yes"
+                },
+                {
+                  "id": "no",
+                  "label": "No"
+                }
+              ],
+              "default": "no",
+              "minutes": 1
+            }
+          ]
+        },
+        {
+          "at": 2.5,
+          "speaker": "character",
+          "narrative": "Cool! I'll be right back!",
+          "when": {
+            "chose": "room-vote",
+            "option": "yes"
+          },
           "outcomes": [
             {
               "kind": "take-key",
@@ -819,19 +853,36 @@
         },
         {
           "at": 3,
-          "narrativeVariant": "site",
-          "narrative": "Jarvis glides into the shop from a back room. \"Got it!\" he proclaims. \"It was a bunch of encrypted GPS data. I went ahead and plotted them all out onto this map. Hope it's helpful to you!\"",
+          "narrative": "Got it! It was a bunch of encrypted GPS data. I went ahead and plotted them all out onto this map. Hope it's helpful to you!",
           "outcomes": [
             {
               "kind": "unlock",
               "layer": "local-tips"
+            },
+            {
+              "kind": "unlock",
+              "layer": "local-tips-4"
+            },
+            {
+              "kind": "unlock",
+              "layer": "local-tips-2"
             }
-          ]
+          ],
+          "when": {
+            "chose": "room-vote",
+            "option": "yes"
+          },
+          "speaker": "character"
         },
         {
           "at": "departure",
           "narrativeVariant": "site",
-          "narrative": "Jarvis waves his antennae as the van pulls away. \"Thanks, all, come again!\""
+          "narrative": "Jarvis waves his antennae as the van pulls away."
+        },
+        {
+          "at": "departure",
+          "narrative": "Thanks, all, come again!",
+          "speaker": "character"
         }
       ]
     },
@@ -1045,15 +1096,68 @@
           "narrativeVariant": "site"
         },
         {
+          "at": 1,
+          "narrativeVariant": "site",
+          "narrative": "Richard eyes the Encrypted CD we're carrying.",
+          "when": {
+            "has": "key-item"
+          }
+        },
+        {
+          "at": 1,
+          "speaker": "character-4",
+          "narrative": "Hey, I can take that off your hands for a fair price. Whaddya say?",
+          "outcomes": [
+            {
+              "kind": "poll",
+              "id": "room-vote",
+              "question": "Sell the Encrypted CD to Richard?",
+              "options": [
+                {
+                  "id": "yes",
+                  "label": "Yes"
+                },
+                {
+                  "id": "no",
+                  "label": "No"
+                }
+              ],
+              "default": "no",
+              "minutes": 1
+            }
+          ]
+        },
+        {
+          "at": 2,
+          "speaker": "character-4",
+          "narrative": "Pleasure doing business with you.",
+          "when": {
+            "chose": "room-vote",
+            "option": "yes"
+          },
+          "outcomes": [
+            {
+              "kind": "give-coin",
+              "amount": 20,
+              "to": "everyone"
+            }
+          ]
+        },
+        {
           "at": "departure",
           "narrativeVariant": "site",
-          "narrative": "Richard is pretty hip to the goings-on in the area. \"You all headed to that big concert at the Tyson-Verizon Palantir Center? I know a quicker way to get there than GPS usually routes. You'll take a different route here down the road a bit. Your call.\"",
+          "narrative": "Richard is pretty hip to the goings-on in the area and clues us in on an alternate route up ahead.",
           "outcomes": [
             {
               "kind": "unlock",
               "layer": "local-tips-3"
             }
           ]
+        },
+        {
+          "at": "departure",
+          "narrative": "You all headed to that big concert at the Tyson-Verizon Palantir Center? I know a quicker way to get there than GPS usually routes. You'll take a different route here down the road a bit, it'll get you there a bit quicker.",
+          "speaker": "character-4"
         }
       ]
     },
@@ -1113,8 +1217,21 @@
       "beats": [
         {
           "at": "arrival",
-          "narrative": "The van pulls up to the third unit in an otherwise abandoned strip mall. Sun-bleached promotional posters plaster the windows: most are over a decade old. We open the front door. Light spills in and illuminates Bertie, the manager, handing upside down from the ceiling. \"Hey y'all, welcome in. Please pull the door closed behind you.\" She hands out flashlights and encourages us to flip through her inventory.",
+          "narrative": "The van pulls up to the third unit in an otherwise abandoned strip mall. Sun-bleached promotional posters plaster the windows: most are over a decade old. We open the front door. Light spills in and illuminates Bertie, the manager, handing upside down from the ceiling. She hands out flashlights and encourages us to flip through her inventory.",
           "narrativeVariant": "site"
+        },
+        {
+          "at": "arrival",
+          "narrative": "Hey y'all, welcome in. Please pull the door closed behind you.",
+          "speaker": "character-2"
+        },
+        {
+          "at": 2,
+          "speaker": "character-2",
+          "narrative": "Oh hey, nice Soggy Toast shirt! You're liable to find me there after the shop closes most nights.",
+          "when": {
+            "has": "key-item-3"
+          }
         },
         {
           "at": "departure",
@@ -1242,12 +1359,16 @@
         {
           "at": "arrival",
           "narrativeVariant": "site",
-          "narrative": "The van pulls up and you enter the store. The air is thick with mold spores. A store attendant slides over, bewildered to encounter customers. A thick trail of slime trails behind her. Flustered, she addresses you: \n\n\"Oh wow...uh...we weren't expecting any customers. We haven't even listed the store online yet. But you're here so you might as well look around, right?\". She disappears behind the counter."
+          "narrative": "The van pulls up and you enter the store. The air is thick with mold spores. A store attendant slides over, bewildered to encounter customers. A thick trail of slime trails behind her. Flustered, she addresses you, then disappears behind the counter."
+        },
+        {
+          "at": "arrival",
+          "speaker": "character-3",
+          "narrative": "Oh wow...uh...we weren't expecting any customers. We haven't even listed the store online yet. But you're here so you might as well look around, right?"
         },
         {
           "at": 2,
-          "narrativeVariant": "site",
-          "narrative": "The attendant returns: \"Okay so I just got off the phone with the owner and they said you guys can have this as like, an early bird door prize or something.\"",
+          "narrative": "Okay so I just got off the phone with the owner and they said you guys can have this as like, an early bird door prize or something.",
           "outcomes": [
             {
               "kind": "give-item",
@@ -1255,16 +1376,17 @@
               "to": "everyone",
               "qty": 1
             }
-          ]
+          ],
+          "speaker": "character-3"
         }
       ]
     },
     {
       "id": "darby-s-snack-emporium",
       "name": "Darby's Snack Emporium",
-      "description": "A stop along the route.",
+      "description": "A roadside snack shop for the travel-weary",
       "icon": "🥨",
-      "mile": 15.2,
+      "mile": 17.1,
       "shop": {
         "offers": [
           {
@@ -1309,7 +1431,14 @@
       "revealMiles": 1,
       "skipPoll": {
         "leadMinutes": 1
-      }
+      },
+      "beats": [
+        {
+          "at": "arrival",
+          "speaker": "character-10",
+          "narrative": "heh heh you guys look hungry heh heh heh. buy someth'n heh heh. then you won't be hungry heh."
+        }
+      ]
     },
     {
       "id": "garage-sale",
@@ -1451,8 +1580,13 @@
       "beats": [
         {
           "at": "arrival",
-          "narrative": "You pull up to a modest ranch house with a rat sitting outside. He welcomes you as the sale winds down: \"Hey guys, I don't know how you found me but I'm kinda beat but I'd really like to get rid of this stuff. Go ahead and take what you want.\" He motions towards the giant pile of junk on his lawn.",
+          "narrative": "You pull up to a modest ranch house with a rat sitting outside. He welcomes you as the sale winds down and motions towards the giant pile of junk on his lawn.",
           "narrativeVariant": "site"
+        },
+        {
+          "at": "arrival",
+          "narrativeVariant": "site",
+          "narrative": "Hey guys, I don't know how you found me but I'm kinda beat but I'd really like to get rid of this stuff. Go ahead and take what you want."
         },
         {
           "at": "departure",
@@ -1475,6 +1609,11 @@
           "narrative": "Plenty of parking at this small standalone building surrounded by trees. You enter and are welcomed by two skunk budtenders, happy to help. No digital kiosks, no driver's license scans, just great customer service. "
         },
         {
+          "at": "arrival",
+          "narrative": "We just have the basics today, still working on beefing up our inventory.",
+          "speaker": "character-7"
+        },
+        {
           "at": "departure",
           "narrativeVariant": "site",
           "outcomes": [
@@ -1495,8 +1634,7 @@
             "definitionId": "item-shops:indica-gummies"
           }
         ],
-        "title": "Budtender counter",
-        "openingMessage": "\"We just have the basics today, still working on beefing up our inventory.\""
+        "title": "Budtender counter"
       }
     },
     {
@@ -1527,15 +1665,20 @@
         {
           "at": "arrival",
           "narrativeVariant": "site",
-          "narrative": "The van parks and we walk, single file, on the rope bridge that leads to a dimly-lit treehouse with a few shelves of product.\n\n\"Oh hey,\" says the sole sloth budtender, \"I'll be with you...real soon.\" He activates a Volcano vaporizer but struggles to get the bag on, leaving the vapor to spew in the air."
+          "narrative": "The van parks and we walk, single file, on the rope bridge that leads to a dimly-lit treehouse with a few shelves of product.\n\nThe sole bud tender notices you in the midst of operating a Volcano vaporizer. He struggles to get the bag on, leaving the vapor to spew in the air."
+        },
+        {
+          "at": "arrival",
+          "narrative": "Oh hey. I'll be with you...real soon.",
+          "speaker": "character-6"
         },
         {
           "at": 0.5,
-          "narrativeVariant": "site",
           "when": {
             "has": "key-item-2"
           },
-          "narrative": "\"Hey you guys seem like real connoisseurs, you should check out the Caviar joints I just got in.\""
+          "narrative": "Hey you guys seem like real connoisseurs, you should check out the Caviar joints I just got in.",
+          "speaker": "character-6"
         },
         {
           "at": 2,
@@ -1550,6 +1693,11 @@
               "to": "everyone"
             }
           ]
+        },
+        {
+          "at": "departure",
+          "narrative": "Oh okay. Bye.",
+          "speaker": "character-6"
         }
       ],
       "services": {
@@ -1720,6 +1868,153 @@
         }
       ],
       "parkMinutes": 6
+    },
+    {
+      "id": "the-daily-buzz",
+      "name": "The Daily Buzz",
+      "description": "A kitschy cafe with a modest book store",
+      "icon": "🐝☕️",
+      "mile": 3.5,
+      "shop": {
+        "offers": [
+          {
+            "definitionId": "item-shops:coffee",
+            "basePrice": 10
+          },
+          {
+            "definitionId": "item-shops:matcha-latte",
+            "basePrice": 10
+          },
+          {
+            "definitionId": "item-shops:tour-laminate",
+            "basePrice": 25
+          },
+          {
+            "definitionId": "road-trip:investment-advice",
+            "basePrice": 5
+          },
+          {
+            "definitionId": "road-trip:negotiating-for-dummies",
+            "basePrice": 5
+          },
+          {
+            "definitionId": "road-trip:basics-of-automobile-mechanics",
+            "basePrice": 5
+          },
+          {
+            "definitionId": "road-trip:advanced-automobile-mechanics",
+            "basePrice": 5
+          },
+          {
+            "definitionId": "road-trip:defensive-driving",
+            "basePrice": 5
+          },
+          {
+            "definitionId": "road-trip:map-local-map",
+            "basePrice": 5
+          },
+          {
+            "definitionId": "road-trip:map-local-map-2"
+          }
+        ]
+      },
+      "beats": [
+        {
+          "at": "arrival",
+          "narrative": "omg omg omg I am so sorry, our espresso machine is broken and I've been flying around this place trying to figure out who can fix it. We've just got drip and matcha today. Really really sorry. Everything is marked down. God this is such a disaster.",
+          "speaker": "character-9"
+        },
+        {
+          "at": "departure",
+          "speaker": "character-9",
+          "narrative": "okay thank you so much, really sorry, please come again. Again, really sorry!"
+        }
+      ]
+    },
+    {
+      "id": "soggy-toast",
+      "name": "Soggy Toast",
+      "description": "A real dive, not one of those new manufactured ones",
+      "icon": "🍻",
+      "mile": 24,
+      "beats": [
+        {
+          "at": "arrival",
+          "narrativeVariant": "site",
+          "narrative": "The van parks and we file in. It's a small building with an L-shaped bar. There are no TVs in sight. The bartender looks stunned to see so many people coming in at once."
+        },
+        {
+          "at": "arrival",
+          "narrative": "Uh...what'll it be?",
+          "speaker": "character-11"
+        },
+        {
+          "at": 3,
+          "narrativeVariant": "site",
+          "narrative": "The bartender seems to have taken a liking to us."
+        },
+        {
+          "at": 3.2,
+          "speaker": "character-11",
+          "narrative": "You guys are alright. Since it's your first time, and I'm feelin' pretty generous today, here's some merch. On the house. Guess you'll have to fight over it.",
+          "outcomes": [
+            {
+              "kind": "give-key",
+              "key": "key-item-3",
+              "narrative": "The van gains a Soggy Toast shirt."
+            }
+          ]
+        },
+        {
+          "at": "departure",
+          "speaker": "character-11",
+          "narrative": "See ya next time."
+        }
+      ],
+      "layer": "local-tips-4"
+    },
+    {
+      "id": "suds-with-buds",
+      "name": "Suds with Buds",
+      "description": "A watering hole of brotherly love",
+      "icon": "🍻",
+      "mile": 68.7,
+      "beats": [
+        {
+          "at": "arrival",
+          "when": {
+            "has": "key-item-3"
+          },
+          "speaker": "character-12",
+          "narrative": "Oh hell no. Anybody who associates with that asshole Sid is _not_ welcome here. Beat it.",
+          "outcomes": [
+            {
+              "kind": "depart"
+            }
+          ]
+        },
+        {
+          "at": "arrival",
+          "when": {
+            "not": {
+              "has": "key-item-3"
+            }
+          },
+          "speaker": "character-12",
+          "narrative": "Lookin' good, fam. Belly up and I'll get your whistles wet."
+        },
+        {
+          "at": "departure",
+          "speaker": "character-12",
+          "narrative": "Later.",
+          "when": {
+            "not": {
+              "has": "key-item-3"
+            }
+          }
+        }
+      ],
+      "layer": "local-tips-4"
     }
   ],
   "events": [
@@ -1911,6 +2206,14 @@
       "id": "local-tips-3",
       "name": "Señor Prawn's Shortcut",
       "icon": "🗺️"
+    },
+    {
+      "id": "local-tips-4",
+      "name": "Dive Bars",
+      "icon": "🍺🍸",
+      "maps": [
+        "local-map-2"
+      ]
     }
   ],
   "keyItems": [
@@ -1924,14 +2227,99 @@
       "id": "key-item-2",
       "name": "Delightful aroma",
       "icon": "👃"
+    },
+    {
+      "id": "key-item-3",
+      "name": "Soggy Toast Shirt",
+      "icon": "👕",
+      "description": "A fairly unimaginative shirt with the words \"Soggy Toast\" across the front, as if that's supposed to mean anything to anyone."
     }
   ],
   "maps": [
     {
       "id": "local-map",
-      "name": "Five Star Dispensaries",
+      "name": "Five Star Dispensaries Map",
       "icon": "🗺️⭐️🌳",
       "coinValue": 25
+    },
+    {
+      "id": "local-map-2",
+      "name": "Local Dive Bars Map",
+      "icon": "🗺️",
+      "coinValue": 25
+    }
+  ],
+  "characters": [
+    {
+      "id": "character",
+      "name": "Jarvis",
+      "icon": "🐌",
+      "homeSiteId": "jarvis-electronics"
+    },
+    {
+      "id": "character-2",
+      "name": "Bertie",
+      "icon": "🦇"
+    },
+    {
+      "id": "character-3",
+      "name": "Emily",
+      "icon": "🐌",
+      "homeSiteId": "record-shop-3"
+    },
+    {
+      "id": "character-4",
+      "name": "Richard Prawn",
+      "icon": "🦐",
+      "homeSiteId": "richard-prawn-s-super-pawn"
+    },
+    {
+      "id": "character-5",
+      "name": "Sergio",
+      "icon": "🐀",
+      "homeSiteId": "garage-sale"
+    },
+    {
+      "id": "character-6",
+      "name": "Cliff",
+      "icon": "🦥",
+      "homeSiteId": "we-love-you-calyptus"
+    },
+    {
+      "id": "character-7",
+      "name": "Alice",
+      "icon": "🦨",
+      "homeSiteId": "hidden-forest-farms"
+    },
+    {
+      "id": "character-8",
+      "name": "Beatrice",
+      "icon": "🐷",
+      "homeSiteId": "sister-anne-s"
+    },
+    {
+      "id": "character-9",
+      "name": "Ben",
+      "icon": "🐝",
+      "homeSiteId": "the-daily-buzz"
+    },
+    {
+      "id": "character-10",
+      "name": "Grant",
+      "icon": "🦛",
+      "homeSiteId": "darby-s-snack-emporium"
+    },
+    {
+      "id": "character-11",
+      "name": "Sid",
+      "icon": "🦎",
+      "homeSiteId": "soggy-toast"
+    },
+    {
+      "id": "character-12",
+      "name": "Chuck",
+      "icon": "🦊",
+      "homeSiteId": "suds-with-buds"
     }
   ]
 }

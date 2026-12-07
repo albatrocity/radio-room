@@ -403,6 +403,16 @@ export const tripOutcomeSchema = z
       qty: z.number().int().min(1).max(GIVE_ITEM_MAX_QTY).default(1),
       when: outcomeWhenSchema,
     }),
+    /**
+     * Credit coins to online travelers (ADR 0255): every online room user, or
+     * one of them at random. Earn scale and positive coin modifiers apply.
+     */
+    z.object({
+      kind: z.literal("give-coin"),
+      amount: z.number().int().min(1).max(100_000),
+      to: z.enum(["everyone", "random"]),
+      when: outcomeWhenSchema,
+    }),
     /** Apply a timed ambient UI effect to online travelers (ADR 0247). */
     z.object({
       kind: z.literal("apply-effect"),
@@ -691,6 +701,8 @@ export const eventBeatSchema = z.object({
   when: tripConditionSchema.optional(),
   narrative: z.string().min(1).max(2000).optional(),
   narrativeVariant: narrativeVariantSchema.optional(),
+  /** Character id from `map.characters`; posts as dialogue (ADR 0254). */
+  speaker: siteIdSchema.optional(),
   outcomes: tripOutcomesSchema.optional(),
 })
 export type EventBeat = z.infer<typeof eventBeatSchema>
@@ -701,6 +713,8 @@ export const siteBeatSchema = z.object({
   when: tripConditionSchema.optional(),
   narrative: z.string().min(1).max(2000).optional(),
   narrativeVariant: siteNarrativeVariantSchema.optional(),
+  /** Character id from `map.characters`; posts as dialogue (ADR 0254). */
+  speaker: siteIdSchema.optional(),
   outcomes: tripOutcomesSchema.optional(),
 })
 export type SiteBeat = z.infer<typeof siteBeatSchema>
@@ -862,6 +876,23 @@ export const tripKeyItemSchema = z.object({
 })
 export type TripKeyItem = z.infer<typeof tripKeyItemSchema>
 
+/**
+ * A named speaker for story-beat dialogue (ADR 0254). Portrait is a still
+ * (`imageUrl`) or the `icon`; no 3D model. `homeSiteId` is editor grouping only.
+ */
+export const TRIP_CHARACTER_DEFAULT_ICON = "🗣️"
+export const TRIP_CHARACTERS_MAX = 16
+
+export const tripCharacterSchema = z.object({
+  id: siteIdSchema,
+  name: z.string().min(1).max(40),
+  icon: z.string().min(1).max(16).default(TRIP_CHARACTER_DEFAULT_ICON),
+  imageUrl: httpsUrlSchema.optional(),
+  /** Optional site this character is associated with in the editor. */
+  homeSiteId: siteIdSchema.optional(),
+})
+export type TripCharacter = z.infer<typeof tripCharacterSchema>
+
 export const junctionDecisionSchema = z.enum(["take", "stay"])
 export type JunctionDecision = z.infer<typeof junctionDecisionSchema>
 
@@ -984,6 +1015,8 @@ export const tripMapSchema = z.object({
   routes: z.array(tripAltRouteSchema).max(8).optional(),
   maps: z.array(tripMapItemSchema).max(16).optional(),
   keyItems: z.array(tripKeyItemSchema).max(16).optional(),
+  /** Named speakers for beat dialogue (ADR 0254). */
+  characters: z.array(tripCharacterSchema).max(TRIP_CHARACTERS_MAX).optional(),
   /**
    * Sound effects queued on trip departure (ADR 0240). Trigger is only
    * `departure`; an arrival clip belongs on the destination site.

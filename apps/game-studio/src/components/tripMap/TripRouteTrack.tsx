@@ -26,6 +26,7 @@ export type TrackSelection =
   | { kind: "layer"; id: string }
   | { kind: "map"; id: string }
   | { kind: "key"; id: string }
+  | { kind: "character"; id: string }
   | null
 
 type Props = {

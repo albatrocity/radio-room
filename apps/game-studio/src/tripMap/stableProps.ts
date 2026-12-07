@@ -8,12 +8,18 @@ import type { TripMapInput } from "@repo/road-trip-map"
  */
 
 /** The parts of the draft a card's subtree reads (layer, route, key, and map pickers). */
-export type TripCardDraft = Pick<TripMapInput, "keyItems" | "layers" | "routes" | "maps">
+export type TripCardDraft = Pick<
+  TripMapInput,
+  "keyItems" | "characters" | "layers" | "routes" | "maps"
+>
 
 /** A `TripCardDraft` whose identity changes only when one of its lists does. */
 export function useCardDraft(draft: TripMapInput): TripCardDraft {
-  const { keyItems, layers, routes, maps } = draft
-  return useMemo(() => ({ keyItems, layers, routes, maps }), [keyItems, layers, routes, maps])
+  const { keyItems, characters, layers, routes, maps } = draft
+  return useMemo(
+    () => ({ keyItems, characters, layers, routes, maps }),
+    [keyItems, characters, layers, routes, maps],
+  )
 }
 
 /**

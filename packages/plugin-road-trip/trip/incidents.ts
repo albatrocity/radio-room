@@ -379,7 +379,7 @@ function beginIncident(acc: Acc, rawCtx: TransitionContext, queued: QueuedIncide
     ...(body ? { body } : {}),
   }
   const startNarrations = matchingBeats(event.beats, "arrival", conditionFacts(acc.next))
-    .map((beat) => beatNarrate(beat))
+    .map((beat) => beatNarrate(beat, undefined, ctx.map.characters))
     .filter((e): e is TripEffect => e !== null)
   return {
     next: entered.next,
@@ -398,7 +398,7 @@ function noteEvent(
 ): Acc {
   const facts = conditionFacts(acc.next)
   const startNarrations = matchingBeats(event.beats, "arrival", facts)
-    .map((beat) => beatNarrate(beat))
+    .map((beat) => beatNarrate(beat, undefined, ctx.map.characters))
     .filter((e): e is TripEffect => e !== null)
   const armed = startBeats(acc.next, event, ctx.now)
   let cur: Acc = { ...acc, next: armed }
@@ -860,7 +860,15 @@ function finishIncident(
   }
   log.push(incidentEntry(incident, "cleared", incident.refuels ? { refueled: true } : {}))
   const departBeats = event ? matchingBeats(event.beats, "departure", departFacts) : []
+  const unspokenDepart: typeof departBeats = []
   for (const beat of departBeats) {
+    // Spoken departure lines post as dialogue bubbles; only narrator lines fill the sign (ADR 0254).
+    const spoken = beatNarrate(beat, undefined, ctx.map.characters)
+    if (spoken?.speaker) {
+      effects.push(spoken)
+    } else {
+      unspokenDepart.push(beat)
+    }
     if (beat.outcomes?.length && event) {
       const applied = flow({ next: state, log: [], effects: [] }, ctx, {
         type: "APPLY_OUTCOMES",
@@ -872,7 +880,9 @@ function finishIncident(
       effects.push(...applied.effects)
     }
   }
-  const clearedBody = joinBeatNarratives(departBeats) ?? (event ? undefined : incident.clearedNarrative)
+  const clearedBody =
+    joinBeatNarratives(unspokenDepart, ctx.map.characters) ??
+    (event ? undefined : incident.clearedNarrative)
   if (!options.quiet && state.status === "driving" && liveBlockers(state, ctx.now).length === 0) {
     effects.push(
       clearedBody
@@ -945,7 +955,7 @@ export function fireBeat(target: BeatRunTarget, index: number): Transition {
       (run.waiting?.some((i) => !fired.includes(i)) ?? false) ||
       Object.keys(run.votes ?? {}).length > 0
     const keep = pending || run.armed.some((i) => !fired.includes(i))
-    const narrative = beatNarrate(beat, site?.icon)
+    const narrative = beatNarrate(beat, site?.icon, ctx.map.characters)
     let acc: Acc = {
       next: {
         ...state,
@@ -1110,6 +1120,7 @@ function towArrived(
   const narrations = siteBeatNarrations(
     site,
     matchingBeats(site.beats, "arrival", conditionFacts(state)),
+    ctx.map.characters,
   )
   if (narrations.length) effects.push(...narrations)
   effects.push(...narrativeSounds(site, "arrival"))

@@ -288,8 +288,8 @@ export const siteEntity: FlowEntity<SitePhase, SiteMachineEvent> = {
       const arrivalBeats = matchingBeats(site.beats, "arrival", facts)
       const armed = armedElapsedBeatIndexes(site.beats, facts)
       const waiting = waitingElapsedBeatIndexes(site.beats)
-      const arrivalNarrations = siteBeatNarrations(site, arrivalBeats)
-      const marked = markVisited(acc, ctx, site, joinBeatNarratives(arrivalBeats))
+      const arrivalNarrations = siteBeatNarrations(site, arrivalBeats, ctx.map.characters)
+      const marked = markVisited(acc, ctx, site, joinBeatNarratives(arrivalBeats, ctx.map.characters))
       const parked =
         event.type === "SITE_ARRIVE" && from === "stopping"
           ? parkAt(marked, ctx, site, {
@@ -353,13 +353,13 @@ export const siteEntity: FlowEntity<SitePhase, SiteMachineEvent> = {
         const site = findSite(ctx.map, id)
         if (!site || isDestination(site)) return patchSite(cur, id, { leftAt: ctx.now })
         const departBeats = matchingBeats(site.beats, "departure", facts)
-        const departNarrative = joinBeatNarratives(departBeats)
+        const departNarrative = joinBeatNarratives(departBeats, ctx.map.characters)
         cur = patchSite(cur, id, {
           leftAt: ctx.now,
           ...(departNarrative !== undefined ? { departNarrative } : {}),
         })
         for (const beat of departBeats) {
-          const line = beatNarrate(beat, site.icon)
+          const line = beatNarrate(beat, site.icon, ctx.map.characters)
           if (line) cur = { ...cur, effects: [...cur.effects, line] }
           if (beat.outcomes?.length) {
             cur = emit(cur, {
@@ -377,7 +377,7 @@ export const siteEntity: FlowEntity<SitePhase, SiteMachineEvent> = {
       const before = acc.next.sites[id]
       if (!site || !before) return acc
       const arrivalBeats = matchingBeats(site.beats, "arrival", conditionFacts(acc.next))
-      const marked = markVisited(acc, ctx, site, joinBeatNarratives(arrivalBeats))
+      const marked = markVisited(acc, ctx, site, joinBeatNarratives(arrivalBeats, ctx.map.characters))
       const logged = before.revealed
         ? marked
         : {
