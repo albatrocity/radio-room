@@ -1,6 +1,7 @@
 import { isDestination, sortedSites } from "./derive"
 import type {
   ChoiceOption,
+  EventFamily,
   EventResolution,
   IncidentId,
   TripEvent,
@@ -219,6 +220,10 @@ export type IncidentStepContext = {
   parts: readonly string[]
   /** Van books read this trip (ADR 0228). */
   knowledge?: VanKnowledge
+  /** Extra immunities from live `van-effect` grants (ADR 0251). */
+  immunities?: EventFamily[]
+  /** Live headway grant folded with any installed horn (ADR 0251). */
+  headway?: { factor: number; durationScale: number } | null
 }
 
 const FUND_DEFAULTS: Record<IncidentFundPurpose, { provider: string; waivable: boolean }> = {
@@ -230,6 +235,18 @@ const FUND_DEFAULTS: Record<IncidentFundPurpose, { provider: string; waivable: b
 
 function minutesMs(minutes: number): number {
   return Math.round(minutes * 60_000)
+}
+
+/** Best of an installed horn and a live headway grant (highest crawl, shortest share). */
+function foldHeadway(
+  part: { factor: number; durationScale: number } | null,
+  grant: { factor: number; durationScale: number } | null,
+): { factor: number; durationScale: number } | null {
+  if (!part && !grant) return null
+  return {
+    factor: Math.max(part?.factor ?? 0, grant?.factor ?? 0),
+    durationScale: Math.min(part?.durationScale ?? 1, grant?.durationScale ?? 1),
+  }
 }
 
 function fundBaseCost(map: TripMap, purpose: IncidentFundPurpose): number {
@@ -370,7 +387,8 @@ export function compileEventSteps(
   }
   const family = event.family ?? "none"
   const van = compileVan(ctx.parts)
-  if (van.immunities.includes(family)) return []
+  const immunities = [...van.immunities, ...(ctx.immunities ?? [])]
+  if (immunities.includes(family)) return []
   const chain = event.resolution ?? []
   const itemsOf = (entry: Extract<EventResolution, { kind: "item" }>) =>
     entry.items ?? itemsResolving(family)
@@ -378,7 +396,10 @@ export function compileEventSteps(
   // A slowdown hosts the event's choice; the van crawls while the room votes.
   const hosted = effect.kind === "slow" ? eventChoice(event) : undefined
   if (effect.kind === "slow") {
-    const jam = family === "jam" ? van.jam : null
+    const jam =
+      family === "jam"
+        ? foldHeadway(van.jam, ctx.headway ?? null)
+        : null
     const drivingFactor =
       family === "jam" && (ctx.knowledge?.["defensive-driving"] ?? 0) >= 1
         ? BOOK_BUFFS.defensiveDrivingJamFactor
@@ -435,7 +456,12 @@ export function knowledgeCredit(
   const series = SERIES_BY_FAMILY[event.family ?? "none"]
   if (!series || !ctx.knowledge?.[series]) return null
   const withBook = compileEventSteps(map, event, ctx)
-  const without = compileEventSteps(map, event, { mile: ctx.mile, parts: ctx.parts })
+  const without = compileEventSteps(map, event, {
+    mile: ctx.mile,
+    parts: ctx.parts,
+    ...(ctx.immunities ? { immunities: ctx.immunities } : {}),
+    ...(ctx.headway !== undefined ? { headway: ctx.headway } : {}),
+  })
   return JSON.stringify(withBook) === JSON.stringify(without) ? null : series
 }
 

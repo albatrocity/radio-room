@@ -36,6 +36,11 @@ const STRIP_TRACK_PX = OUTLINE_STRIP_HEIGHT_PX - 16
 
 /** Scroll-derived presentation. No user toggle — the strip is the sticky overview. */
 type OutlineMode = "expanded" | "strip"
+/**
+ * The compact sticky strip is paused while the vertical minimap is the
+ * comparison. The expanded overview stays in the page.
+ */
+const STICKY_STRIP_ENABLED = false
 /** Same as the editor `SimpleGrid` `gap="4"`, so the sidebar clears the mini overview. */
 const MINI_SIDEBAR_GAP = "var(--chakra-spacing-4, 1rem)"
 
@@ -112,10 +117,8 @@ type Props = {
 
 /**
  * The trip outline: full timeline (zoom, drag pins, gas curve) in a tall
- * in-flow slot, then a short sticky strip once the roads board reaches it —
- * same component, no second copy. The slot height never changes, so the board
- * does not shift. The strip keeps route lines, small stop marks, and the
- * visible-mile band.
+ * in-flow slot. The same component can pin a short sticky strip once the roads
+ * board reaches it (`STICKY_STRIP_ENABLED`); that strip is off for now.
  */
 export function TripOutline({
   draft,
@@ -161,7 +164,8 @@ export function TripOutline({
   // Mode is a pure function of scroll: expanded stays in flow; once the roads
   // board reaches the overview, pin a short strip. A machine would only name
   // this same derivation — there is no user-driven mode to transition.
-  const mode: OutlineMode = boardTall && boardAtOverview ? "strip" : "expanded"
+  const mode: OutlineMode =
+    STICKY_STRIP_ENABLED && boardTall && boardAtOverview ? "strip" : "expanded"
   const strip = mode === "strip"
   const modeRef = useRef<OutlineMode>("expanded")
   modeRef.current = mode

@@ -318,6 +318,37 @@ const eventMinutesSchema = z.number().positive().max(60)
 /** Applied only when this holds as the outcome list starts (ADR 0230). */
 const outcomeWhenSchema = tripConditionSchema.optional()
 
+/**
+ * Timed van grants from story beats (ADR 0251). Matches lasting effects
+ * installed parts compile to in `compileVan`, plus engine immunity.
+ */
+export const vanEffectKindSchema = z.enum([
+  "speed",
+  "economy",
+  "immune",
+  "headway",
+  "waive-fee",
+])
+export type VanEffectKind = z.infer<typeof vanEffectKindSchema>
+export const VAN_EFFECT_KINDS = vanEffectKindSchema.options
+
+/** Event families a beat can grant immunity to (`none` is never immune). */
+export const vanImmuneFamilySchema = z.enum(["jam", "flat", "engine"])
+export type VanImmuneFamily = z.infer<typeof vanImmuneFamilySchema>
+
+/** Speed/economy multiplier: boost or penalty, never a no-op. */
+const vanRateFactorSchema = z
+  .number()
+  .gt(0)
+  .lte(4)
+  .refine((n) => n !== 1, { message: "factor must not be 1" })
+
+/** Headway crawl floor and duration share (Obnoxious Horn defaults: 0.55 / 0.75). */
+const vanHeadwayFactorSchema = z.number().gt(0).lte(1)
+const vanHeadwayDurationScaleSchema = z.number().gt(0).lte(1)
+
+const vanEffectLabelSchema = z.string().min(1).max(40).optional()
+
 export const giveMediaConditionSchema = z.enum(["mint", "good", "poor"])
 export type GiveMediaCondition = z.infer<typeof giveMediaConditionSchema>
 
@@ -379,6 +410,24 @@ export const tripOutcomeSchema = z
       to: z.enum(["everyone", "random"]),
       when: outcomeWhenSchema,
     }),
+    /**
+     * Timed grant on the van (ADR 0251): speed, economy, immunity, headway
+     * through traffic, or a waived roadside/tow fee. Fields depend on `effect`.
+     */
+    z.object({
+      kind: z.literal("van-effect"),
+      effect: vanEffectKindSchema,
+      /** `speed` / `economy` / `headway`. */
+      factor: z.number().gt(0).lte(4).optional(),
+      /** `headway` only: share of the jam's authored duration. */
+      durationScale: z.number().gt(0).lte(1).optional(),
+      /** `immune` only. */
+      family: vanImmuneFamilySchema.optional(),
+      minutes: eventMinutesSchema,
+      /** Van-tab and immunity-sign copy. */
+      label: vanEffectLabelSchema,
+      when: outcomeWhenSchema,
+    }),
   ])
   .superRefine((val, ctx) => {
     if (val.kind === "apply-effect") {
@@ -388,6 +437,106 @@ export const tripOutcomeSchema = z
           code: z.ZodIssueCode.custom,
           path: ["stacks"],
           message: `${val.effect} stacks at most ${max} time${max === 1 ? "" : "s"}`,
+        })
+      }
+      return
+    }
+    if (val.kind === "van-effect") {
+      if (val.effect === "speed" || val.effect === "economy") {
+        const parsed = vanRateFactorSchema.safeParse(val.factor)
+        if (!parsed.success) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ["factor"],
+            message: parsed.error.issues[0]?.message ?? "invalid factor",
+          })
+        }
+        if (val.durationScale !== undefined) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ["durationScale"],
+            message: `${val.effect} does not take durationScale`,
+          })
+        }
+        if (val.family !== undefined) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ["family"],
+            message: `${val.effect} does not take family`,
+          })
+        }
+        return
+      }
+      if (val.effect === "headway") {
+        const factor = vanHeadwayFactorSchema.safeParse(val.factor)
+        if (!factor.success) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ["factor"],
+            message: "headway factor must be > 0 and ≤ 1",
+          })
+        }
+        const scale = vanHeadwayDurationScaleSchema.safeParse(val.durationScale)
+        if (!scale.success) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ["durationScale"],
+            message: "headway durationScale must be > 0 and ≤ 1",
+          })
+        }
+        if (val.family !== undefined) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ["family"],
+            message: "headway does not take family",
+          })
+        }
+        return
+      }
+      if (val.effect === "immune") {
+        if (val.family === undefined) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ["family"],
+            message: "immune requires family",
+          })
+        }
+        if (val.factor !== undefined) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ["factor"],
+            message: "immune does not take factor",
+          })
+        }
+        if (val.durationScale !== undefined) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ["durationScale"],
+            message: "immune does not take durationScale",
+          })
+        }
+        return
+      }
+      // waive-fee
+      if (val.factor !== undefined) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["factor"],
+          message: "waive-fee does not take factor",
+        })
+      }
+      if (val.durationScale !== undefined) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["durationScale"],
+          message: "waive-fee does not take durationScale",
+        })
+      }
+      if (val.family !== undefined) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["family"],
+          message: "waive-fee does not take family",
         })
       }
       return

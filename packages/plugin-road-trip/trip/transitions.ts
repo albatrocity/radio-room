@@ -226,6 +226,15 @@ export function expireBlocker(blockerId: string): Transition {
   }
 }
 
+/** Drop a timed `van-effect` grant once its `until` is due (ADR 0251). */
+export function expireGrant(grantId: string): Transition {
+  return (state, ctx) => {
+    const grant = state.grants.find((g) => g.id === grantId)
+    if (!grant || grant.until > ctx.now) return null
+    return { next: { ...state, grants: state.grants.filter((g) => g.id !== grantId) } }
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Funds (D15–D18) and fuel (M2)
 // ---------------------------------------------------------------------------

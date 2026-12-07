@@ -1,4 +1,5 @@
 import {
+  EVENT_FAMILY_LABELS,
   USER_EFFECT_CATALOG,
   userEffectStacks,
   compareBeatAt,
@@ -187,6 +188,32 @@ function describeOutcomeHtml(
       const stacks = userEffectStacks(outcome)
       const label = `${info.icon} ${info.label}${info.maxStacks > 1 ? ` ×${stacks}` : ""}`
       body = `<span class="outcome-pill">${esc(label)} (${outcome.minutes} min)</span> to ${esc(recipient)}`
+      break
+    }
+    case "van-effect": {
+      const mins = `${outcome.minutes} min`
+      const named = outcome.label ? `${outcome.label}: ` : ""
+      let label: string
+      switch (outcome.effect) {
+        case "speed":
+          label = `${named}Speed ×${outcome.factor} (${mins})`
+          break
+        case "economy":
+          label = `${named}Fuel ×${outcome.factor} (${mins})`
+          break
+        case "immune":
+          label = `${named}Immune to ${EVENT_FAMILY_LABELS[outcome.family ?? "flat"]} (${mins})`
+          break
+        case "headway": {
+          const pct = Math.round((outcome.durationScale ?? 1) * 100)
+          label = `${named}Headway ×${outcome.factor}, ${pct}% as long (${mins})`
+          break
+        }
+        case "waive-fee":
+          label = `${named}Fees waived (${mins})`
+          break
+      }
+      body = `<span class="outcome-pill">${esc(label)}</span>`
       break
     }
   }

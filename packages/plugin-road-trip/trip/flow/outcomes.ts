@@ -64,6 +64,21 @@ export function outcomeEvents(
             by: source,
           },
         ]
+      case "van-effect":
+        return [
+          {
+            type: "VAN_EFFECT",
+            effect: outcome.effect,
+            minutes: outcome.minutes,
+            ...(outcome.factor !== undefined ? { factor: outcome.factor } : {}),
+            ...(outcome.durationScale !== undefined
+              ? { durationScale: outcome.durationScale }
+              : {}),
+            ...(outcome.family !== undefined ? { family: outcome.family } : {}),
+            ...(outcome.label !== undefined ? { label: outcome.label } : {}),
+            by: source,
+          },
+        ]
     }
   })
 }

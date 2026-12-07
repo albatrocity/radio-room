@@ -95,6 +95,17 @@ export type TripFlowEvent =
       to: "everyone" | "random"
       by: OutcomeSource
     }
+  /** Apply a timed van grant from a `van-effect` outcome (ADR 0251). */
+  | {
+      type: "VAN_EFFECT"
+      effect: import("@repo/road-trip-map").VanEffectKind
+      minutes: number
+      factor?: number
+      durationScale?: number
+      family?: import("@repo/road-trip-map").VanImmuneFamily
+      label?: string
+      by: OutcomeSource
+    }
   // Votes (target-agnostic)
   | { type: "VOTE_OPENED"; target: VoteTarget; pollId: string; optionIds: string[] }
   | { type: "VOTE_DEFERRED"; target: VoteTarget; retryAt: number }
@@ -159,6 +170,8 @@ export const FLOW_EVENT_DOCS: Record<TripFlowEventType, string> = {
     "A give-item outcome: the plugin hands the item to every online traveler, or one at random.",
   USER_EFFECT:
     "An apply-effect outcome: the plugin applies an ambient timed UI effect to every online traveler, or one at random.",
+  VAN_EFFECT:
+    "A van-effect outcome: a timed speed, economy, immunity, headway, or fee-waiver grant on the van.",
   VOTE_OPENED: "The plugin opened the room poll.",
   VOTE_DEFERRED: "Another poll holds the room; retry later.",
   VOTE_CLOSED: "The vote closes with a tally, or with no poll (the default wins).",
@@ -166,5 +179,5 @@ export const FLOW_EVENT_DOCS: Record<TripFlowEventType, string> = {
   CHOICE_DECIDED:
     "An event choice's winner: its outcomes and narrative apply, then the step advances.",
   APPLY_OUTCOMES:
-    "Expanded by outcomes.ts: each outcome whose `when` held as the list started becomes LAYER_UNLOCK, LAYER_LOCK, DIVERT, KEY_GIVE, KEY_TAKE, or ITEMS_GIVE.",
+    "Expanded by outcomes.ts: each outcome whose `when` held as the list started becomes LAYER_UNLOCK, LAYER_LOCK, DIVERT, KEY_GIVE, KEY_TAKE, ITEMS_GIVE, USER_EFFECT, or VAN_EFFECT.",
 }

@@ -73,6 +73,11 @@ export function describeSimEvent(event: SimEvent, map: TripMap, state: TripState
       if (blocker?.kind === "fund") return "Fund closes"
       return "Hold ends"
     }
+    case "factor": {
+      const grant = state.grants.find((g) => g.id === payload?.grantId)
+      const label = grant?.label ?? grant?.effect ?? "van effect"
+      return `Van effect ends: ${label}`
+    }
   }
 }
 

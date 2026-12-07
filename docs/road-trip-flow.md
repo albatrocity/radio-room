@@ -45,12 +45,13 @@ Ownership rules (enforced by `trip/flow/architecture.test.ts`):
 | `KEY_TAKE` | key machine | A take-key outcome: the key leaves the van. |
 | `ITEMS_GIVE` | handler | A give-item outcome: the plugin hands the item to every online traveler, or one at random. |
 | `USER_EFFECT` | handler | An apply-effect outcome: the plugin applies an ambient timed UI effect to every online traveler, or one at random. |
+| `VAN_EFFECT` | handler | A van-effect outcome: a timed speed, economy, immunity, headway, or fee-waiver grant on the van. |
 | `VOTE_OPENED` | vote machine | The plugin opened the room poll. |
 | `VOTE_DEFERRED` | vote machine | Another poll holds the room; retry later. |
 | `VOTE_CLOSED` | vote machine | The vote closes with a tally, or with no poll (the default wins). |
 | `VOTE_CANCEL` | vote machine | The poll closes without a decision. |
 | `CHOICE_DECIDED` | handler | An event choice's winner: its outcomes and narrative apply, then the step advances. |
-| `APPLY_OUTCOMES` | handler | Expanded by outcomes.ts: each outcome whose `when` held as the list started becomes LAYER_UNLOCK, LAYER_LOCK, DIVERT, KEY_GIVE, KEY_TAKE, or ITEMS_GIVE. |
+| `APPLY_OUTCOMES` | handler | Expanded by outcomes.ts: each outcome whose `when` held as the list started becomes LAYER_UNLOCK, LAYER_LOCK, DIVERT, KEY_GIVE, KEY_TAKE, ITEMS_GIVE, USER_EFFECT, or VAN_EFFECT. |
 
 ## Trip
 

@@ -11,6 +11,7 @@ import {
   Text,
 } from "@chakra-ui/react"
 import {
+  EVENT_FAMILY_LABELS,
   GIVE_ITEM_MAX_QTY,
   MAIN_ROUTE_ID,
   roadTripItemId,
@@ -18,12 +19,15 @@ import {
   USER_EFFECT_CATALOG,
   USER_EFFECT_KINDS,
   userEffectStacks,
+  VAN_EFFECT_KINDS,
   VAN_ITEM_IDS,
   type GiveMediaCondition,
   type PhysicalMediaGive,
   type TripCondition,
   type TripOutcome,
   type UserEffectKind,
+  type VanEffectKind,
+  type VanImmuneFamily,
 } from "@repo/road-trip-map"
 import { PHYSICAL_MEDIA_FORMATS, type PhysicalMediaFormat } from "@repo/types"
 import { routeOptions } from "../../tripMap/branchesDraft"
@@ -46,6 +50,33 @@ const OUTCOME_LABELS: Record<TripOutcome["kind"], string> = {
   "take-key": "Take key item",
   "give-item": "Give item",
   "apply-effect": "Apply effect",
+  "van-effect": "Van effect",
+}
+
+const VAN_EFFECT_LABELS: Record<VanEffectKind, string> = {
+  speed: "Speed",
+  economy: "Fuel efficiency",
+  immune: "Immunity",
+  headway: "Headway",
+  "waive-fee": "Waive fee",
+}
+
+const VAN_IMMUNE_FAMILIES: VanImmuneFamily[] = ["flat", "engine", "jam"]
+
+function newVanEffect(effect: VanEffectKind): Extract<TripOutcome, { kind: "van-effect" }> {
+  const base = { kind: "van-effect" as const, effect, minutes: 5 }
+  switch (effect) {
+    case "speed":
+      return { ...base, effect, factor: 1.5 }
+    case "economy":
+      return { ...base, effect, factor: 1.25 }
+    case "immune":
+      return { ...base, effect, family: "flat" }
+    case "headway":
+      return { ...base, effect, factor: 0.55, durationScale: 0.75 }
+    case "waive-fee":
+      return { ...base, effect }
+  }
 }
 
 const USER_EFFECT_GROUPS = [
@@ -155,6 +186,7 @@ function newOutcome(draft: TripCardDraft, kind: TripOutcome["kind"]): TripOutcom
       to: "everyone",
     }
   }
+  if (kind === "van-effect") return newVanEffect("speed")
   return { kind: "give-item", item: roadTripItemId(VAN_ITEM_IDS.tripGuide), to: "everyone", qty: 1 }
 }
 
@@ -232,6 +264,25 @@ export function TripOutcomesEditor({
                         stacks: USER_EFFECT_CATALOG[effect].defaultStacks,
                       })
                     }
+                  />
+                ) : outcome.kind === "van-effect" ? (
+                  <Select
+                    value={outcome.effect}
+                    options={VAN_EFFECT_KINDS.map((effect) => ({
+                      id: effect,
+                      label: VAN_EFFECT_LABELS[effect],
+                    }))}
+                    onChange={(effect) => {
+                      const fresh = newVanEffect(effect as VanEffectKind)
+                      replace(
+                        index,
+                        outcome.when
+                          ? { ...fresh, when: outcome.when, ...(outcome.label ? { label: outcome.label } : {}) }
+                          : outcome.label
+                            ? { ...fresh, label: outcome.label }
+                            : fresh,
+                      )
+                    }}
                   />
                 ) : (
                   <Select
@@ -352,6 +403,135 @@ export function TripOutcomesEditor({
                 {USER_EFFECT_CATALOG[outcome.effect].description} Same as{" "}
                 {USER_EFFECT_CATALOG[outcome.effect].item}.
               </Text>
+            ) : null}
+            {outcome.kind === "van-effect" ? (
+              <Stack gap="2">
+                <SimpleGrid columns={outcome.effect === "headway" ? 4 : 3} gap="2">
+                  <Field.Root>
+                    <Field.Label fontSize="xs">Minutes</Field.Label>
+                    <Input
+                      size="sm"
+                      type="number"
+                      min={0.1}
+                      max={60}
+                      step={0.5}
+                      value={outcome.minutes}
+                      onChange={(e) => {
+                        const n = Number(e.target.value)
+                        if (Number.isFinite(n) && n > 0) {
+                          replace(index, { ...outcome, minutes: Math.min(60, n) })
+                        }
+                      }}
+                    />
+                  </Field.Root>
+                  {outcome.effect === "speed" || outcome.effect === "economy" ? (
+                    <Field.Root>
+                      <Field.Label fontSize="xs">
+                        Factor ({outcome.effect === "speed" ? "× mph" : "× mpg"})
+                      </Field.Label>
+                      <Input
+                        size="sm"
+                        type="number"
+                        min={0.01}
+                        max={4}
+                        step={0.05}
+                        value={outcome.factor ?? 1.5}
+                        onChange={(e) => {
+                          const n = Number(e.target.value)
+                          if (Number.isFinite(n) && n > 0 && n !== 1) {
+                            replace(index, { ...outcome, factor: Math.min(4, n) })
+                          }
+                        }}
+                      />
+                    </Field.Root>
+                  ) : null}
+                  {outcome.effect === "headway" ? (
+                    <>
+                      <Field.Root>
+                        <Field.Label fontSize="xs">Crawl floor</Field.Label>
+                        <Input
+                          size="sm"
+                          type="number"
+                          min={0.01}
+                          max={1}
+                          step={0.05}
+                          value={outcome.factor ?? 0.55}
+                          onChange={(e) => {
+                            const n = Number(e.target.value)
+                            if (Number.isFinite(n) && n > 0 && n <= 1) {
+                              replace(index, { ...outcome, factor: n })
+                            }
+                          }}
+                        />
+                      </Field.Root>
+                      <Field.Root>
+                        <Field.Label fontSize="xs">Duration scale</Field.Label>
+                        <Input
+                          size="sm"
+                          type="number"
+                          min={0.01}
+                          max={1}
+                          step={0.05}
+                          value={outcome.durationScale ?? 0.75}
+                          onChange={(e) => {
+                            const n = Number(e.target.value)
+                            if (Number.isFinite(n) && n > 0 && n <= 1) {
+                              replace(index, { ...outcome, durationScale: n })
+                            }
+                          }}
+                        />
+                      </Field.Root>
+                    </>
+                  ) : null}
+                  {outcome.effect === "immune" ? (
+                    <Field.Root>
+                      <Field.Label fontSize="xs">Family</Field.Label>
+                      <Select
+                        value={outcome.family ?? "flat"}
+                        options={VAN_IMMUNE_FAMILIES.map((family) => ({
+                          id: family,
+                          label: EVENT_FAMILY_LABELS[family],
+                        }))}
+                        onChange={(family) =>
+                          replace(index, {
+                            ...outcome,
+                            family: family as VanImmuneFamily,
+                          })
+                        }
+                      />
+                    </Field.Root>
+                  ) : null}
+                  <Field.Root>
+                    <Field.Label fontSize="xs">Label (optional)</Field.Label>
+                    <Input
+                      size="sm"
+                      maxLength={40}
+                      value={outcome.label ?? ""}
+                      placeholder="Van tab copy"
+                      onChange={(e) => {
+                        const label = e.target.value.trim()
+                        if (!label) {
+                          const { label: _drop, ...rest } = outcome
+                          replace(index, rest)
+                        } else {
+                          replace(index, { ...outcome, label: label.slice(0, 40) })
+                        }
+                      }}
+                    />
+                  </Field.Root>
+                </SimpleGrid>
+                <Text fontSize="xs" color="fg.muted">
+                  {outcome.effect === "speed"
+                    ? "Multiplies cruising speed for the duration (above 1 boosts, below 1 slows)."
+                    : outcome.effect === "economy"
+                      ? "Multiplies fuel efficiency for the duration (above 1 burns less)."
+                      : outcome.effect === "immune"
+                        ? "Shrugs off matching breakdown events while the grant is live."
+                        : outcome.effect === "headway"
+                          ? "Traffic jams crawl no slower than the floor and clear on a shorter clock."
+                          : "Waives the next roadside or tow fee without spending an AAA card."}
+                </Text>
+              </Stack>
             ) : null}
             {outcome.kind === "give-item" ? (
               <Stack gap="2">

@@ -157,6 +157,7 @@ export function closeOpenWork(acc: FlowAcc, emit: Emit): FlowAcc {
       ...state,
       blockers: [],
       speedFactors: [],
+      grants: [],
       shopScopeId: undefined,
       fund: undefined,
       incident: undefined,

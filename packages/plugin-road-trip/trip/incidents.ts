@@ -55,6 +55,7 @@ import {
   installedPartIds,
   type BeatRunTarget,
   liveBlockers,
+  liveGrants,
   readersAt,
   refillShownAfterFill,
   vanKnowledge,
@@ -67,6 +68,7 @@ import {
   type TripFund,
   type TripLogEvent,
   type TripState,
+  type VanGrant,
 } from "./state"
 
 /**
@@ -300,20 +302,48 @@ function beginIncident(acc: Acc, rawCtx: TransitionContext, queued: QueuedIncide
   const named = { incident: event.id, source: queued.source, ...snapshot }
   const seq = state.incidentSeq + 1
   const parts = installedPartIds(state)
-  const stepCtx = { mile: ctx.mile, parts, knowledge: vanKnowledge(state) }
+  const grants = liveGrants(state, ctx.now)
+  const stepCtx = incidentStepContext(state, ctx.mile, ctx.now)
   const steps = compileEventSteps(ctx.map, event, stepCtx)
   if (steps.length === 0) {
     const part = event.effect ? immunePart(parts, snapshot.family) : undefined
-    if (!part) return thenStartQueued(noteEvent(acc, ctx, event, queued.source, true), ctx)
-    const copy = part.immuneCopy ?? {
-      title: `${part.name} to the rescue`,
-      body: `${snapshot.name}? Not with the ${part.name}.`,
+    const grant =
+      event.effect && snapshot.family !== "none"
+        ? grants.find(
+            (g): g is VanGrant & { effect: "immune" } =>
+              g.effect === "immune" && g.family === snapshot.family,
+          )
+        : undefined
+    if (!part && !grant) return thenStartQueued(noteEvent(acc, ctx, event, queued.source, true), ctx)
+    if (part) {
+      const copy = part.immuneCopy ?? {
+        title: `${part.name} to the rescue`,
+        body: `${snapshot.name}? Not with the ${part.name}.`,
+      }
+      return thenStartQueued(
+        {
+          next: { ...state, incidentSeq: seq },
+          log: [...acc.log, incidentEntry(named, "immune", { partId: part.shortId })],
+          effects: [...acc.effects, { type: "sign", variant: "success", icon: part.emoji, ...copy }],
+        },
+        ctx,
+      )
     }
+    const title = grant!.label ?? "Protected"
     return thenStartQueued(
       {
         next: { ...state, incidentSeq: seq },
-        log: [...acc.log, incidentEntry(named, "immune", { partId: part.shortId })],
-        effects: [...acc.effects, { type: "sign", variant: "success", icon: part.emoji, ...copy }],
+        log: [...acc.log, incidentEntry(named, "immune")],
+        effects: [
+          ...acc.effects,
+          {
+            type: "sign",
+            variant: "success",
+            icon: "✨",
+            title,
+            body: `${snapshot.name}? Not with ${title}.`,
+          },
+        ],
       },
       ctx,
     )
@@ -549,6 +579,31 @@ function passOnTheHook(acc: Acc, ctx: TransitionContext): Acc {
   return next
 }
 
+/** Parts + live `van-effect` grants for `compileEventSteps` (ADR 0251). */
+function incidentStepContext(state: TripState, mile: number, now: number): IncidentStepContext {
+  const grants = liveGrants(state, now)
+  const immunities = grants
+    .filter((g): g is VanGrant & { effect: "immune" } => g.effect === "immune")
+    .map((g) => g.family)
+  const headways = grants.filter(
+    (g): g is VanGrant & { effect: "headway" } => g.effect === "headway",
+  )
+  const headway =
+    headways.length === 0
+      ? null
+      : {
+          factor: Math.max(...headways.map((g) => g.factor)),
+          durationScale: Math.min(...headways.map((g) => g.durationScale)),
+        }
+  return {
+    mile,
+    parts: installedPartIds(state),
+    knowledge: vanKnowledge(state),
+    ...(immunities.length > 0 ? { immunities } : {}),
+    ...(headway ? { headway } : {}),
+  }
+}
+
 function openIncidentFund(
   acc: Acc,
   ctx: TransitionContext,
@@ -558,6 +613,29 @@ function openIncidentFund(
 ): Acc {
   const state = acc.next
   const label = FUND_PURPOSE_LABELS[step.purpose]
+  const feeGrant = liveGrants(state, ctx.now).find((g) => g.effect === "waive-fee")
+  if (step.waivable && feeGrant) {
+    const title = feeGrant.label ?? "Fees waived"
+    return enterStep(
+      {
+        next: state,
+        log: [...acc.log, incidentEntry(incident, "aaa")],
+        effects: [
+          ...acc.effects,
+          {
+            type: "sign",
+            variant: "success",
+            icon: "✨",
+            title,
+            body: `${title} covers ${step.provider}.`,
+          },
+        ],
+      },
+      ctx,
+      incident,
+      incident.step + 1,
+    )
+  }
   const card = state.parts.membership
   if (step.waivable && card && vanPart(card.partId)?.waivesNextFee) {
     const parts = { ...state.parts }

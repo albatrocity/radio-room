@@ -129,7 +129,7 @@ const siteSpec: VoteSpec = {
     if (pullOffHold(state, ctx.map, site)) return null
     const settings = resolveSiteSettings(ctx.map, site)
     const projected = project(leg, ctx.now)
-    const fuelCtx = { mile: projected.mile, gallonsUsed: projected.gallonsUsed }
+    const fuelCtx = { mile: projected.mile, gallonsUsed: projected.gallonsUsed, now: ctx.now }
     const urgency = gasUrgency(state, ctx.map, site, fuelCtx)
     const question = skipPollQuestion(site, site.mile - projected.mile, settings.mystery)
     return timedPrompt(leg, ctx.now, site.mile, settings.pollDurationMs, {

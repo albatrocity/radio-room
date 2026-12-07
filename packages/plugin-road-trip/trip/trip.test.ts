@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
-import { eventFromPreset, SAMPLE_TRIP_MAP, type TripMapInput } from "@repo/road-trip-map"
+import { eventFromPreset, SAMPLE_TRIP_MAP, type TripMapInput, type TripOutcome } from "@repo/road-trip-map"
 import { contextFor } from "./commit"
+import { dispatch } from "./flow"
 import { buildStatusLines, buildTripStore } from "./projection"
 import { MIN, T0, TripSim } from "./testSim"
 import {
@@ -1213,5 +1214,128 @@ describe("key-item gated events (ADR 0248)", () => {
     sim.runUntil(T0 + 2 * MIN + 30_000)
     expect(sim.state.incident).toMatchObject({ incident: "usher", source: "scripted" })
     expect(narrations(sim)).toContain("An usher waves the van through.")
+  })
+})
+
+describe("van-effect grants (ADR 0251)", () => {
+  const grant = (outcomes: TripOutcome[]) =>
+    dispatch({ type: "APPLY_OUTCOMES", outcomes, source: { kind: "host" } })
+
+  it("a speed grant raises or lowers cruisingMph until it expires", () => {
+    const sim = new TripSim(noGas())
+    sim.apply(depart)
+    expect(sim.current.mph).toBe(60)
+
+    expect(
+      sim.apply(
+        grant([{ kind: "van-effect", effect: "speed", factor: 1.5, minutes: 5, label: "Tailwind" }]),
+      ),
+    ).toBe(true)
+    expect(sim.state.grants).toHaveLength(1)
+    expect(sim.current.mph).toBe(90)
+    // Boost raises mph; the ledger names a raise `factor-off` and a drop `factor-on`.
+    expect(sim.legs.at(-1)?.reason).toBe("factor-off")
+
+    expect(
+      sim.apply(grant([{ kind: "van-effect", effect: "speed", factor: 0.5, minutes: 5 }])),
+    ).toBe(true)
+    expect(sim.current.mph).toBe(45)
+    expect(sim.legs.at(-1)?.reason).toBe("factor-on")
+
+    // Past-due grants re-arm at `now + 500ms`, so step a second past the window.
+    sim.runUntil(T0 + 5 * MIN + 1_000)
+    expect(sim.state.grants).toEqual([])
+    expect(sim.current.mph).toBe(60)
+  })
+
+  it("an economy grant changes burn while live", () => {
+    const sim = new TripSim(noGas())
+    sim.apply(depart)
+    const before = sim.current.gpm
+    expect(
+      sim.apply(
+        grant([{ kind: "van-effect", effect: "economy", factor: 2, minutes: 10, label: "Sipper" }]),
+      ),
+    ).toBe(true)
+    expect(sim.current.gpm).toBeCloseTo(before / 2, 9)
+    const sheet = buildTripStore(sim.state, sim.map, sim.current, sim.now).vanSheet
+    expect(sheet.mpgFactors.some((f) => f.label === "Sipper")).toBe(true)
+  })
+
+  it("a flat immunity shrugs off a blown tire with the grant's label", () => {
+    const sim = incidentTrip()
+    sim.apply(depart)
+    sim.apply(
+      grant([
+        { kind: "van-effect", effect: "immune", family: "flat", minutes: 30, label: "Lucky tires" },
+      ]),
+    )
+    sim.runUntil(T0 + 13 * MIN + 10_000)
+    expect(sim.state.incident).toBeUndefined()
+    expect(sim.state.scriptedFired).toEqual(["flat-at-9"])
+    expect(sim.signs()).toContain("Lucky tires")
+  })
+
+  it("an engine immunity shrugs off a breakdown until it expires", () => {
+    const sim = incidentTrip()
+    sim.apply(depart)
+    sim.apply(
+      grant([
+        {
+          kind: "van-effect",
+          effect: "immune",
+          family: "engine",
+          minutes: 3,
+          label: "Tuned up",
+        },
+      ]),
+    )
+    expect(sim.apply(triggerIncident("engine-failure"))).toBe(true)
+    expect(sim.state.incident).toBeUndefined()
+    expect(sim.signs()).toContain("Tuned up")
+
+    sim.runUntil(T0 + 3 * MIN + 1_000)
+    expect(sim.state.grants).toEqual([])
+    expect(sim.apply(triggerIncident("engine-failure"))).toBe(true)
+    expect(sim.state.incident).toMatchObject({ incident: "engine-failure" })
+  })
+
+  it("a headway grant raises the jam crawl and shortens it beside an installed horn", () => {
+    const sim = incidentTrip()
+    sim.apply(installPart("obnoxious-horn", ADA))
+    sim.apply(depart)
+    // Horn alone: crawl 0.55, duration ×0.75. Grant: crawl 0.7, duration ×0.5 → best is 0.7 / 0.5.
+    sim.apply(
+      grant([
+        {
+          kind: "van-effect",
+          effect: "headway",
+          factor: 0.7,
+          durationScale: 0.5,
+          minutes: 20,
+        },
+      ]),
+    )
+    sim.apply(triggerIncident("traffic-jam"))
+    expect(sim.state.incident?.steps[0]).toMatchObject({
+      kind: "slow",
+      factor: 0.7,
+    })
+    const step = sim.state.incident!.steps[0]!
+    expect(step.kind === "slow" && step.ms).toBeLessThan(5 * MIN)
+  })
+
+  it("a fee grant waives roadside service and leaves an AAA card installed", () => {
+    const sim = incidentTrip()
+    sim.apply(installPart("aaa-card", ADA))
+    sim.apply(depart)
+    sim.apply(
+      grant([{ kind: "van-effect", effect: "waive-fee", minutes: 30, label: "On the house" }]),
+    )
+    sim.runUntil(T0 + 13 * MIN + 61_000)
+    expect(sim.state.fund).toBeUndefined()
+    expect(sim.state.parts.membership).toMatchObject({ partId: "aaa-card" })
+    expect(sim.state.incident?.steps[sim.state.incident.step]?.kind).toBe("wait")
+    expect(sim.signs()).toContain("On the house")
   })
 })

@@ -39,6 +39,7 @@ import {
   effectiveGpm,
   installedPartIds,
   liveBlockers,
+  liveGrants,
   refillInView,
   tankAt,
   type KeyItemRuntime,
@@ -128,7 +129,7 @@ export function buildTripStore(
       anchorGallons,
       // Burn stops at empty so the client gauge clamps too.
       gallonsPerMile: anchorGallons > 0 ? current.gpm : 0,
-      drivingGallonsPerMile: effectiveGpm(state),
+      drivingGallonsPerMile: effectiveGpm(state, now),
       tank: state.tankGallons,
       lowPct: map.tuning.lowFuelPct,
     },
@@ -246,12 +247,22 @@ function buildVanSheet(state: TripState, map: PathMap, now: number): TripStoreVa
       label: f.label ?? f.source,
       factor: f.factor,
     }))
+  const grantSpeed: VanFactor[] = []
+  const grantMpg: VanFactor[] = []
+  for (const grant of liveGrants(state, now)) {
+    const label = grant.label ?? grant.source
+    if (grant.effect === "speed") {
+      grantSpeed.push({ source: grant.id, label, factor: grant.factor })
+    } else if (grant.effect === "economy") {
+      grantMpg.push({ source: grant.id, label, factor: grant.factor })
+    }
+  }
   const sheet: TripStoreVanSheet = {
     parts,
     baseMph: state.baseMph,
     cruisingMph: cruisingMph(state, now),
-    speedFactors: [...van.speedFactors, ...timed],
-    mpgFactors: van.mpgFactors,
+    speedFactors: [...van.speedFactors, ...timed, ...grantSpeed],
+    mpgFactors: [...van.mpgFactors, ...grantMpg],
     queued: state.incidentQueue.length,
   }
   const incident = incidentView(state)
@@ -388,7 +399,7 @@ export function projectArrival(
     defaultFor: skipDefaultsAhead(map, {
       fromMile: mile,
       gallons,
-      gallonsPerMile: effectiveGpm(state),
+      gallonsPerMile: effectiveGpm(state, now),
       decisionFor,
     }),
   }).expectedMs

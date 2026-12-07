@@ -75,6 +75,7 @@ import {
   depart,
   endTrip,
   expireBlocker,
+  expireGrant,
   finishPark,
   fuelThreshold,
   pourGas,
@@ -988,7 +989,8 @@ export class RoadTripPlugin extends BasePlugin<RoadTripConfig> {
   }
 
   private async runThreshold(kind: ThresholdKind, payload: ThresholdPayload): Promise<void> {
-    const { tripId, siteId, routeId, blockerId, level, incidentId, step, eventId, beat } = payload
+    const { tripId, siteId, routeId, blockerId, grantId, level, incidentId, step, eventId, beat } =
+      payload
     switch (kind) {
       case "vote-due":
       case "skip-poll":
@@ -1029,6 +1031,9 @@ export class RoadTripPlugin extends BasePlugin<RoadTripConfig> {
         return
       case "expire":
         if (blockerId) await this.handleExpire(tripId, blockerId)
+        return
+      case "factor":
+        if (grantId) await this.mutateTrip(this.forTrip(tripId, expireGrant(grantId)))
         return
       case "arrive":
         if (siteId) await this.mutateTrip(this.forTrip(tripId, arriveAtSite(siteId)))

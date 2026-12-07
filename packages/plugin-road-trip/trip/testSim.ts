@@ -19,6 +19,7 @@ import { solveThresholds, type ThresholdRequest } from "./thresholds"
 import {
   arriveAtSite,
   expireBlocker,
+  expireGrant,
   fuelThreshold,
   recordLevy,
   resolveFund,
@@ -360,6 +361,9 @@ export class TripSim {
         else this.apply(expireBlocker(blockerId))
         return
       }
+      case "factor":
+        if (request.payload.grantId) this.apply(expireGrant(request.payload.grantId))
+        return
       case "vote-due":
       case "skip-poll":
         this.openPoll(routeId ? { kind: "junction", id: routeId } : { kind: "site", id: siteId })

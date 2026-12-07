@@ -17,6 +17,8 @@ export type ThresholdKind =
   /** The van reaches the end of the alternate route it's on (a rejoin). */
   | "route-end"
   | "expire"
+  /** A timed `van-effect` grant ends (ADR 0251). */
+  | "factor"
   | "fuel"
   | "incident"
   | "scripted"
@@ -28,6 +30,8 @@ export type ThresholdPayload = {
   /** `vote-due`, `junction`, `route-end`: the alternate route. */
   routeId?: string
   blockerId?: string
+  /** `factor`: the live `van-effect` grant id (ADR 0251). */
+  grantId?: string
   level?: FuelLevel
   incidentId?: string
   step?: number
@@ -53,7 +57,13 @@ export function thresholdTarget(payload: ThresholdPayload): string | undefined {
   if (payload.incidentId !== undefined) return `${payload.incidentId}:${payload.step ?? 0}`
   if (payload.beat !== undefined) return `${payload.eventId}:${payload.beat}`
   if (payload.routeId !== undefined) return routeTarget(payload.routeId)
-  return payload.siteId ?? payload.blockerId ?? payload.level ?? payload.eventId
+  return (
+    payload.siteId ??
+    payload.blockerId ??
+    payload.grantId ??
+    payload.level ??
+    payload.eventId
+  )
 }
 
 /** Route thresholds' target: `route:<id>` can't collide with a site id (no colons). */
@@ -89,6 +99,15 @@ export function solveThresholds(
       kind: "expire",
       at: Math.max(blocker.until, soon),
       payload: { tripId, blockerId: blocker.id },
+    })
+  }
+
+  for (const grant of state.grants) {
+    out.push({
+      id: thresholdId("factor", grant.id),
+      kind: "factor",
+      at: Math.max(grant.until, soon),
+      payload: { tripId, grantId: grant.id },
     })
   }
 

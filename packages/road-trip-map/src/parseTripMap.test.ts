@@ -823,3 +823,72 @@ describe("apply-effect outcomes (ADR 0247)", () => {
     }
   })
 })
+
+describe("van-effect outcomes (ADR 0251)", () => {
+  it("accepts each effect and rejects factor 1, none immunity, and minutes above 60", () => {
+    const valid = clone()
+    valid.sites[0]!.beats = [
+      {
+        at: "arrival",
+        outcomes: [
+          { kind: "van-effect", effect: "speed", factor: 1.5, minutes: 5, label: "Tailwind" },
+          { kind: "van-effect", effect: "economy", factor: 0.75, minutes: 10 },
+          { kind: "van-effect", effect: "immune", family: "engine", minutes: 15 },
+          {
+            kind: "van-effect",
+            effect: "headway",
+            factor: 0.55,
+            durationScale: 0.75,
+            minutes: 8,
+          },
+          { kind: "van-effect", effect: "waive-fee", minutes: 20 },
+        ],
+      },
+    ]
+    // five outcomes fits the max of 8
+    expect(parseTripMap(valid).ok).toBe(true)
+
+    const factorOne = clone()
+    factorOne.sites[0]!.beats = [
+      {
+        at: "arrival",
+        outcomes: [{ kind: "van-effect", effect: "speed", factor: 1, minutes: 5 }],
+      },
+    ]
+    expect(parseTripMap(factorOne).ok).toBe(false)
+
+    const noneFamily = clone()
+    noneFamily.sites[0]!.beats = [
+      {
+        at: "arrival",
+        outcomes: [
+          {
+            kind: "van-effect",
+            effect: "immune",
+            family: "none" as "flat",
+            minutes: 5,
+          },
+        ],
+      },
+    ]
+    expect(parseTripMap(noneFamily).ok).toBe(false)
+
+    const tooLong = clone()
+    tooLong.sites[0]!.beats = [
+      {
+        at: "arrival",
+        outcomes: [{ kind: "van-effect", effect: "waive-fee", minutes: 61 }],
+      },
+    ]
+    expect(parseTripMap(tooLong).ok).toBe(false)
+
+    const speedWithoutFactor = clone()
+    speedWithoutFactor.sites[0]!.beats = [
+      {
+        at: "arrival",
+        outcomes: [{ kind: "van-effect", effect: "speed", minutes: 5 }],
+      },
+    ]
+    expect(parseTripMap(speedWithoutFactor).ok).toBe(false)
+  })
+})

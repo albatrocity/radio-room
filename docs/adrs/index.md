@@ -256,6 +256,7 @@ This directory contains Architectural Decision Records (ADRs) for the Listening 
 | [0248](0248-key-item-gated-events.md) | Key-item gated trip events (event-level `when`; skipped entirely at its mile, fuel events as an ordered fallback chain) | Accepted |
 | [0249](0249-story-beat-item-effects-catalog.md) | Every item interface and text effect for `apply-effect` (`USER_EFFECT_CATALOG`, per-effect stack caps, optional `stacks`; partially supersedes [0247](0247-story-beat-user-effects.md)) | Accepted |
 | [0250](0250-trip-editor-card-render-isolation.md) | Trip editor card render isolation (`TripCardDraft` slice, id-based stable callbacks, stable derived props, collapsible Story sections) | Accepted |
+| [0251](0251-story-beat-van-effects.md) | Timed van effects from story beats (`van-effect`: speed, economy, immunity, headway, waive-fee; `TripState.grants` + `factor` threshold) | Accepted |
 
 ## Creating a New ADR
 

@@ -125,6 +125,7 @@ import { TripKeyItemInspector } from "./TripKeyItemInspector"
 import { TripMapItemInspector } from "./TripMapItemInspector"
 import { TripRoadsBoard } from "./TripRoadsBoard"
 import { TripOutline } from "./TripOutline"
+import { TripVerticalMinimap } from "./TripVerticalMinimap"
 import { type TrackSelection } from "./TripRouteTrack"
 import { TripVanPlayback } from "./TripVanPlayback"
 
@@ -1165,7 +1166,8 @@ export function TripMapEditor() {
         focusedRoute={focusedRoute}
       />
 
-      <SimpleGrid columns={{ base: 1, lg: 3 }} gap="4" alignItems="start">
+      <Box display="flex" alignItems="flex-start" gap="4">
+      <SimpleGrid flex="1" minW="0" columns={{ base: 1, lg: 3 }} gap="4" alignItems="start">
         <Box gridColumn={{ lg: "span 2" }}>
           <TripRoadsBoard
             draft={draft}
@@ -1499,6 +1501,14 @@ export function TripMapEditor() {
         </Stack>
         </Box>
       </SimpleGrid>
+      <TripVerticalMinimap
+        draft={draft}
+        rootRef={editorRootRef}
+        focusedRoute={focusedRoute}
+        hiddenLayers={hiddenLayers}
+        selection={selection}
+      />
+      </Box>
 
       <Dialog.Root
         open={selectedLayer != null}

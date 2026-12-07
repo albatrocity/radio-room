@@ -56,6 +56,24 @@ export type SpeedFactor = {
   label?: string
 }
 
+/**
+ * A timed van grant from a `van-effect` outcome (ADR 0251). Separate from
+ * incident `speedFactors` so a beat cannot collide with a slowdown's id.
+ */
+export type VanGrant = {
+  id: string
+  until: number
+  source: string
+  /** Van-tab and immunity-sign copy. */
+  label?: string
+} & (
+  | { effect: "speed"; factor: number }
+  | { effect: "economy"; factor: number }
+  | { effect: "immune"; family: "jam" | "flat" | "engine" }
+  | { effect: "headway"; factor: number; durationScale: number }
+  | { effect: "waive-fee" }
+)
+
 export type SkipVotes = { stop: number; skip: number }
 
 /**
@@ -230,6 +248,8 @@ export type TripState = {
   baseMph: number
   routeMiles: number
   speedFactors: SpeedFactor[]
+  /** Timed grants from `van-effect` outcomes (ADR 0251). */
+  grants: VanGrant[]
   blockers: Blocker[]
   sites: Record<string, SiteRuntime>
   /** Legs driven so far (ADR 0222); the last is the one the van is on. */
@@ -400,6 +420,7 @@ export function createTripState(stored: StoredTripMap, tripId: string, seed: num
     baseMph: map.route.baseMph,
     routeMiles: routeMiles(map.route),
     speedFactors: [],
+    grants: [],
     blockers: [],
     sites,
     path: [START_LEG],
@@ -437,7 +458,7 @@ function liftLegacySite(runtime: LegacySiteRuntime): SiteRuntime {
   return pollRetryAt !== undefined ? { ...rest, vote: { phase: "pending", retryAt: pollRetryAt } } : rest
 }
 
-/** Fill Phase 3, ADR 0220, ADR 0222, and ADR 0230 fields on a state saved before they existed. */
+/** Fill Phase 3, ADR 0220, ADR 0222, ADR 0230, and ADR 0251 fields on a state saved before they existed. */
 export function normalizeTripState(state: TripState): TripState {
   const incident = state.incident
   const legacyIncident = incident !== undefined && incident.name === undefined
@@ -453,6 +474,7 @@ export function normalizeTripState(state: TripState): TripState {
     state.layers &&
     state.junctions &&
     state.keyItems &&
+    state.grants &&
     !legacyIncident &&
     !legacySites
   ) {
@@ -470,6 +492,7 @@ export function normalizeTripState(state: TripState): TripState {
     junctions: state.junctions ?? {},
     parts: state.parts ?? {},
     keyItems: state.keyItems ?? {},
+    grants: state.grants ?? [],
     incidentQueue: state.incidentQueue ?? [],
     incidentSeq: state.incidentSeq ?? 0,
     scriptedFired: state.scriptedFired ?? [],
@@ -542,9 +565,20 @@ export function personalBookReaderIds(state: Pick<TripState, "books">): string[]
   return Array.from(ids)
 }
 
-/** Burn per mile with parts' mpg factors applied. */
-export function effectiveGpm(state: TripState): number {
-  const mpg = productOf(compileVan(installedPartIds(state)).mpgFactors)
+/** Live `van-effect` grants (ADR 0251). */
+export function liveGrants(state: Pick<TripState, "grants">, now: number): VanGrant[] {
+  return live(state.grants, now)
+}
+
+/** Burn per mile with parts' and live economy grants' mpg factors applied. */
+export function effectiveGpm(state: TripState, now = 0): number {
+  const parts = productOf(compileVan(installedPartIds(state)).mpgFactors)
+  const grants = productOf(
+    liveGrants(state, now)
+      .filter((g): g is VanGrant & { effect: "economy"; factor: number } => g.effect === "economy")
+      .map((g) => ({ factor: g.factor })),
+  )
+  const mpg = parts * grants
   return mpg > 0 ? state.baseGpm / mpg : state.baseGpm
 }
 
@@ -622,10 +656,16 @@ export function liveBlockers(state: TripState, now: number): Blocker[] {
   return live(state.blockers, now)
 }
 
-/** Speed with timed and part factors applied, ignoring blockers (for projections while stopped). */
+/** Speed with timed, part, and live speed-grant factors applied, ignoring blockers. */
 export function cruisingMph(state: TripState, now: number): number {
   const parts = productOf(compileVan(installedPartIds(state)).speedFactors)
-  return live(state.speedFactors, now).reduce((mph, f) => mph * f.factor, state.baseMph * parts)
+  const grants = liveGrants(state, now)
+    .filter((g): g is VanGrant & { effect: "speed"; factor: number } => g.effect === "speed")
+    .reduce((mph, g) => mph * g.factor, 1)
+  return live(state.speedFactors, now).reduce(
+    (mph, f) => mph * f.factor,
+    state.baseMph * parts * grants,
+  )
 }
 
 export function towMph(state: TripState): number {
@@ -642,7 +682,7 @@ export function currentRates(state: TripState, now: number): LegRates {
   if (moving && isTowing(state)) return { mph: towMph(state), gpm: 0, engine: false }
   return {
     mph: moving ? cruisingMph(state, now) : 0,
-    gpm: moving ? effectiveGpm(state) : 0,
+    gpm: moving ? effectiveGpm(state, now) : 0,
     engine: true,
   }
 }

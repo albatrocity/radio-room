@@ -1,5 +1,6 @@
 import type { TripKeyItem } from "@repo/road-trip-map"
 import type { TransitionContext } from "../../helpers"
+import type { VanGrant } from "../../state"
 import type { FlowEntity, FlowHandler } from "../dispatch"
 import type { TripFlowEvent } from "../events"
 import { keyMachine, type KeyMachineEvent, type KeyPhase } from "../machines"
@@ -97,5 +98,54 @@ export const userEffectHandler: FlowHandler = (acc, event, ctx) => {
         pick: `${JSON.stringify(event.by)}:${event.effect}:${ctx.now}:${acc.effects.length}`,
       },
     ],
+  }
+}
+
+/**
+ * VAN_EFFECT: stamp a timed grant on the van (ADR 0251). Each application is
+ * its own timer; a second grant does not refresh the first.
+ */
+export const vanEffectHandler: FlowHandler = (acc, event, ctx) => {
+  if (event.type !== "VAN_EFFECT") return acc
+  if (acc.next.status !== "loaded" && acc.next.status !== "driving") return acc
+  const until = ctx.now + Math.round(event.minutes * 60_000)
+  const id = `van:${event.effect}:${JSON.stringify(event.by)}:${ctx.now}:${acc.next.grants.length}`
+  const source = JSON.stringify(event.by)
+  const base = {
+    id,
+    until,
+    source,
+    ...(event.label !== undefined ? { label: event.label } : {}),
+  }
+  let grant: VanGrant
+  switch (event.effect) {
+    case "speed":
+      if (event.factor === undefined) return acc
+      grant = { ...base, effect: "speed", factor: event.factor }
+      break
+    case "economy":
+      if (event.factor === undefined) return acc
+      grant = { ...base, effect: "economy", factor: event.factor }
+      break
+    case "immune":
+      if (event.family === undefined) return acc
+      grant = { ...base, effect: "immune", family: event.family }
+      break
+    case "headway":
+      if (event.factor === undefined || event.durationScale === undefined) return acc
+      grant = {
+        ...base,
+        effect: "headway",
+        factor: event.factor,
+        durationScale: event.durationScale,
+      }
+      break
+    case "waive-fee":
+      grant = { ...base, effect: "waive-fee" }
+      break
+  }
+  return {
+    ...acc,
+    next: { ...acc.next, grants: [...acc.next.grants, grant] },
   }
 }

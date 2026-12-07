@@ -12,10 +12,10 @@ import { effectiveGpm, gallonsLeft, type TripState } from "./state"
 export function gallonsOnArrival(
   state: TripState,
   site: TripSite,
-  ctx: Pick<TransitionContext, "mile" | "gallonsUsed">,
+  ctx: Pick<TransitionContext, "mile" | "gallonsUsed"> & { now?: number },
 ): number {
   const left = gallonsLeft(state, ctx.gallonsUsed)
-  return Math.max(0, left - Math.max(0, site.mile - ctx.mile) * effectiveGpm(state))
+  return Math.max(0, left - Math.max(0, site.mile - ctx.mile) * effectiveGpm(state, ctx.now ?? 0))
 }
 
 /** A site's no-vote default with fuel known: low on arrival at a gas site means "stop". */
@@ -23,7 +23,7 @@ export function liveSkipDefault(
   state: TripState,
   map: TripMap,
   site: TripSite,
-  ctx: Pick<TransitionContext, "mile" | "gallonsUsed">,
+  ctx: Pick<TransitionContext, "mile" | "gallonsUsed"> & { now?: number },
 ): SkipDefault {
   return effectiveSkipDefault(map, site, gallonsOnArrival(state, site, ctx))
 }
@@ -36,7 +36,7 @@ export function gasUrgency(
   state: TripState,
   map: TripMap,
   site: TripSite,
-  ctx: Pick<TransitionContext, "mile" | "gallonsUsed">,
+  ctx: Pick<TransitionContext, "mile" | "gallonsUsed"> & { now?: number },
 ): string | null {
   if (!isGasSite(site)) return null
   const gallons = gallonsOnArrival(state, site, ctx)
