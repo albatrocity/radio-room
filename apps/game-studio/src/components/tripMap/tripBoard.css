@@ -840,32 +840,3 @@
   stroke-width: 2.5;
 }
 
-[data-condensed="true"] .trip-track-scrub {
-  pointer-events: auto;
-  cursor: ew-resize;
-}
-
-[data-condensed="true"] .trip-track-scrub[data-scrubbing="true"] {
-  cursor: grabbing;
-}
-
-[data-condensed="true"] .trip-track-insert {
-  pointer-events: none !important;
-}
-
-[data-condensed="true"] .trip-track-chrome {
-  opacity: 0;
-  pointer-events: none;
-}
-
-[data-condensed="true"] .trip-track-stop,
-[data-condensed="true"] .trip-track-handle {
-  pointer-events: none;
-}
-
-/* Parent scale shrinks the track; boost glyphs back to ~14px on screen. */
-[data-condensed="true"] .trip-track-pin-icon {
-  display: inline-block;
-  transform: scale(calc(0.7 / var(--trip-strip-scale, 1)));
-  transform-origin: center center;
-}

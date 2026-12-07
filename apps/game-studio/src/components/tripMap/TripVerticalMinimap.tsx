@@ -3,6 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { MAIN_ROUTE_ID, eventTrigger, type TripMapInput } from "@repo/road-trip-map"
 import { routeLabel, trackLayout } from "../../tripMap/branchesDraft"
 import {
+  readFocusedSpineAnchors,
   scrollToCenterSharedMile,
   spanToBandPercent,
   visibleSharedSpan,
@@ -21,33 +22,6 @@ type Props = {
   focusedRoute: string
   hiddenLayers: ReadonlySet<string>
   selection: TrackSelection
-}
-
-function readSpine(board: HTMLElement): {
-  anchors: MileAnchor[]
-  routeId: string
-  spineOffset: number
-} {
-  const lane =
-    board.querySelector<HTMLElement>('[data-road-lane][data-focused="true"]') ??
-    board.querySelector<HTMLElement>(`[data-road-lane="${MAIN_ROUTE_ID}"]`)
-  if (!lane) return { anchors: [], routeId: MAIN_ROUTE_ID, spineOffset: 0 }
-  const routeId = lane.getAttribute("data-road-lane") ?? MAIN_ROUTE_ID
-  const spine =
-    lane.querySelector<HTMLElement>(`[data-road-spine="${routeId}"]`) ??
-    board.querySelector<HTMLElement>(`[data-road-spine="${routeId}"]`)
-  if (!spine) return { anchors: [], routeId, spineOffset: 0 }
-  const boardRect = board.getBoundingClientRect()
-  const spineRect = spine.getBoundingClientRect()
-  const anchors: MileAnchor[] = []
-  spine.querySelectorAll<HTMLElement>("[data-mile]").forEach((el) => {
-    const mile = parseFloat(el.getAttribute("data-mile") ?? "")
-    if (!Number.isFinite(mile)) return
-    const rect = el.getBoundingClientRect()
-    anchors.push({ mile, y: rect.top - spineRect.top + rect.height / 2 })
-  })
-  anchors.sort((a, b) => a.mile - b.mile)
-  return { anchors, routeId, spineOffset: spineRect.top - boardRect.top }
 }
 
 function stickyInset(root: HTMLElement | null): number {
@@ -73,8 +47,10 @@ export function TripVerticalMinimap({
   const routeXRef = useRef(0)
   const spineOffsetRef = useRef(0)
   const rafRef = useRef(0)
+  const rowsRef = useRef<{ route: string; x: number }[]>([])
 
   const { rows, scale } = useMemo(() => trackLayout(draft), [draft])
+  rowsRef.current = rows
   const scaleRef = useRef(scale)
   scaleRef.current = scale
   const width = PAD * 2 + Math.max(1, rows.length) * LANE
@@ -83,6 +59,7 @@ export function TripVerticalMinimap({
   const routeOf = (item: { route?: string }) => item.route ?? MAIN_ROUTE_ID
   const laneIndex = new Map(rows.map((row, index) => [row.route, index]))
 
+  /** Move the band from cached anchors. Scroll only calls this. */
   const paintBand = useCallback(() => {
     const band = bandRef.current
     const board = rootRef.current?.querySelector<HTMLElement>(".tb-board")
@@ -90,10 +67,7 @@ export function TripVerticalMinimap({
       if (band) band.style.opacity = "0"
       return
     }
-    const { anchors, routeId, spineOffset } = readSpine(board)
-    anchorsRef.current = anchors
-    spineOffsetRef.current = spineOffset
-    routeXRef.current = rows.find((row) => row.route === routeId)?.x ?? 0
+    const anchors = anchorsRef.current
     if (anchors.length === 0) {
       band.style.opacity = "0"
       return
@@ -106,7 +80,7 @@ export function TripVerticalMinimap({
         boardTop: boardRect.top + window.scrollY,
         viewTop: window.scrollY + inset,
         viewHeight: Math.max(1, window.innerHeight - inset),
-        spineOffset,
+        spineOffset: spineOffsetRef.current,
       },
       routeXRef.current,
     )
@@ -119,7 +93,22 @@ export function TripVerticalMinimap({
     const { left, width: bandHeight } = spanToBandPercent(span, scaleRef.current)
     band.style.top = `${left}%`
     band.style.height = `${Math.max(bandHeight, 2)}%`
-  }, [rootRef, rows])
+  }, [rootRef])
+
+  /** Remeasure `[data-mile]` anchors, then paint. Draft / resize / focus only. */
+  const refreshAnchors = useCallback(() => {
+    const board = rootRef.current?.querySelector<HTMLElement>(".tb-board")
+    if (!board) {
+      anchorsRef.current = []
+      paintBand()
+      return
+    }
+    const { anchors, routeId, spineOffset } = readFocusedSpineAnchors(board)
+    anchorsRef.current = anchors
+    spineOffsetRef.current = spineOffset
+    routeXRef.current = rowsRef.current.find((row) => row.route === routeId)?.x ?? 0
+    paintBand()
+  }, [paintBand, rootRef])
 
   const schedulePaint = useCallback(() => {
     if (rafRef.current) return
@@ -140,12 +129,12 @@ export function TripVerticalMinimap({
   }, [])
 
   useLayoutEffect(() => {
-    paintBand()
-  }, [paintBand, draft, focusedRoute, hiddenLayers, selection])
+    refreshAnchors()
+  }, [refreshAnchors, draft, focusedRoute, hiddenLayers, selection])
 
   useEffect(() => {
     const onScroll = () => schedulePaint()
-    const onResize = () => paintBand()
+    const onResize = () => refreshAnchors()
     window.addEventListener("scroll", onScroll, { passive: true })
     window.addEventListener("resize", onResize)
     const board = rootRef.current?.querySelector<HTMLElement>(".tb-board")
@@ -157,7 +146,7 @@ export function TripVerticalMinimap({
       ro?.disconnect()
       if (rafRef.current) window.cancelAnimationFrame(rafRef.current)
     }
-  }, [paintBand, rootRef, schedulePaint])
+  }, [refreshAnchors, rootRef, schedulePaint])
 
   const scrubTo = (clientY: number) => {
     const track = trackRef.current

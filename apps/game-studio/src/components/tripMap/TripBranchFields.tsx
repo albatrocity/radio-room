@@ -11,7 +11,6 @@ import {
   Text,
 } from "@chakra-ui/react"
 import {
-  EVENT_FAMILY_LABELS,
   GIVE_ITEM_MAX_QTY,
   MAIN_ROUTE_ID,
   roadTripItemId,
@@ -19,7 +18,6 @@ import {
   USER_EFFECT_CATALOG,
   USER_EFFECT_KINDS,
   userEffectStacks,
-  VAN_EFFECT_KINDS,
   VAN_ITEM_IDS,
   type GiveMediaCondition,
   type PhysicalMediaGive,
@@ -27,7 +25,6 @@ import {
   type TripOutcome,
   type UserEffectKind,
   type VanEffectKind,
-  type VanImmuneFamily,
 } from "@repo/road-trip-map"
 import { PHYSICAL_MEDIA_FORMATS, type PhysicalMediaFormat } from "@repo/types"
 import { routeOptions } from "../../tripMap/branchesDraft"
@@ -35,6 +32,8 @@ import { offerCatalogFor, siteSlugFromName } from "../../tripMap/tripMapDraft"
 import { DraftInput } from "./DraftField"
 import { ConditionControl } from "./TripConditionPill"
 import { PickedAlbums } from "./TripPhysicalMediaService"
+import { TripPollOutcomeFields } from "./TripPollOutcomeFields"
+import { newVanEffect, TripVanEffectFields, vanEffectKindOptions } from "./TripVanEffectFields"
 import type { TripCardDraft } from "../../tripMap/stableProps"
 
 /**
@@ -53,32 +52,6 @@ const OUTCOME_LABELS: Record<TripOutcome["kind"], string> = {
   "van-effect": "Van effect",
   poll: "Open poll",
   depart: "Leave now",
-}
-
-const VAN_EFFECT_LABELS: Record<VanEffectKind, string> = {
-  speed: "Speed",
-  economy: "Fuel efficiency",
-  immune: "Immunity",
-  headway: "Headway",
-  "waive-fee": "Waive fee",
-}
-
-const VAN_IMMUNE_FAMILIES: VanImmuneFamily[] = ["flat", "engine", "jam"]
-
-function newVanEffect(effect: VanEffectKind): Extract<TripOutcome, { kind: "van-effect" }> {
-  const base = { kind: "van-effect" as const, effect, minutes: 5 }
-  switch (effect) {
-    case "speed":
-      return { ...base, effect, factor: 1.5 }
-    case "economy":
-      return { ...base, effect, factor: 1.25 }
-    case "immune":
-      return { ...base, effect, family: "flat" }
-    case "headway":
-      return { ...base, effect, factor: 0.55, durationScale: 0.75 }
-    case "waive-fee":
-      return { ...base, effect }
-  }
 }
 
 const USER_EFFECT_GROUPS = [
@@ -287,10 +260,7 @@ export function TripOutcomesEditor({
                 ) : outcome.kind === "van-effect" ? (
                   <Select
                     value={outcome.effect}
-                    options={VAN_EFFECT_KINDS.map((effect) => ({
-                      id: effect,
-                      label: VAN_EFFECT_LABELS[effect],
-                    }))}
+                    options={vanEffectKindOptions()}
                     onChange={(effect) => {
                       const fresh = newVanEffect(effect as VanEffectKind)
                       replace(
@@ -432,268 +402,16 @@ export function TripOutcomesEditor({
               </Text>
             ) : null}
             {outcome.kind === "van-effect" ? (
-              <Stack gap="2">
-                <SimpleGrid columns={outcome.effect === "headway" ? 4 : 3} gap="2">
-                  <Field.Root>
-                    <Field.Label fontSize="xs">Minutes</Field.Label>
-                    <Input
-                      size="sm"
-                      type="number"
-                      min={0.1}
-                      max={60}
-                      step={0.5}
-                      value={outcome.minutes}
-                      onChange={(e) => {
-                        const n = Number(e.target.value)
-                        if (Number.isFinite(n) && n > 0) {
-                          replace(index, { ...outcome, minutes: Math.min(60, n) })
-                        }
-                      }}
-                    />
-                  </Field.Root>
-                  {outcome.effect === "speed" || outcome.effect === "economy" ? (
-                    <Field.Root>
-                      <Field.Label fontSize="xs">
-                        Factor ({outcome.effect === "speed" ? "× mph" : "× mpg"})
-                      </Field.Label>
-                      <Input
-                        size="sm"
-                        type="number"
-                        min={0.01}
-                        max={4}
-                        step={0.05}
-                        value={outcome.factor ?? 1.5}
-                        onChange={(e) => {
-                          const n = Number(e.target.value)
-                          if (Number.isFinite(n) && n > 0 && n !== 1) {
-                            replace(index, { ...outcome, factor: Math.min(4, n) })
-                          }
-                        }}
-                      />
-                    </Field.Root>
-                  ) : null}
-                  {outcome.effect === "headway" ? (
-                    <>
-                      <Field.Root>
-                        <Field.Label fontSize="xs">Crawl floor</Field.Label>
-                        <Input
-                          size="sm"
-                          type="number"
-                          min={0.01}
-                          max={1}
-                          step={0.05}
-                          value={outcome.factor ?? 0.55}
-                          onChange={(e) => {
-                            const n = Number(e.target.value)
-                            if (Number.isFinite(n) && n > 0 && n <= 1) {
-                              replace(index, { ...outcome, factor: n })
-                            }
-                          }}
-                        />
-                      </Field.Root>
-                      <Field.Root>
-                        <Field.Label fontSize="xs">Duration scale</Field.Label>
-                        <Input
-                          size="sm"
-                          type="number"
-                          min={0.01}
-                          max={1}
-                          step={0.05}
-                          value={outcome.durationScale ?? 0.75}
-                          onChange={(e) => {
-                            const n = Number(e.target.value)
-                            if (Number.isFinite(n) && n > 0 && n <= 1) {
-                              replace(index, { ...outcome, durationScale: n })
-                            }
-                          }}
-                        />
-                      </Field.Root>
-                    </>
-                  ) : null}
-                  {outcome.effect === "immune" ? (
-                    <Field.Root>
-                      <Field.Label fontSize="xs">Family</Field.Label>
-                      <Select
-                        value={outcome.family ?? "flat"}
-                        options={VAN_IMMUNE_FAMILIES.map((family) => ({
-                          id: family,
-                          label: EVENT_FAMILY_LABELS[family],
-                        }))}
-                        onChange={(family) =>
-                          replace(index, {
-                            ...outcome,
-                            family: family as VanImmuneFamily,
-                          })
-                        }
-                      />
-                    </Field.Root>
-                  ) : null}
-                  <Field.Root>
-                    <Field.Label fontSize="xs">Label (optional)</Field.Label>
-                    <Input
-                      size="sm"
-                      maxLength={40}
-                      value={outcome.label ?? ""}
-                      placeholder="Van tab copy"
-                      onChange={(e) => {
-                        const label = e.target.value.trim()
-                        if (!label) {
-                          const { label: _drop, ...rest } = outcome
-                          replace(index, rest)
-                        } else {
-                          replace(index, { ...outcome, label: label.slice(0, 40) })
-                        }
-                      }}
-                    />
-                  </Field.Root>
-                </SimpleGrid>
-                <Text fontSize="xs" color="fg.muted">
-                  {outcome.effect === "speed"
-                    ? "Multiplies cruising speed for the duration (above 1 boosts, below 1 slows)."
-                    : outcome.effect === "economy"
-                      ? "Multiplies fuel efficiency for the duration (above 1 burns less)."
-                      : outcome.effect === "immune"
-                        ? "Shrugs off matching breakdown events while the grant is live."
-                        : outcome.effect === "headway"
-                          ? "Traffic jams crawl no slower than the floor and clear on a shorter clock."
-                          : "Waives the next roadside or tow fee without spending an AAA card."}
-                </Text>
-              </Stack>
+              <TripVanEffectFields
+                outcome={outcome}
+                onChange={(next) => replace(index, next)}
+              />
             ) : null}
             {outcome.kind === "poll" ? (
-              <Stack gap="2">
-                <SimpleGrid columns={{ base: 1, md: 3 }} gap="2">
-                  <Field.Root>
-                    <Field.Label fontSize="xs">Poll id</Field.Label>
-                    <DraftInput
-                      size="sm"
-                      value={outcome.id}
-                      onCommit={(id) => {
-                        const next = siteSlugFromName(id) || outcome.id
-                        replace(index, { ...outcome, id: next })
-                      }}
-                    />
-                  </Field.Root>
-                  <Field.Root gridColumn={{ md: "span 2" }}>
-                    <Field.Label fontSize="xs">Question</Field.Label>
-                    <DraftInput
-                      size="sm"
-                      maxLength={120}
-                      value={outcome.question}
-                      onCommit={(question) => replace(index, { ...outcome, question })}
-                    />
-                  </Field.Root>
-                </SimpleGrid>
-                <SimpleGrid columns={{ base: 1, md: 2 }} gap="2">
-                  <Field.Root>
-                    <Field.Label fontSize="xs">Minutes open</Field.Label>
-                    <Input
-                      size="sm"
-                      type="number"
-                      min={0.5}
-                      max={10}
-                      step={0.5}
-                      value={outcome.minutes}
-                      onChange={(e) => {
-                        const minutes = Number(e.target.value)
-                        if (Number.isFinite(minutes) && minutes > 0) {
-                          replace(index, { ...outcome, minutes: Math.min(10, minutes) })
-                        }
-                      }}
-                    />
-                  </Field.Root>
-                  <Field.Root>
-                    <Field.Label fontSize="xs">Timeout / tie =</Field.Label>
-                    <Select
-                      value={outcome.default}
-                      options={outcome.options.map((option) => ({
-                        id: option.id,
-                        label: option.label,
-                      }))}
-                      onChange={(value) => replace(index, { ...outcome, default: value })}
-                    />
-                  </Field.Root>
-                </SimpleGrid>
-                {outcome.options.map((option, optionIndex) => (
-                  <HStack key={option.id} gap="2" align="end">
-                    <Field.Root flex="1">
-                      <Field.Label fontSize="xs">Option {optionIndex + 1}</Field.Label>
-                      <DraftInput
-                        size="sm"
-                        maxLength={60}
-                        value={option.label}
-                        onCommit={(label) => {
-                          const options = outcome.options.map((entry, i) =>
-                            i === optionIndex ? { ...entry, label } : entry,
-                          )
-                          replace(index, { ...outcome, options })
-                        }}
-                      />
-                    </Field.Root>
-                    <Field.Root flex="1">
-                      <Field.Label fontSize="xs">Id</Field.Label>
-                      <DraftInput
-                        size="sm"
-                        value={option.id}
-                        onCommit={(raw) => {
-                          const id = siteSlugFromName(raw) || option.id
-                          if (outcome.options.some((entry, i) => i !== optionIndex && entry.id === id)) {
-                            return
-                          }
-                          const options = outcome.options.map((entry, i) =>
-                            i === optionIndex ? { ...entry, id } : entry,
-                          )
-                          replace(index, {
-                            ...outcome,
-                            options,
-                            default: outcome.default === option.id ? id : outcome.default,
-                          })
-                        }}
-                      />
-                    </Field.Root>
-                    <Button
-                      size="xs"
-                      variant="ghost"
-                      colorPalette="red"
-                      disabled={outcome.options.length <= 2}
-                      onClick={() => {
-                        const options = outcome.options.filter((_, i) => i !== optionIndex)
-                        replace(index, {
-                          ...outcome,
-                          options,
-                          default:
-                            outcome.default === option.id ? options[0]!.id : outcome.default,
-                        })
-                      }}
-                    >
-                      Remove
-                    </Button>
-                  </HStack>
-                ))}
-                <Button
-                  size="xs"
-                  variant="subtle"
-                  alignSelf="start"
-                  disabled={outcome.options.length >= 4}
-                  onClick={() => {
-                    const label = `Option ${outcome.options.length + 1}`
-                    const base = siteSlugFromName(label) || "option"
-                    const taken = new Set(outcome.options.map((entry) => entry.id))
-                    let id = base
-                    for (let n = 2; taken.has(id); n++) id = `${base}-${n}`
-                    replace(index, {
-                      ...outcome,
-                      options: [...outcome.options, { id, label }],
-                    })
-                  }}
-                >
-                  + Option
-                </Button>
-                <Text fontSize="xs" color="fg.muted">
-                  Later beats on this stop can require the winner with a “voted …” condition. Options
-                  do not carry their own outcomes.
-                </Text>
-              </Stack>
+              <TripPollOutcomeFields
+                outcome={outcome}
+                onChange={(next) => replace(index, next)}
+              />
             ) : null}
             {outcome.kind === "give-item" ? (
               <Stack gap="2">

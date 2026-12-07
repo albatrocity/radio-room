@@ -2,9 +2,12 @@ import { describe, it, expect, beforeEach, vi } from "vitest"
 import { MemoryRedisClient } from "../../test-utils/MemoryRedisClient"
 import {
   schedulePluginCallback,
+  schedulePluginCallbacks,
   claimDuePluginSchedules,
   cancelPluginSchedule,
+  cancelPluginSchedules,
   PLUGIN_SCHEDULES_KEY,
+  PLUGIN_SCHEDULES_PAYLOAD_KEY,
 } from "../data/pluginSchedules"
 import { sweepPluginSchedules } from "../plugins/sweepPluginSchedules"
 import type { AppContext } from "@repo/types"
@@ -101,5 +104,55 @@ describe("plugin schedules (ADR 0190)", () => {
       payload: null,
       scheduleId: "tick",
     })
+  })
+
+  it("schedulePluginCallbacks writes every id in one pipeline", async () => {
+    const context = makeContext(redis)
+    const now = Date.now()
+    const multiSpy = vi.spyOn(redis, "multi")
+    await schedulePluginCallbacks({
+      context,
+      roomId: "room1",
+      pluginName: "road-trip",
+      schedules: [
+        { scheduleId: "arrive:a", kind: "arrive", fireAt: now + 60_000, payload: { siteId: "a" } },
+        { scheduleId: "arrive:b", kind: "arrive", fireAt: now + 120_000, payload: { siteId: "b" } },
+        { scheduleId: "reveal:a", kind: "reveal", fireAt: now + 30_000 },
+      ],
+    })
+    expect(multiSpy).toHaveBeenCalledTimes(1)
+    expect(await redis.zCard(PLUGIN_SCHEDULES_KEY)).toBe(3)
+    expect(await redis.hLen(PLUGIN_SCHEDULES_PAYLOAD_KEY)).toBe(3)
+    const claimed = await claimDuePluginSchedules({ context, now: now + 200_000 })
+    expect(claimed.map((c) => c.scheduleId).sort()).toEqual([
+      "arrive:a",
+      "arrive:b",
+      "reveal:a",
+    ])
+  })
+
+  it("cancelPluginSchedules removes many ids in one pipeline", async () => {
+    const context = makeContext(redis)
+    const now = Date.now()
+    await schedulePluginCallbacks({
+      context,
+      roomId: "room1",
+      pluginName: "road-trip",
+      schedules: [
+        { scheduleId: "arrive:a", kind: "arrive", fireAt: now + 60_000 },
+        { scheduleId: "arrive:b", kind: "arrive", fireAt: now + 120_000 },
+      ],
+    })
+    const multiSpy = vi.spyOn(redis, "multi")
+    const removed = await cancelPluginSchedules({
+      context,
+      roomId: "room1",
+      pluginName: "road-trip",
+      scheduleIds: ["arrive:a", "arrive:b"],
+    })
+    expect(multiSpy).toHaveBeenCalledTimes(1)
+    expect(removed).toBe(2)
+    expect(await redis.zCard(PLUGIN_SCHEDULES_KEY)).toBe(0)
+    expect(await redis.hLen(PLUGIN_SCHEDULES_PAYLOAD_KEY)).toBe(0)
   })
 })

@@ -195,7 +195,20 @@ export class MemoryRedisClient {
       return api
     }
     const api = {
+      sAdd: (key: string, member: string) => enqueue(() => this.sAdd(key, member)),
       sRem: (key: string, member: string | string[]) => enqueue(() => this.sRem(key, member)),
+      hSet: (
+        key: string,
+        fieldOrEntries: string | Record<string, string>,
+        value?: string,
+      ) => enqueue(() => this.hSet(key, fieldOrEntries, value)),
+      hDel: (key: string, field: string | string[]) => enqueue(() => this.hDel(key, field)),
+      zAdd: (
+        key: string,
+        entry: { score: number; value: string } | { score: number; value: string }[],
+        options?: { XX?: true; NX?: true },
+      ) => enqueue(() => this.zAdd(key, entry, options)),
+      zRem: (key: string, member: string | string[]) => enqueue(() => this.zRem(key, member)),
       del: (key: string | string[]) => enqueue(() => this.del(key)),
       exec: async () => {
         const results: unknown[] = []

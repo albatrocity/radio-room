@@ -1,9 +1,46 @@
+import { MAIN_ROUTE_ID } from "@repo/road-trip-map"
+
 /**
  * Map the page's visible window onto the focused road's mile scale, using the
  * same `[data-mile]` anchors the roads board measures for rail alignment.
  */
 
 export type MileAnchor = { mile: number; y: number }
+
+export type FocusedSpineAnchors = {
+  anchors: MileAnchor[]
+  routeId: string
+  /** Board-relative Y of the focused spine's top. */
+  spineOffset: number
+}
+
+/**
+ * Measure `[data-mile]` anchors on the focused road spine (or the main road).
+ * Anchors are sorted by ascending mile. Used by the outline scrub and the
+ * vertical minimap band.
+ */
+export function readFocusedSpineAnchors(board: HTMLElement): FocusedSpineAnchors {
+  const lane =
+    board.querySelector<HTMLElement>('[data-road-lane][data-focused="true"]') ??
+    board.querySelector<HTMLElement>(`[data-road-lane="${MAIN_ROUTE_ID}"]`)
+  if (!lane) return { anchors: [], routeId: MAIN_ROUTE_ID, spineOffset: 0 }
+  const routeId = lane.getAttribute("data-road-lane") ?? MAIN_ROUTE_ID
+  const spine =
+    lane.querySelector<HTMLElement>(`[data-road-spine="${routeId}"]`) ??
+    board.querySelector<HTMLElement>(`[data-road-spine="${routeId}"]`)
+  if (!spine) return { anchors: [], routeId, spineOffset: 0 }
+  const boardRect = board.getBoundingClientRect()
+  const spineRect = spine.getBoundingClientRect()
+  const anchors: MileAnchor[] = []
+  spine.querySelectorAll<HTMLElement>("[data-mile]").forEach((el) => {
+    const mile = parseFloat(el.getAttribute("data-mile") ?? "")
+    if (!Number.isFinite(mile)) return
+    const rect = el.getBoundingClientRect()
+    anchors.push({ mile, y: rect.top - spineRect.top + rect.height / 2 })
+  })
+  anchors.sort((a, b) => a.mile - b.mile)
+  return { anchors, routeId, spineOffset: spineRect.top - boardRect.top }
+}
 
 export type VisibleWindow = {
   /** Document Y of the board's top edge. */
@@ -21,41 +58,41 @@ export type VisibleWindow = {
 
 /**
  * Local mile at a Y offset within the spine (0 = spine top). Interpolates
- * between sorted anchors; clamps outside them.
+ * between anchors sorted by ascending `y` (and mile, on a top-to-bottom spine);
+ * clamps outside them. Callers that measure the board already sort once.
  */
 export function mileAtY(anchors: readonly MileAnchor[], y: number): number {
   if (anchors.length === 0) return 0
-  const sorted = [...anchors].sort((a, b) => a.y - b.y)
-  if (y <= sorted[0]!.y) return sorted[0]!.mile
-  for (let i = 1; i < sorted.length; i++) {
-    const a = sorted[i - 1]!
-    const b = sorted[i]!
+  if (y <= anchors[0]!.y) return anchors[0]!.mile
+  for (let i = 1; i < anchors.length; i++) {
+    const a = anchors[i - 1]!
+    const b = anchors[i]!
     if (y <= b.y) {
       const span = b.y - a.y
       const t = span > 0 ? (y - a.y) / span : 0
       return a.mile + t * (b.mile - a.mile)
     }
   }
-  return sorted[sorted.length - 1]!.mile
+  return anchors[anchors.length - 1]!.mile
 }
 
 /**
- * Spine-local Y for a local mile. Inverse of `mileAtY`.
+ * Spine-local Y for a local mile. Inverse of `mileAtY`. Anchors must be sorted
+ * by ascending mile (same order `readFocusedSpineAnchors` writes).
  */
 export function yAtMile(anchors: readonly MileAnchor[], mile: number): number {
   if (anchors.length === 0) return 0
-  const sorted = [...anchors].sort((a, b) => a.mile - b.mile)
-  if (mile <= sorted[0]!.mile) return sorted[0]!.y
-  for (let i = 1; i < sorted.length; i++) {
-    const a = sorted[i - 1]!
-    const b = sorted[i]!
+  if (mile <= anchors[0]!.mile) return anchors[0]!.y
+  for (let i = 1; i < anchors.length; i++) {
+    const a = anchors[i - 1]!
+    const b = anchors[i]!
     if (mile <= b.mile) {
       const span = b.mile - a.mile
       const t = span > 0 ? (mile - a.mile) / span : 0
       return a.y + t * (b.y - a.y)
     }
   }
-  return sorted[sorted.length - 1]!.y
+  return anchors[anchors.length - 1]!.y
 }
 
 export type SharedSpan = {

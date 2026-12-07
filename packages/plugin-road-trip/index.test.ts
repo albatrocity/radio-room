@@ -95,7 +95,20 @@ function createHarness() {
       schedules.set(params.id, params)
       return { ok: true, fireAt: params.at }
     }),
+    scheduleMany: vi.fn(async (params: Schedule[]) =>
+      params.map((entry) => {
+        schedules.set(entry.id, entry)
+        return { ok: true as const, fireAt: entry.at }
+      }),
+    ),
     cancelSchedule: vi.fn(async (id: string) => schedules.delete(id)),
+    cancelMany: vi.fn(async (ids: string[]) => {
+      let removed = 0
+      for (const id of ids) {
+        if (schedules.delete(id)) removed += 1
+      }
+      return removed
+    }),
     sendSystemMessage: vi.fn(async (_roomId: string, content: string, meta: any) => {
       signs.push({
         type: meta.type,
@@ -1093,12 +1106,14 @@ describe("RoadTripPlugin", () => {
     await plugin.executeAction("loadMap", ADMIN, { mapJson: BASE_MAP_JSON })
     await plugin.executeAction("depart", ADMIN)
     h.api.schedule.mockClear()
+    h.api.scheduleMany.mockClear()
     // Revealing a site changes state but no fire times.
     const reveal = Array.from(h.schedules.values()).find((s) => s.kind === "reveal")!
     vi.setSystemTime(reveal.at)
     h.schedules.delete(reveal.id)
     await plugin.handleScheduled(reveal.kind, reveal.payload, reveal.id)
     expect(h.api.schedule).not.toHaveBeenCalled()
+    expect(h.api.scheduleMany).not.toHaveBeenCalled()
   })
 
   describe("van and incidents (Phase 3)", () => {

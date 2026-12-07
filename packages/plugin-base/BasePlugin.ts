@@ -477,11 +477,43 @@ export abstract class BasePlugin<TConfig = any> implements Plugin {
   }
 
   /**
+   * Schedule many durable callbacks in one Redis pipeline (ADR 0190).
+   */
+  protected async scheduleMany(
+    params: readonly {
+      id: string
+      kind: string
+      at?: number | null
+      durationMs?: number | null
+      anchor?: PluginScheduleAnchor | null
+      payload?: unknown
+    }[],
+  ): Promise<
+    (
+      | { ok: true; fireAt: number; anchored?: boolean; paused?: boolean }
+      | { ok: false; message: string }
+    )[]
+  > {
+    if (!this.context) {
+      return params.map(() => ({ ok: false, message: "Plugin context is not available" }))
+    }
+    return this.context.schedule.scheduleMany(params)
+  }
+
+  /**
    * Cancel a durable schedule (ADR 0190).
    */
   protected async cancelSchedule(id: string): Promise<boolean> {
     if (!this.context) return false
     return this.context.schedule.cancelSchedule(id)
+  }
+
+  /**
+   * Cancel many durable schedules in one Redis pipeline (ADR 0190).
+   */
+  protected async cancelMany(ids: readonly string[]): Promise<number> {
+    if (!this.context || ids.length === 0) return 0
+    return this.context.schedule.cancelMany(ids)
   }
 
   /**

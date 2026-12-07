@@ -590,6 +590,19 @@ export interface PollsPluginAPI {
 /**
  * Durable plugin schedules. `BasePlugin.schedule` / `cancelSchedule` delegate here (ADR 0190, ADR 0201).
  */
+export type PluginScheduleParams = {
+  id: string
+  kind: string
+  at?: number | null
+  durationMs?: number | null
+  anchor?: PluginScheduleAnchor | null
+  payload?: unknown
+}
+
+export type PluginScheduleResult =
+  | { ok: true; fireAt: number; anchored?: boolean; paused?: boolean }
+  | { ok: false; message: string }
+
 export interface SchedulePluginAPI {
   /**
    * Schedule a durable plugin callback (ADR 0190). Survives restarts; multi-dyno safe.
@@ -599,23 +612,26 @@ export interface SchedulePluginAPI {
    * room and `afterPlaybackMs` falls back to wall clock (`anchored: false`) when
    * playback cannot be read.
    */
-  schedule(params: {
-    id: string
-    kind: string
-    at?: number | null
-    durationMs?: number | null
-    anchor?: PluginScheduleAnchor | null
-    payload?: unknown
-  }): Promise<
-    | { ok: true; fireAt: number; anchored?: boolean; paused?: boolean }
-    | { ok: false; message: string }
-  >
+  schedule(params: PluginScheduleParams): Promise<PluginScheduleResult>
+
+  /**
+   * Schedule many durable callbacks in one Redis pipeline (ADR 0190). Same
+   * replace semantics as `schedule`. Invalid entries are skipped and reported
+   * in the matching result slot; valid ones share one round trip.
+   */
+  scheduleMany(params: readonly PluginScheduleParams[]): Promise<PluginScheduleResult[]>
 
   /**
    * Cancel a previously scheduled callback (ADR 0190).
    * @returns true if a schedule was removed
    */
   cancelSchedule(id: string): Promise<boolean>
+
+  /**
+   * Cancel many schedules in one Redis pipeline (ADR 0190).
+   * @returns how many schedules were removed
+   */
+  cancelMany(ids: readonly string[]): Promise<number>
 
   /**
    * Look up a pending schedule for this plugin (ADR 0190). Paused anchored

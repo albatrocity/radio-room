@@ -441,24 +441,33 @@ export class RoadTripPlugin extends BasePlugin<RoadTripConfig> {
     const requests = solveThresholds(state, map, state.leg ?? PARKED_AT_START, now)
     const prev = await this.trips.readArmed()
     const next: Record<string, number> = {}
+    const toSchedule: {
+      id: string
+      kind: string
+      at: number
+      payload: ThresholdPayload
+    }[] = []
     for (const request of requests) {
       next[request.id] = request.at
       if (prev[request.id] === request.at && request.at > now + REARM_SLACK_MS) continue
-      await this.schedule({
+      toSchedule.push({
         id: request.id,
         kind: request.kind,
         at: request.at,
         payload: request.payload,
       })
     }
-    for (const id of Object.keys(prev)) {
-      if (!(id in next)) await this.cancelSchedule(id)
-    }
+    const toCancel = Object.keys(prev).filter((id) => !(id in next))
+    // One Redis pipeline for every shifted mile threshold (speed grants rewrite
+    // arrive/reveal/vote-due together) instead of one HSET+ZADD round trip each.
+    if (toSchedule.length > 0) await this.scheduleMany(toSchedule)
+    if (toCancel.length > 0) await this.cancelMany(toCancel)
     await this.trips.writeArmed(next)
   }
 
   private async cancelArmed(): Promise<void> {
-    for (const id of Object.keys(await this.trips.readArmed())) await this.cancelSchedule(id)
+    const ids = Object.keys(await this.trips.readArmed())
+    if (ids.length > 0) await this.cancelMany(ids)
     await this.trips.writeArmed({})
   }
 

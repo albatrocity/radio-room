@@ -1,67 +1,108 @@
-import type { PluginScheduleAnchor, SchedulePluginAPI } from "@repo/types"
+import type {
+  PluginScheduleParams,
+  PluginScheduleResult,
+  SchedulePluginAPI,
+} from "@repo/types"
 import { PluginCapability } from "./PluginCapability"
 
 /** Scoped durable schedules for one plugin (ADR 0190, ADR 0201). */
 export class PluginScheduleAPI extends PluginCapability implements SchedulePluginAPI {
-  async schedule(params: {
-    id: string
-    kind: string
-    at?: number | null
-    durationMs?: number | null
-    anchor?: PluginScheduleAnchor | null
-    payload?: unknown
-  }): Promise<
-    | { ok: true; fireAt: number; anchored?: boolean; paused?: boolean }
-    | { ok: false; message: string }
-  > {
+  async schedule(params: PluginScheduleParams): Promise<PluginScheduleResult> {
+    const results = await this.scheduleMany([params])
+    return results[0] ?? { ok: false, message: "Plugin identity is required." }
+  }
+
+  async scheduleMany(params: readonly PluginScheduleParams[]): Promise<PluginScheduleResult[]> {
     if (!this.pluginName || !this.roomId) {
-      return { ok: false, message: "Plugin identity is required." }
+      return params.map(() => ({ ok: false, message: "Plugin identity is required." }))
     }
-    if (!params.id || !params.kind) {
-      return { ok: false, message: "id and kind are required." }
+    if (params.length === 0) return []
+
+    const results: PluginScheduleResult[] = new Array(params.length)
+    const wall: {
+      index: number
+      scheduleId: string
+      kind: string
+      fireAt: number
+      payload?: unknown
+    }[] = []
+    const { resolveScheduleFireAt, schedulePluginCallbacks } = await import(
+      "../../operations/data/pluginSchedules"
+    )
+
+    for (let i = 0; i < params.length; i++) {
+      const entry = params[i]!
+      if (!entry.id || !entry.kind) {
+        results[i] = { ok: false, message: "id and kind are required." }
+        continue
+      }
+      if (entry.anchor) {
+        // Anchored schedules pause with playback (ADR 0196); keep them on the
+        // single-write path so the room clock lookup stays per id.
+        const { scheduleAnchoredPluginCallback } = await import(
+          "../../operations/plugins/anchoredSchedules"
+        )
+        results[i] = await scheduleAnchoredPluginCallback({
+          context: this.context,
+          roomId: this.roomId,
+          pluginName: this.pluginName,
+          scheduleId: entry.id,
+          kind: entry.kind,
+          anchor: entry.anchor,
+          payload: entry.payload,
+        })
+        continue
+      }
+      const resolved = resolveScheduleFireAt({
+        at: entry.at,
+        durationMs: entry.durationMs,
+      })
+      if (!resolved.ok) {
+        results[i] = resolved
+        continue
+      }
+      wall.push({
+        index: i,
+        scheduleId: entry.id,
+        kind: entry.kind,
+        fireAt: resolved.fireAt,
+        ...(entry.payload !== undefined ? { payload: entry.payload } : {}),
+      })
     }
-    if (params.anchor) {
-      const { scheduleAnchoredPluginCallback } = await import(
-        "../../operations/plugins/anchoredSchedules"
-      )
-      return scheduleAnchoredPluginCallback({
+
+    if (wall.length > 0) {
+      await schedulePluginCallbacks({
         context: this.context,
         roomId: this.roomId,
         pluginName: this.pluginName,
-        scheduleId: params.id,
-        kind: params.kind,
-        anchor: params.anchor,
-        payload: params.payload,
+        schedules: wall.map(({ scheduleId, kind, fireAt, payload }) => ({
+          scheduleId,
+          kind,
+          fireAt,
+          ...(payload !== undefined ? { payload } : {}),
+        })),
       })
+      for (const entry of wall) {
+        results[entry.index] = { ok: true, fireAt: entry.fireAt }
+      }
     }
-    const { resolveScheduleFireAt, schedulePluginCallback } = await import(
-      "../../operations/data/pluginSchedules"
-    )
-    const resolved = resolveScheduleFireAt({
-      at: params.at,
-      durationMs: params.durationMs,
-    })
-    if (!resolved.ok) return resolved
-    await schedulePluginCallback({
-      context: this.context,
-      roomId: this.roomId,
-      pluginName: this.pluginName,
-      scheduleId: params.id,
-      kind: params.kind,
-      fireAt: resolved.fireAt,
-      payload: params.payload,
-    })
-    return { ok: true, fireAt: resolved.fireAt }
+
+    return results
   }
 
   async cancelSchedule(id: string): Promise<boolean> {
-    if (!this.pluginName || !this.roomId) return false
-    const { cancelPluginSchedule } = await import("../../operations/data/pluginSchedules")
-    return cancelPluginSchedule({
+    const removed = await this.cancelMany([id])
+    return removed === 1
+  }
+
+  async cancelMany(ids: readonly string[]): Promise<number> {
+    if (!this.pluginName || !this.roomId || ids.length === 0) return 0
+    const { cancelPluginSchedules } = await import("../../operations/data/pluginSchedules")
+    return cancelPluginSchedules({
       context: this.context,
       roomId: this.roomId,
       pluginName: this.pluginName,
-      scheduleId: id,
+      scheduleIds: ids,
     })
   }
 
@@ -90,4 +131,3 @@ export class PluginScheduleAPI extends PluginCapability implements SchedulePlugi
     }
   }
 }
-

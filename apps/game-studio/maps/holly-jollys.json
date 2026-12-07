@@ -1632,7 +1632,94 @@
             "definitionId": "road-trip:gas-canister"
           }
         ]
-      }
+      },
+      "beats": [
+        {
+          "at": "arrival",
+          "narrativeVariant": "site",
+          "narrative": "A mechanic at the nearest bay whistles as the van pulls up. \"Nice ride!\" \nWe are left wondering how a starfish can whistle."
+        },
+        {
+          "at": 0.5,
+          "narrativeVariant": "site",
+          "narrative": "\"Hey, proposition for ya: I've got a trainee I'm workin' with that needs a bit of experience with engine tuneups. It looks like yours could use a bit of servicing. If you'd be okay with letting me train him on your van, I'd waive the tuneup fee.\"",
+          "outcomes": [
+            {
+              "kind": "poll",
+              "id": "trainee-tuneup",
+              "question": "Let the trainee tune up the van?",
+              "options": [
+                {
+                  "id": "yes",
+                  "label": "Yes"
+                },
+                {
+                  "id": "no",
+                  "label": "No"
+                }
+              ],
+              "default": "no",
+              "minutes": 1
+            }
+          ]
+        },
+        {
+          "at": 1.5,
+          "narrativeVariant": "site",
+          "when": {
+            "chose": "trainee-tuneup",
+            "option": "yes"
+          },
+          "narrative": "\"Well alright, we appreciate it! Give us some time and we'll get this thing purring!\""
+        },
+        {
+          "at": 1.5,
+          "narrativeVariant": "site",
+          "when": {
+            "chose": "trainee-tuneup",
+            "option": "no"
+          },
+          "narrative": "\"Hey no problem, I get it! Stop in the next time you pass through and say hi.\""
+        },
+        {
+          "at": 4,
+          "narrativeVariant": "site",
+          "when": {
+            "chose": "trainee-tuneup",
+            "option": "no"
+          },
+          "outcomes": [
+            {
+              "kind": "depart"
+            }
+          ],
+          "narrative": "\"Take care, now. Keep that thing runnin'.\""
+        },
+        {
+          "at": 5,
+          "narrativeVariant": "site",
+          "when": {
+            "chose": "trainee-tuneup",
+            "option": "yes"
+          },
+          "narrative": "\"Alright! This thing is juiced up and good to go!\".",
+          "outcomes": [
+            {
+              "kind": "van-effect",
+              "effect": "speed",
+              "minutes": 10,
+              "factor": 1.8,
+              "label": "Tuned up"
+            }
+          ]
+        },
+        {
+          "at": "departure",
+          "narrativeVariant": "site",
+          "narrative": "\"Take care, now. Keep that thing runnin'.\""
+        }
+      ],
+      "parkMinutes": 6
     }
   ],
   "events": [

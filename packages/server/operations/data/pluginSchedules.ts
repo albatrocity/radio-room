@@ -111,6 +111,61 @@ export function resolveScheduleFireAt({
  * Write a schedule. A `paused` anchored schedule is kept out of the ZSET so the
  * sweep cannot claim it; `fireAt` is ignored in that case.
  */
+export type SchedulePluginCallbackInput = {
+  scheduleId: string
+  kind: string
+  fireAt: number
+  payload?: unknown
+  anchor?: PluginScheduleAnchor
+  paused?: boolean
+  remainingMs?: number
+}
+
+/**
+ * Write one or more schedules in a single Redis pipeline (ADR 0190).
+ * Road-trip re-arms every mile threshold when cruising speed changes; one
+ * round-trip keeps that settle off the event loop longer than one HSET+ZADD
+ * per site.
+ */
+export async function schedulePluginCallbacks({
+  context,
+  roomId,
+  pluginName,
+  schedules,
+}: {
+  context: AppContext
+  roomId: string
+  pluginName: string
+  schedules: readonly SchedulePluginCallbackInput[]
+}): Promise<void> {
+  if (schedules.length === 0) return
+  const client = context.redis.pubClient
+  const tx = client.multi()
+  for (const entry of schedules) {
+    const member = scheduleMember(roomId, pluginName, entry.scheduleId)
+    const stored: StoredPluginSchedule = {
+      kind: entry.kind,
+      payload: entry.payload ?? null,
+      ...(entry.anchor ? { anchor: entry.anchor } : {}),
+      ...(entry.anchor && entry.paused
+        ? { paused: true, remainingMs: entry.remainingMs ?? 0 }
+        : {}),
+    }
+    tx.hSet(PLUGIN_SCHEDULES_PAYLOAD_KEY, member, JSON.stringify(stored))
+    if (entry.anchor && entry.paused) {
+      tx.zRem(PLUGIN_SCHEDULES_KEY, member)
+    } else {
+      tx.zAdd(PLUGIN_SCHEDULES_KEY, { score: entry.fireAt, value: member })
+    }
+    if (entry.anchor) {
+      tx.sAdd(anchoredSchedulesKey(roomId), member)
+    } else {
+      tx.sRem(anchoredSchedulesKey(roomId), member)
+    }
+  }
+  await tx.exec()
+}
+
 export async function schedulePluginCallback({
   context,
   roomId,
@@ -134,25 +189,57 @@ export async function schedulePluginCallback({
   paused?: boolean
   remainingMs?: number
 }): Promise<void> {
-  const member = scheduleMember(roomId, pluginName, scheduleId)
+  await schedulePluginCallbacks({
+    context,
+    roomId,
+    pluginName,
+    schedules: [
+      {
+        scheduleId,
+        kind,
+        fireAt,
+        ...(payload !== undefined ? { payload } : {}),
+        ...(anchor ? { anchor } : {}),
+        ...(paused !== undefined ? { paused } : {}),
+        ...(remainingMs !== undefined ? { remainingMs } : {}),
+      },
+    ],
+  })
+}
+
+/** Cancel one or more schedules in a single Redis pipeline (ADR 0190). */
+export async function cancelPluginSchedules({
+  context,
+  roomId,
+  pluginName,
+  scheduleIds,
+}: {
+  context: AppContext
+  roomId: string
+  pluginName: string
+  scheduleIds: readonly string[]
+}): Promise<number> {
+  if (scheduleIds.length === 0) return 0
   const client = context.redis.pubClient
-  const stored: StoredPluginSchedule = {
-    kind,
-    payload: payload ?? null,
-    ...(anchor ? { anchor } : {}),
-    ...(anchor && paused ? { paused: true, remainingMs: remainingMs ?? 0 } : {}),
+  const tx = client.multi()
+  const members = scheduleIds.map((scheduleId) =>
+    scheduleMember(roomId, pluginName, scheduleId),
+  )
+  const anchoredKey = anchoredSchedulesKey(roomId)
+  for (const member of members) {
+    tx.zRem(PLUGIN_SCHEDULES_KEY, member)
+    tx.hDel(PLUGIN_SCHEDULES_PAYLOAD_KEY, member)
+    tx.sRem(anchoredKey, member)
   }
-  await client.hSet(PLUGIN_SCHEDULES_PAYLOAD_KEY, member, JSON.stringify(stored))
-  if (anchor && paused) {
-    await client.zRem(PLUGIN_SCHEDULES_KEY, member)
-  } else {
-    await client.zAdd(PLUGIN_SCHEDULES_KEY, { score: fireAt, value: member })
+  const results = await tx.exec()
+  let removed = 0
+  for (let i = 0; i < members.length; i++) {
+    const zRemoved = Number(results?.[i * 3] ?? 0)
+    const hDeleted = Number(results?.[i * 3 + 1] ?? 0)
+    const unanchored = Number(results?.[i * 3 + 2] ?? 0)
+    if (zRemoved === 1 || (hDeleted === 1 && unanchored === 1)) removed += 1
   }
-  if (anchor) {
-    await client.sAdd(anchoredSchedulesKey(roomId), member)
-  } else {
-    await client.sRem(anchoredSchedulesKey(roomId), member)
-  }
+  return removed
 }
 
 export async function cancelPluginSchedule({
@@ -166,12 +253,13 @@ export async function cancelPluginSchedule({
   pluginName: string
   scheduleId: string
 }): Promise<boolean> {
-  const member = scheduleMember(roomId, pluginName, scheduleId)
-  const client = context.redis.pubClient
-  const removed = await client.zRem(PLUGIN_SCHEDULES_KEY, member)
-  const deleted = await client.hDel(PLUGIN_SCHEDULES_PAYLOAD_KEY, member)
-  const unanchored = await client.sRem(anchoredSchedulesKey(roomId), member)
-  return removed === 1 || (deleted === 1 && unanchored === 1)
+  const removed = await cancelPluginSchedules({
+    context,
+    roomId,
+    pluginName,
+    scheduleIds: [scheduleId],
+  })
+  return removed === 1
 }
 
 export async function getPluginSchedule({
