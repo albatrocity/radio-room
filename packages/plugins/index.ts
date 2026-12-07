@@ -6,6 +6,7 @@ import createQueueHygienePlugin from "@repo/plugin-queue-hygiene"
 import createGuessTheTunePlugin from "@repo/plugin-guess-the-tune"
 import createItemShopsPlugin from "@repo/plugin-item-shops"
 import createLoyaltyProgramPlugin from "@repo/plugin-loyalty-program"
+import createQueueRewardsPlugin from "@repo/plugin-queue-rewards"
 import createQueuePacerPlugin from "@repo/plugin-queue-pacer"
 import createQuizSessionsPlugin from "@repo/plugin-quiz-sessions"
 import createPlaylistBingoPlugin from "@repo/plugin-playlist-bingo"
@@ -31,6 +32,7 @@ export const pluginFactories: PluginFactory[] = [
   // Before Road Trip, which calls Item Shops' `shopAccess` while it registers.
   createItemShopsPlugin,
   createLoyaltyProgramPlugin,
+  createQueueRewardsPlugin,
   createQueuePacerPlugin,
   createQuizSessionsPlugin,
   createPlaylistBingoPlugin,

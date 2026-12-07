@@ -16,6 +16,7 @@
     "@repo/plugin-guess-the-tune": "*",
     "@repo/plugin-item-shops": "*",
     "@repo/plugin-loyalty-program": "*",
+    "@repo/plugin-queue-rewards": "*",
     "@repo/plugin-lyric-hero": "*",
     "@repo/plugin-music-upload": "*",
     "@repo/plugin-playlist-bingo": "*",

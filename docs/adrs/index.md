@@ -263,6 +263,7 @@ This directory contains Architectural Decision Records (ADRs) for the Listening 
 | [0255](0255-story-beat-give-coin.md) | Give coins from a story beat (`give-coin` outcome: amount to everyone or one random online traveler) | Accepted |
 | [0256](0256-trip-history-dialogue.md) | Trip tab history shows a character portrait bubble beside each spoken line (`narrativeLines`; amends 0254 decision 6) | Accepted |
 | [0257](0257-host-layer-and-key-controls.md) | Host controls for layers and key items (admin-socket `hostBoard` roster; `setLayer` / `setKeyItem` reuse host flow events; spoiler-safe store) | Accepted |
+| [0258](0258-queue-rewards-plugin.md) | Queue rewards plugin (separate from loyalty; pay `score`+`coin` on `QUEUE_CHANGED` with optional log decay) | Accepted |
 
 ## Creating a New ADR
 

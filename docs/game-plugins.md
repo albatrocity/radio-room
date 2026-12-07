@@ -20,6 +20,7 @@ Plugins registered in `@repo/plugins` (`packages/plugins/index.ts`). Item and sh
 | `@repo/plugin-item-shops` | Shops, inventory items, and per-user shopping sessions |
 | `@repo/plugin-the-fed` | Optional session economy controller (`costScale`) |
 | `@repo/plugin-loyalty-program` | Coins for time spent in the room |
+| `@repo/plugin-queue-rewards` | Points and coins when a listener queues a song (optional log decay) |
 
 Text-size, font, and scramble effects are inventory items inside Item Shops, not a separate potion plugin.
 
