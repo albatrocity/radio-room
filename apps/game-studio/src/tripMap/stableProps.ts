@@ -7,18 +7,28 @@ import type { TripMapInput } from "@repo/road-trip-map"
  * re-renders only the card that changed.
  */
 
+/** Site rows the reveal-stop picker needs (ADR 0259); ids/names/icons only. */
+export type TripCardSiteOption = { id: string; name: string; icon: string }
+
 /** The parts of the draft a card's subtree reads (layer, route, key, and map pickers). */
 export type TripCardDraft = Pick<
   TripMapInput,
   "keyItems" | "characters" | "layers" | "routes" | "maps"
->
+> & {
+  siteOptions: TripCardSiteOption[]
+}
 
 /** A `TripCardDraft` whose identity changes only when one of its lists does. */
 export function useCardDraft(draft: TripMapInput): TripCardDraft {
-  const { keyItems, characters, layers, routes, maps } = draft
+  const { keyItems, characters, layers, routes, maps, sites } = draft
+  const siteOptions = useMemo(
+    () => sites.map((site) => ({ id: site.id, name: site.name, icon: site.icon })),
+    [sites],
+  )
+  const stableSiteOptions = useStableValue(siteOptions)
   return useMemo(
-    () => ({ keyItems, characters, layers, routes, maps }),
-    [keyItems, characters, layers, routes, maps],
+    () => ({ keyItems, characters, layers, routes, maps, siteOptions: stableSiteOptions }),
+    [keyItems, characters, layers, routes, maps, stableSiteOptions],
   )
 }
 

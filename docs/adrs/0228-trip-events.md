@@ -26,7 +26,7 @@ Alternatives considered:
 2. *(Choice steps, and the no-effect choice exception: [0231](0231-trip-flow-and-branches.md).)* **One compiler, in `@repo/road-trip-map`.** `compileEventSteps(map, event, { mile, parts })` turns an event into the existing `IncidentStep` list when the incident starts. `tow` expands to the tow-or-shoulder branch, and `refuel` expands to the delivery fund plus a `refills` wait. `incidentSteps(map, presetId, ctx)` is a wrapper over the built-in presets (`INCIDENT_PRESETS`). Game Studio cost estimates and the plugin share it. A parity test pins the presets to the old switch's output.
 3. **Families carry part behavior.** Part `immuneTo` and consumable `resolves` are keyed by family:
    - `jam`: the horn sets a floor on the slow factor and shortens the duration.
-   - `flat`: Road-Grip Tires are immune.
+   - `flat`: Deluxe Tires are immune.
    - An `item` entry with no `items` defaults to the family's consumables.
    - Slow steps carry `resolvesWith`, so item use checks the step, not the incident id.
 4. **Copy lives in data.**
@@ -51,7 +51,7 @@ Alternatives considered:
 - Events have no image or model; players see the icon. Adding art later is a schema addition.
 - New variations are JSON: a different factor, duration, cost, wait, copy, or narrative beats. Game Studio stamps them from presets.
 - The four built-in incidents behave as before. The visible change is that the story sentence moves from the start sign's body into chat prose, and the clear signs read "Back on the road" with the event's cleared copy.
-- A custom event gets horn or Road-Grip behavior only through `family`. A `none` slowdown is not softened by the horn.
+- A custom event gets horn or Deluxe Tires behavior only through `family`. A `none` slowdown is not softened by the horn.
 - `tow` and `refuel` hide a branch inside one entry. Authors tune its costs and waits; they cannot hand-write the shoulder alternative.
 
 ## See also

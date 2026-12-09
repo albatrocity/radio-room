@@ -37,7 +37,7 @@ import {
   type TripMap,
 } from "./schema"
 import { tripKeyIdForDefinition, tripKeyItemDefinitionId } from "./tripKeyItems"
-import { vanConsumable } from "./van"
+import { isVanPartDefinitionId, vanConsumable } from "./van"
 
 export type TripMapIssueSeverity = "error" | "warning"
 
@@ -657,6 +657,7 @@ function lintBranches(
   const layers = map.layers ?? []
   const routeIds = new Set([MAIN_ROUTE_ID, ...routes.map((route) => route.id)])
   const layerIds = new Set(layers.map((layer) => layer.id))
+  const siteIds = new Set(map.sites.map((site) => site.id))
   const seenRoutes = new Set<string>()
   const seenLayers = new Set<string>()
 
@@ -767,6 +768,20 @@ function lintBranches(
   for (const { outcome, path, name, route, mile } of outcomeSources(map)) {
     if ((outcome.kind === "unlock" || outcome.kind === "lock") && !layerIds.has(outcome.layer)) {
       error("unknown-layer", `${name} ${outcome.kind}s layer "${outcome.layer}", which doesn't exist.`, path)
+    }
+    if (outcome.kind === "reveal" && !siteIds.has(outcome.site)) {
+      error("unknown-site", `${name} reveals "${outcome.site}", which isn't a stop on this trip.`, path)
+    }
+    if (
+      (outcome.kind === "install-part" || outcome.kind === "remove-part") &&
+      !isVanPartDefinitionId(outcome.part)
+    ) {
+      const verb = outcome.kind === "install-part" ? "installs" : "removes"
+      error(
+        "unknown-part",
+        `${name} ${verb} "${outcome.part}", which isn't a lasting van part.`,
+        `${path}.part`,
+      )
     }
     if (outcome.kind === "divert") {
       const target = altRoute(map, outcome.route)

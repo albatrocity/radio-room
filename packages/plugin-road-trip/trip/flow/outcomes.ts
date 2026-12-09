@@ -16,6 +16,7 @@ import type { OutcomeSource, TripFlowEvent } from "./events"
  * Each outcome's `when` (ADR 0230) is checked against `facts`: the trip as the
  * list started (snapshot), so a `give-key` never satisfies a `when` later in
  * the same list. Lint warns about that (`condition-reads-same-list-grant`).
+ * `reveal` becomes SITE_REVEAL with reason "outcome" (ADR 0259).
  */
 export function outcomeEvents(
   outcomes: readonly TripOutcome[],
@@ -88,10 +89,30 @@ export function outcomeEvents(
             by: source,
           },
         ]
+      case "install-part":
+        return [
+          {
+            type: "PART_INSTALL",
+            part: outcome.part,
+            ...(outcome.by !== undefined ? { credit: outcome.by } : {}),
+            by: source,
+          },
+        ]
+      case "remove-part":
+        return [
+          {
+            type: "PART_REMOVE",
+            part: outcome.part,
+            ...(outcome.by !== undefined ? { credit: outcome.by } : {}),
+            by: source,
+          },
+        ]
       case "poll":
         return [{ type: "OPEN_POLL", poll: outcome, by: source }]
       case "depart":
         return [{ type: "DEPART_SITE", by: source }]
+      case "reveal":
+        return [{ type: "SITE_REVEAL", siteId: outcome.site, reason: "outcome" }]
     }
   })
 }

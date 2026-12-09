@@ -243,7 +243,7 @@ export type TripNarrativeSound = z.infer<typeof tripNarrativeSoundSchema>
 
 /**
  * Which van parts and consumables an event answers to (ADR 0228): `jam` (horn,
- * CB Radio), `flat` (Road-Grip Tires, Fix-a-Flat), `engine`, or `none`.
+ * CB Radio), `flat` (Deluxe Tires, Fix-a-Flat), `engine`, or `none`.
  */
 export const eventFamilySchema = z.enum(["jam", "flat", "engine", "none"])
 export type EventFamily = z.infer<typeof eventFamilySchema>
@@ -442,11 +442,33 @@ export const tripOutcomeSchema = z
       when: outcomeWhenSchema,
     }),
     /**
+     * Fit a lasting van part into its slot (ADR 0260). Same slot rules as a
+     * traveler install. `by` credits the Van tab and the chat sign.
+     */
+    z.object({
+      kind: z.literal("install-part"),
+      part: itemDefinitionIdSchema,
+      by: z.string().min(1).max(40).optional(),
+      when: outcomeWhenSchema,
+    }),
+    /** Take a lasting van part out of its slot (ADR 0260). */
+    z.object({
+      kind: z.literal("remove-part"),
+      part: itemDefinitionIdSchema,
+      by: z.string().min(1).max(40).optional(),
+      when: outcomeWhenSchema,
+    }),
+    /**
      * End this site's stay now (ADR 0253). Elapsed beats that have not fired
      * are skipped. Departure beats still run. Not valid on a departure beat.
      * An open gas payment still holds the van until the tank is paid for.
      */
     z.object({ kind: z.literal("depart"), when: outcomeWhenSchema }),
+    /**
+     * Reveal a stop by name (ADR 0259), including a secret one. Fog of war
+     * otherwise waits for `revealMiles` or the skip poll. Reveals never undo.
+     */
+    z.object({ kind: z.literal("reveal"), site: siteIdSchema, when: outcomeWhenSchema }),
     /**
      * Open a room poll for this stop or event (ADR 0252). The winner is a
      * stop-local fact later beats can require with `{ chose, option }`.

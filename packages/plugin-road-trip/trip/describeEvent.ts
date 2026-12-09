@@ -10,6 +10,7 @@ import type { TripLogEntry } from "./state"
 
 type IncidentEntry = Extract<TripLogEntry, { kind: "incident" }>
 type PartEntry = Extract<TripLogEntry, { kind: "part-installed" }>
+type PartRemovedEntry = Extract<TripLogEntry, { kind: "part-removed" }>
 type BookEntry = Extract<TripLogEntry, { kind: "book-read" }>
 type FuelEntry = Extract<TripLogEntry, { kind: "fuel" }>
 
@@ -55,6 +56,11 @@ export function describePartInstalled(entry: PartEntry): string {
   return `${part?.emoji ?? "🔧"} ${entry.name} installed ${part?.name ?? entry.partId}${replaced}`
 }
 
+export function describePartRemoved(entry: PartRemovedEntry): string {
+  const part = vanPart(entry.partId)
+  return `${part?.emoji ?? "🔧"} ${entry.name} removed ${part?.name ?? entry.partId}`
+}
+
 export function describeBookRead(entry: BookEntry): string {
   const book = tripBook(entry.shortId)
   const title = book?.name ?? entry.shortId
@@ -72,6 +78,7 @@ export function describePour(entry: FuelEntry): string {
 export function describeVanEvent(entry: TripLogEntry): string | null {
   if (entry.kind === "incident") return describeIncident(entry)
   if (entry.kind === "part-installed") return describePartInstalled(entry)
+  if (entry.kind === "part-removed") return describePartRemoved(entry)
   if (entry.kind === "book-read") return describeBookRead(entry)
   if (entry.kind === "fuel" && entry.level === "poured") return describePour(entry)
   return null

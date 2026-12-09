@@ -51,7 +51,7 @@ describe("incidentSteps", () => {
     })
   })
 
-  it("Blown Tire: window, roadside fund, wait; Road-Grip Tires make the van immune", () => {
+  it("Blown Tire: window, roadside fund, wait; Deluxe Tires make the van immune", () => {
     expect(incidentSteps(map, "blown-tire", { mile: 1, parts: [] }).map((s) => s.kind)).toEqual([
       "window",
       "fund",

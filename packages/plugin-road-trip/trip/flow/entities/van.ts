@@ -1,9 +1,32 @@
-import type { TripKeyItem } from "@repo/road-trip-map"
+import { roadTripItemId, vanPart, type PathMap, type TripKeyItem } from "@repo/road-trip-map"
+import { applyInstallPart, applyRemovePart } from "../../parts"
 import type { TransitionContext } from "../../helpers"
 import type { VanGrant } from "../../state"
 import type { FlowEntity, FlowHandler } from "../dispatch"
-import type { TripFlowEvent } from "../events"
+import type { OutcomeSource, TripFlowEvent } from "../events"
 import { keyMachine, type KeyMachineEvent, type KeyPhase } from "../machines"
+
+/** Short id of a `road-trip:` van part definition, or undefined when it is not one. */
+function vanPartShortId(definitionId: string): string | undefined {
+  const part = vanPart(definitionId.split(":").pop() ?? "")
+  return part && roadTripItemId(part.shortId) === definitionId ? part.shortId : undefined
+}
+
+/** Mods / sign credit from an outcome source when the author omitted `by`. */
+function outcomeSourceLabel(map: PathMap, by: OutcomeSource): string {
+  switch (by.kind) {
+    case "site":
+      return map.sites.find((site) => site.id === by.id)?.name ?? "A stop"
+    case "event":
+      return map.events?.find((event) => event.id === by.id)?.name ?? "Something on the road"
+    case "choice":
+      return map.events?.find((event) => event.id === by.eventId)?.name ?? "The room's choice"
+    case "item":
+      return by.name
+    case "host":
+      return "The host"
+  }
+}
 
 /**
  * The van's key items (ADR 0230): one `keyMachine` per `map.keyItems` id, kept
@@ -165,5 +188,62 @@ export const vanEffectHandler: FlowHandler = (acc, event, ctx) => {
   return {
     ...acc,
     next: { ...acc.next, grants: [...acc.next.grants, grant] },
+  }
+}
+
+/** Story / host credit for a part install or remove (ADR 0260). */
+function storyInstaller(
+  map: PathMap,
+  by: OutcomeSource,
+  credit: string | undefined,
+): { userId: string; name: string } {
+  return { userId: "story", name: credit ?? outcomeSourceLabel(map, by) }
+}
+
+/**
+ * PART_INSTALL: fit a lasting van part (ADR 0260). Same slot rules as a
+ * traveler install; unknown or non-part ids are a no-op.
+ */
+export const partInstallHandler: FlowHandler = (acc, event, ctx) => {
+  if (event.type !== "PART_INSTALL") return acc
+  if (acc.next.status !== "loaded" && acc.next.status !== "driving") return acc
+  const shortId = vanPartShortId(event.part)
+  if (!shortId) return acc
+  const applied = applyInstallPart(
+    acc.next,
+    shortId,
+    storyInstaller(ctx.map, event.by, event.credit),
+    ctx.now,
+  )
+  if (!applied) return acc
+  return {
+    ...acc,
+    next: applied.next,
+    log: [...acc.log, ...applied.log],
+    effects: [...acc.effects, ...applied.effects],
+  }
+}
+
+/**
+ * PART_REMOVE: clear a lasting van part when that exact part is installed
+ * (ADR 0260). Unknown ids or a different part in the slot are a no-op.
+ */
+export const partRemoveHandler: FlowHandler = (acc, event, ctx) => {
+  if (event.type !== "PART_REMOVE") return acc
+  if (acc.next.status !== "loaded" && acc.next.status !== "driving") return acc
+  const shortId = vanPartShortId(event.part)
+  if (!shortId) return acc
+  const applied = applyRemovePart(
+    acc.next,
+    shortId,
+    storyInstaller(ctx.map, event.by, event.credit),
+    ctx.now,
+  )
+  if (!applied) return acc
+  return {
+    ...acc,
+    next: applied.next,
+    log: [...acc.log, ...applied.log],
+    effects: [...acc.effects, ...applied.effects],
   }
 }

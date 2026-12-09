@@ -264,6 +264,8 @@ This directory contains Architectural Decision Records (ADRs) for the Listening 
 | [0256](0256-trip-history-dialogue.md) | Trip tab history shows a character portrait bubble beside each spoken line (`narrativeLines`; amends 0254 decision 6) | Accepted |
 | [0257](0257-host-layer-and-key-controls.md) | Host controls for layers and key items (admin-socket `hostBoard` roster; `setLayer` / `setKeyItem` reuse host flow events; spoiler-safe store) | Accepted |
 | [0258](0258-queue-rewards-plugin.md) | Queue rewards plugin (separate from loyalty; pay `score`+`coin` on `QUEUE_CHANGED` with optional log decay) | Accepted |
+| [0259](0259-story-beat-reveal-site.md) | Reveal a stop from a story beat (`reveal` outcome → `SITE_REVEAL`; amends [0213](0213-road-trips-v1.md) fog of war) | Accepted |
+| [0260](0260-story-beat-van-parts.md) | Install and remove van parts from story beats (`install-part` / `remove-part`; lasting `TripState.parts`, Van-tab Mods credit; Deluxe Tires rename) | Accepted |
 
 ## Creating a New ADR
 

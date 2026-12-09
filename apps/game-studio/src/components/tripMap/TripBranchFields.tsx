@@ -21,6 +21,7 @@ import {
   USER_EFFECT_KINDS,
   userEffectStacks,
   VAN_ITEM_IDS,
+  VAN_PARTS,
   type GiveMediaCondition,
   type PhysicalMediaGive,
   type TripCondition,
@@ -53,9 +54,17 @@ const OUTCOME_LABELS: Record<TripOutcome["kind"], string> = {
   "give-coin": "Give coins",
   "apply-effect": "Apply effect",
   "van-effect": "Van effect",
+  "install-part": "Install van part",
+  "remove-part": "Remove van part",
+  reveal: "Reveal stop",
   poll: "Open poll",
   depart: "Leave now",
 }
+
+const VAN_PART_OPTIONS = VAN_PARTS.map((part) => ({
+  id: roadTripItemId(part.shortId),
+  label: `${part.emoji} ${part.name}`,
+}))
 
 const USER_EFFECT_GROUPS = [
   { group: "interface", label: "Interface" },
@@ -135,6 +144,13 @@ function keyChoices(draft: TripCardDraft): { id: string; name: string }[] {
   return (draft.keyItems ?? []).map((key) => ({ id: key.id, name: key.name }))
 }
 
+function siteChoices(draft: TripCardDraft): { id: string; label: string }[] {
+  return draft.siteOptions.map((site) => ({
+    id: site.id,
+    label: `${site.icon} ${site.name}`,
+  }))
+}
+
 function withWhen(outcome: TripOutcome, when: TripCondition | undefined): TripOutcome {
   if (when) return { ...outcome, when }
   const { when: _when, ...rest } = outcome
@@ -165,6 +181,9 @@ function newOutcome(draft: TripCardDraft, kind: TripOutcome["kind"]): TripOutcom
     }
   }
   if (kind === "van-effect") return newVanEffect("speed")
+  if (kind === "install-part" || kind === "remove-part") {
+    return { kind, part: roadTripItemId(VAN_ITEM_IDS.tires) }
+  }
   if (kind === "depart") return { kind: "depart" }
   if (kind === "poll") {
     return {
@@ -181,6 +200,10 @@ function newOutcome(draft: TripCardDraft, kind: TripOutcome["kind"]): TripOutcom
   }
   if (kind === "give-coin") {
     return { kind: "give-coin", amount: 10, to: "everyone" }
+  }
+  if (kind === "reveal") {
+    const site = draft.siteOptions[0]
+    return site ? { kind: "reveal", site: site.id } : null
   }
   return { kind: "give-item", item: roadTripItemId(VAN_ITEM_IDS.tripGuide), to: "everyone", qty: 1 }
 }
@@ -207,6 +230,7 @@ export function TripOutcomesEditor({
     (kind) => (kind === "depart" ? allowDepart : true) && newOutcome(draft, kind) !== null,
   )
   const keys = keyChoices(draft)
+  const sites = siteChoices(draft)
   const items = offerCatalogFor(draft).filter(
     (option) => tripKeyIdForDefinition(option.definitionId) === undefined,
   )
@@ -252,6 +276,12 @@ export function TripOutcomesEditor({
                     options={keys.map((key) => ({ id: key.id, label: key.name }))}
                     onChange={(key) => replace(index, { ...outcome, key })}
                   />
+                ) : outcome.kind === "reveal" ? (
+                  <Select
+                    value={outcome.site}
+                    options={sites}
+                    onChange={(site) => replace(index, { ...outcome, site })}
+                  />
                 ) : outcome.kind === "apply-effect" ? (
                   <EffectSelect
                     value={outcome.effect}
@@ -278,6 +308,17 @@ export function TripOutcomesEditor({
                             : fresh,
                       )
                     }}
+                  />
+                ) : outcome.kind === "install-part" || outcome.kind === "remove-part" ? (
+                  <Select
+                    value={outcome.part}
+                    options={[
+                      ...(VAN_PART_OPTIONS.some((option) => option.id === outcome.part)
+                        ? []
+                        : [{ id: outcome.part, label: outcome.part }]),
+                      ...VAN_PART_OPTIONS,
+                    ]}
+                    onChange={(part) => replace(index, { ...outcome, part })}
                   />
                 ) : outcome.kind === "poll" ? (
                   <Text fontSize="xs" color="fg.muted" truncate title={outcome.question}>
@@ -415,6 +456,24 @@ export function TripOutcomesEditor({
               <TripVanEffectFields
                 outcome={outcome}
                 onChange={(next) => replace(index, next)}
+              />
+            ) : null}
+            {outcome.kind === "install-part" || outcome.kind === "remove-part" ? (
+              <DraftInput
+                size="xs"
+                maxLength={40}
+                placeholder="Installed by (optional; defaults to this stop)"
+                aria-label="Installed by"
+                value={outcome.by ?? ""}
+                onCommit={(raw) => {
+                  const by = raw.trim() ? raw.trim().slice(0, 40) : undefined
+                  if (by) {
+                    replace(index, { ...outcome, by })
+                    return
+                  }
+                  const { by: _drop, ...rest } = outcome
+                  replace(index, rest)
+                }}
               />
             ) : null}
             {outcome.kind === "poll" ? (

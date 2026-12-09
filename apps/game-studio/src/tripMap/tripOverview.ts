@@ -133,6 +133,11 @@ function keyDisplayName(map: TripMap, keyId: string): string {
   return map.keyItems?.find((k) => k.id === keyId)?.name ?? keyId
 }
 
+function siteDisplayName(map: TripMap, siteId: string): string {
+  const site = map.sites.find((s) => s.id === siteId)
+  return site ? `${site.icon} ${site.name}` : siteId
+}
+
 function pollOptionDisplay(map: TripMap, pollId: string, optionId: string): string {
   const beats = [
     ...(map.sites ?? []).flatMap((site) => site.beats ?? []),
@@ -237,11 +242,22 @@ function describeOutcomeHtml(
       body = `<span class="outcome-pill">${esc(label)}</span>`
       break
     }
+    case "install-part":
+    case "remove-part": {
+      const chip = renderItemChip(outcome.part, dir)
+      const verb = outcome.kind === "install-part" ? "Install" : "Remove"
+      const credit = outcome.by ? ` (${esc(outcome.by)})` : ""
+      body = `<span class="outcome-pill">${verb} ${chip}${credit}</span>`
+      break
+    }
     case "poll": {
       const options = outcome.options.map((option) => option.label).join(" / ")
       body = `<span class="outcome-pill">Open poll (${outcome.minutes} min): ${esc(outcome.question)} — ${esc(options)}</span>`
       break
     }
+    case "reveal":
+      body = `<span class="outcome-pill">Reveal stop ${esc(siteDisplayName(map, outcome.site))}</span>`
+      break
     case "depart":
       body = `<span class="outcome-pill">Leave now</span>`
       break

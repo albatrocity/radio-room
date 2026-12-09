@@ -178,6 +178,36 @@ describe("renderTripOverviewHtml", () => {
     expect(html).toContain("Give 50 coins to everyone online")
   })
 
+  it("renders reveal outcomes (ADR 0259)", () => {
+    const raw = structuredClone(SAMPLE_BRANCH_MAP)
+    raw.sites[0]!.beats = [
+      {
+        at: "arrival",
+        outcomes: [{ kind: "reveal", site: "gas-stop" }],
+      },
+    ]
+    const html = renderTripOverviewHtml(mustParse(raw), new Map())
+    expect(html).toContain("Reveal stop ⛽ Gas Stop")
+  })
+
+  it("renders install-part and remove-part outcomes (ADR 0260)", () => {
+    const raw = structuredClone(SAMPLE_BRANCH_MAP)
+    raw.sites[0]!.beats = [
+      {
+        at: "arrival",
+        outcomes: [
+          { kind: "install-part", part: "road-trip:road-grip-tires", by: "Mike" },
+          { kind: "remove-part", part: "road-trip:road-grip-tires" },
+        ],
+      },
+    ]
+    const html = renderTripOverviewHtml(mustParse(raw), new Map())
+    expect(html).toContain("Install")
+    expect(html).toContain("(Mike)")
+    expect(html).toContain("Remove")
+    expect(html).toContain('data-item-id="road-trip:road-grip-tires"')
+  })
+
   it("renders story beats as a chronological timeline with conditions and variants (ADR 0245)", () => {
     const raw = structuredClone(SAMPLE_TRIP_MAP)
     raw.keyItems = [{ id: "pass", name: "Backstage Pass" }]

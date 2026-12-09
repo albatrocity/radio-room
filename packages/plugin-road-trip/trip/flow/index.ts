@@ -9,6 +9,8 @@ import { openPollHandler, storyPollDecidedHandler } from "./entities/story"
 import {
   coinsGiveHandler,
   itemsGiveHandler,
+  partInstallHandler,
+  partRemoveHandler,
   userEffectHandler,
   vanEffectHandler,
   vanEntity,
@@ -31,6 +33,8 @@ registerFlow(() => ({
     COINS_GIVE: coinsGiveHandler,
     USER_EFFECT: userEffectHandler,
     VAN_EFFECT: vanEffectHandler,
+    PART_INSTALL: partInstallHandler,
+    PART_REMOVE: partRemoveHandler,
     DEPART_SITE: departSiteHandler,
     OPEN_POLL: openPollHandler,
     STORY_POLL_DECIDED: storyPollDecidedHandler,

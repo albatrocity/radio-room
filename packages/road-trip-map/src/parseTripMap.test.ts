@@ -961,6 +961,40 @@ describe("depart outcomes (ADR 0253)", () => {
   })
 })
 
+describe("install-part and remove-part outcomes (ADR 0260)", () => {
+  it("accepts a van part id and optional by, and rejects a missing part", () => {
+    const valid = clone()
+    valid.sites[0]!.beats = [
+      {
+        at: "arrival",
+        outcomes: [
+          { kind: "install-part", part: "road-trip:road-grip-tires", by: "Mike" },
+          { kind: "remove-part", part: "road-trip:road-grip-tires" },
+        ],
+      },
+    ]
+    expect(parseTripMap(valid).ok).toBe(true)
+
+    const missingPart = clone()
+    missingPart.sites[0]!.beats = [
+      {
+        at: "arrival",
+        outcomes: [{ kind: "install-part" as "install-part" }],
+      },
+    ]
+    expect(parseTripMap(missingPart).ok).toBe(false)
+
+    const shortId = clone()
+    shortId.sites[0]!.beats = [
+      {
+        at: "arrival",
+        outcomes: [{ kind: "install-part", part: "road-grip-tires" }],
+      },
+    ]
+    expect(parseTripMap(shortId).ok).toBe(false)
+  })
+})
+
 describe("van-effect outcomes (ADR 0251)", () => {
   it("accepts each effect and rejects factor 1, none immunity, and minutes above 60", () => {
     const valid = clone()

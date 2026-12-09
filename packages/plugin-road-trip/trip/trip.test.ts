@@ -916,14 +916,14 @@ describe("van and incidents (Phase 3)", () => {
     })
   })
 
-  it("Road-Grip tires make the van immune to blown tires", () => {
+  it("Deluxe Tires make the van immune to blown tires", () => {
     const sim = incidentTrip()
     sim.apply(installPart("road-grip-tires", ADA))
     sim.apply(depart)
     sim.runUntil(T0 + 13 * MIN + 10_000)
     expect(sim.state.incident).toBeUndefined()
     expect(sim.state.scriptedFired).toEqual(["flat-at-9"])
-    expect(sim.signs()).toContain("Road-Grip tires to the rescue")
+    expect(sim.signs()).toContain("Deluxe Tires took the hit and kept on rolling")
   })
 
   it("a AAA card covers the roadside fee once, then it's spent", () => {
@@ -1117,7 +1117,7 @@ describe("trip events (ADR 0228)", () => {
     expect(sim.state.speedFactors).toEqual([])
   })
 
-  it("Road-Grip tires shrug off a custom flat with the part's copy", () => {
+  it("Deluxe Tires shrug off a custom flat with the part's copy", () => {
     const sim = incidentTrip((m) => {
       m.events = [
         { ...eventFromPreset("blown-tire", "nails", 2), name: "Roofing nails", icon: "📌" },
@@ -1127,7 +1127,7 @@ describe("trip events (ADR 0228)", () => {
     sim.apply(depart)
     sim.runUntil(T0 + 2 * MIN + 10_000)
     expect(sim.state.incident).toBeUndefined()
-    expect(sim.signs()).toContain("Road-Grip tires to the rescue")
+    expect(sim.signs()).toContain("Deluxe Tires took the hit and kept on rolling")
     expect(sim.log.find((e) => e.kind === "incident")).toMatchObject({
       step: "immune",
       name: "Roofing nails",
@@ -1361,5 +1361,71 @@ describe("van-effect grants (ADR 0251)", () => {
     expect(sim.state.parts.membership).toMatchObject({ partId: "aaa-card" })
     expect(sim.state.incident?.steps[sim.state.incident.step]?.kind).toBe("wait")
     expect(sim.signs()).toContain("On the house")
+  })
+})
+
+describe("install-part and remove-part outcomes (ADR 0260)", () => {
+  const grant = (outcomes: TripOutcome[]) =>
+    dispatch({ type: "APPLY_OUTCOMES", outcomes, source: { kind: "host" } })
+
+  it("installs Deluxe Tires with a credit, raises mph, and remove clears them", () => {
+    const sim = new TripSim(noGas())
+    sim.apply(depart)
+    expect(sim.current.mph).toBe(60)
+
+    expect(
+      sim.apply(
+        grant([
+          { kind: "install-part", part: "road-trip:road-grip-tires", by: "Mike" },
+        ]),
+      ),
+    ).toBe(true)
+    expect(sim.state.parts.tires).toMatchObject({
+      partId: "road-grip-tires",
+      userId: "story",
+      name: "Mike",
+    })
+    expect(sim.current.mph).toBeCloseTo(60 * 1.04, 9)
+    expect(sim.legs.at(-1)?.reason).toBe("factor-off")
+    expect(sim.signs()).toContain("Mike fitted Deluxe tires")
+    const sheet = buildTripStore(sim.state, sim.map, sim.current, sim.now).vanSheet
+    expect(sheet.parts).toEqual([
+      expect.objectContaining({
+        slot: "tires",
+        partId: "road-grip-tires",
+        name: "Deluxe Tires",
+        installedBy: "Mike",
+      }),
+    ])
+
+    // Same part again is a silent no-op (apply reports no state change).
+    expect(
+      sim.apply(grant([{ kind: "install-part", part: "road-trip:road-grip-tires", by: "Mike" }])),
+    ).toBe(false)
+    expect(sim.log.filter((e) => e.kind === "part-installed")).toHaveLength(1)
+
+    expect(
+      sim.apply(grant([{ kind: "remove-part", part: "road-trip:road-grip-tires", by: "Mike" }])),
+    ).toBe(true)
+    expect(sim.state.parts.tires).toBeUndefined()
+    expect(sim.current.mph).toBe(60)
+    expect(sim.legs.at(-1)?.reason).toBe("factor-on")
+    expect(sim.signs()).toContain("Mike removed the Deluxe Tires")
+    expect(sim.log.some((e) => e.kind === "part-removed")).toBe(true)
+  })
+
+  it("defaults the credit to the outcome source and ignores a non-part id", () => {
+    const sim = new TripSim(noGas())
+    sim.apply(depart)
+    expect(
+      sim.apply(grant([{ kind: "install-part", part: "road-trip:turbocharger" }])),
+    ).toBe(true)
+    expect(sim.state.parts.engine).toMatchObject({ name: "The host", userId: "story" })
+    expect(sim.signs()).toContain("The host bolted on a turbocharger")
+
+    expect(
+      sim.apply(grant([{ kind: "install-part", part: "road-trip:fix-a-flat" }])),
+    ).toBe(false)
+    expect(sim.state.parts.tires).toBeUndefined()
   })
 })

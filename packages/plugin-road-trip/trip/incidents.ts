@@ -29,6 +29,7 @@ import {
 } from "@repo/road-trip-map"
 import { deliverBeat } from "./deliverBeat"
 import { flow, refresh, type Emit, type FlowHandler } from "./flow"
+import { applyInstallPart } from "./parts"
 import {
   ARRIVAL_MILE_EPSILON,
   BACK_ON_THE_ROAD,
@@ -1205,38 +1206,6 @@ export const skipIncidentStep: Transition = (state, ctx) => {
 export function installPart(partId: string, user: Traveler): Transition {
   return (state, { now }) => {
     if (state.status !== "loaded" && state.status !== "driving") return null
-    const part = vanPart(partId)
-    if (!part) return null
-    const current = state.parts[part.slot]
-    if (current?.partId === partId) return null
-    const replaced = current ? vanPart(current.partId)?.name : undefined
-    return {
-      next: {
-        ...state,
-        parts: {
-          ...state.parts,
-          [part.slot]: { partId, userId: user.userId, name: user.name, at: now },
-        },
-      },
-      log: [
-        {
-          kind: "part-installed",
-          partId,
-          slot: part.slot,
-          userId: user.userId,
-          name: user.name,
-          ...(replaced ? { replaced } : {}),
-        },
-      ],
-      effects: [
-        {
-          type: "sign",
-          variant: "success",
-          icon: part.emoji,
-          title: `${user.name} ${part.installed}`,
-          body: replaced ? `Out with the ${replaced}. ${part.description}` : part.description,
-        },
-      ],
-    }
+    return applyInstallPart(state, partId, user, now)
   }
 }

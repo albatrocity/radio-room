@@ -12,7 +12,7 @@ routes it to the entity below, which runs `interpret` (conditions) → the table
 Ownership rules (enforced by `trip/flow/architecture.test.ts`):
 
 1. Only `dispatch` changes a machine: nothing outside `trip/flow/entities/` writes a phase or the trip status.
-2. Only `trip/flow/outcomes.ts` interprets outcomes (`unlock`, `lock`, `divert`, `give-key`, `take-key`, `give-item`, `give-coin`),
+2. Only `trip/flow/outcomes.ts` interprets outcomes (`unlock`, `lock`, `divert`, `give-key`, `take-key`, `give-item`, `give-coin`, `install-part`, `remove-part`, `reveal`),
    and it checks each outcome's `when` against the trip as the list started.
 3. Only `road-trip-map/src/paths.ts` reads authored miles: runtime code reads the path map
    (`ctx.map`, `pathFor(...)`), where sites and events sit at odometer miles.
@@ -25,7 +25,7 @@ Ownership rules (enforced by `trip/flow/architecture.test.ts`):
 | `TRIP_DEPART` | trip machine | Host departs. |
 | `TRIP_ARRIVE` | trip machine | The destination site finished arriving; the trip arrives (late after the deadline). |
 | `TRIP_END` | trip machine | Host ends the trip (stranded while driving). |
-| `SITE_REVEAL` | site machine | A reveal threshold or a Trip Guide names a site (data only, no move). |
+| `SITE_REVEAL` | site machine | A reveal threshold, Trip Guide, or reveal outcome names a site (data only, no move). |
 | `SITE_ARRIVE` | site machine | The van reaches a site: an undecided exit's vote closes first, then it parks or passes. |
 | `SITE_POLL` | site machine | The site's vote opened or closed undecided. |
 | `SITE_LEAVE` | site machine | A stop ends (park timer, a depart outcome, trip end, or the Mechanic's incident clearing). |
@@ -47,6 +47,8 @@ Ownership rules (enforced by `trip/flow/architecture.test.ts`):
 | `COINS_GIVE` | handler | A give-coin outcome: the plugin credits coins to every online traveler, or one at random (ADR 0255). |
 | `USER_EFFECT` | handler | An apply-effect outcome: the plugin applies an ambient timed UI effect to every online traveler, or one at random. |
 | `VAN_EFFECT` | handler | A van-effect outcome: a timed speed, economy, immunity, headway, or fee-waiver grant on the van. |
+| `PART_INSTALL` | handler | An install-part outcome: fit a lasting van part into its slot (same rules as a traveler install). |
+| `PART_REMOVE` | handler | A remove-part outcome: clear that lasting van part from its slot when it is installed. |
 | `DEPART_SITE` | handler | A depart outcome: end this site's stay now. Elapsed beats still waiting are dropped; departure beats run (ADR 0253). |
 | `OPEN_POLL` | handler | A poll outcome: open a room poll for this stop or event (ADR 0252). |
 | `STORY_POLL_DECIDED` | handler | A story-beat poll's winner: recorded on the beat run so later beats can require it. |
@@ -55,7 +57,7 @@ Ownership rules (enforced by `trip/flow/architecture.test.ts`):
 | `VOTE_CLOSED` | vote machine | The vote closes with a tally, or with no poll (the default wins). |
 | `VOTE_CANCEL` | vote machine | The poll closes without a decision. |
 | `CHOICE_DECIDED` | handler | An event choice's winner: its outcomes and narrative apply, then the step advances. |
-| `APPLY_OUTCOMES` | handler | Expanded by outcomes.ts: each outcome whose `when` held as the list started becomes LAYER_UNLOCK, LAYER_LOCK, DIVERT, KEY_GIVE, KEY_TAKE, ITEMS_GIVE, COINS_GIVE, USER_EFFECT, VAN_EFFECT, DEPART_SITE, or OPEN_POLL. |
+| `APPLY_OUTCOMES` | handler | Expanded by outcomes.ts: each outcome whose `when` held as the list started becomes LAYER_UNLOCK, LAYER_LOCK, DIVERT, KEY_GIVE, KEY_TAKE, ITEMS_GIVE, COINS_GIVE, USER_EFFECT, VAN_EFFECT, PART_INSTALL, PART_REMOVE, DEPART_SITE, OPEN_POLL, or SITE_REVEAL. |
 
 ## Trip
 
@@ -242,8 +244,8 @@ stateDiagram-v2
 
 | Move | When |
 |---|---|
-| `locked` → `unlocked` on `UNLOCK` | An unlock outcome (site visit or departure, event, choice) or a trip map. |
-| `unlocked` → `locked` on `LOCK` | A lock outcome. |
+| `locked` → `unlocked` on `UNLOCK` | An unlock outcome, a trip map, or the host (ADR 0257). |
+| `unlocked` → `locked` on `LOCK` | A lock outcome, or the host (ADR 0257). |
 
 ## Key
 
@@ -261,5 +263,5 @@ stateDiagram-v2
 
 | Move | When |
 |---|---|
-| `absent` → `held` on `GIVE` | A give-key outcome, or a traveler bought it. |
-| `held` → `absent` on `TAKE` | A take-key outcome. |
+| `absent` → `held` on `GIVE` | A give-key outcome, a purchase, or the host (ADR 0257). |
+| `held` → `absent` on `TAKE` | A take-key outcome, or the host (ADR 0257). |

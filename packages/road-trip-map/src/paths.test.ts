@@ -164,6 +164,25 @@ describe("branch lint (ADR 0222)", () => {
     ["unknown-layer", (m) => void (m.sites[1]!.layer = "nope")],
     ["unknown-layer", (m) => void (m.sites[0]!.onVisit = [{ kind: "unlock", layer: "nope" }])],
     ["unknown-layer", (m) => void (m.sites[0]!.onDepart = [{ kind: "unlock", layer: "nope" }])],
+    [
+      "unknown-site",
+      (m) =>
+        void (m.sites[0]!.beats = [
+          ...(m.sites[0]!.beats ?? []),
+          { at: "arrival", outcomes: [{ kind: "reveal", site: "nope" }] },
+        ]),
+    ],
+    [
+      "unknown-part",
+      (m) =>
+        void (m.sites[0]!.beats = [
+          ...(m.sites[0]!.beats ?? []),
+          {
+            at: "arrival",
+            outcomes: [{ kind: "install-part", part: "road-trip:fix-a-flat" }],
+          },
+        ]),
+    ],
     ["unknown-route", (m) => void (m.events![1]!.outcomes = [{ kind: "divert", route: "nope" }])],
     ["fork-beyond-route", (m) => void (m.routes![0]!.from.mile = 40)],
     ["rejoin-beyond-route", (m) => void (m.routes![0]!.end = { kind: "rejoin", mile: 45 })],

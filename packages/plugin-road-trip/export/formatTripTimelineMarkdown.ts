@@ -4,6 +4,7 @@ import {
   describeBookRead,
   describeIncident,
   describePartInstalled,
+  describePartRemoved,
   describePour,
 } from "../trip/describeEvent"
 import { tripNarrative } from "../trip/helpers"
@@ -179,6 +180,8 @@ function describe(
       return describeIncident(entry)
     case "part-installed":
       return describePartInstalled(entry)
+    case "part-removed":
+      return describePartRemoved(entry)
     case "book-read":
       return describeBookRead(entry)
   }
@@ -237,6 +240,7 @@ function travelerRows(
   }
   for (const entry of log) {
     if (entry.kind !== "part-installed") continue
+    if (entry.userId === "story") continue
     row(entry.userId, entry.name).parts.push(vanPart(entry.partId)?.name ?? entry.partId)
   }
   return Array.from(rows.values()).sort(

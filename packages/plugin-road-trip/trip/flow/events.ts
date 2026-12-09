@@ -43,7 +43,7 @@ export type TripFlowEvent =
   | { type: "TRIP_ARRIVE"; siteId: string }
   | { type: "TRIP_END" }
   // Sites
-  | { type: "SITE_REVEAL"; siteId: string; reason?: "threshold" | "guide" }
+  | { type: "SITE_REVEAL"; siteId: string; reason?: "threshold" | "guide" | "outcome" }
   /** `afterDecision`: the re-check after an arrival decided an undecided exit. */
   | { type: "SITE_ARRIVE"; siteId: string; afterDecision?: true }
   /** The site's exit vote opened or closed undecided (from the vote entity). */
@@ -122,6 +122,22 @@ export type TripFlowEvent =
       label?: string
       by: OutcomeSource
     }
+  /** Fit a lasting van part from an `install-part` outcome (ADR 0260). */
+  | {
+      type: "PART_INSTALL"
+      /** Full definition id, e.g. `road-trip:road-grip-tires`. */
+      part: string
+      /** Authored Mods / sign credit; omitted → the outcome source's label. */
+      credit?: string
+      by: OutcomeSource
+    }
+  /** Take a lasting van part off from a `remove-part` outcome (ADR 0260). */
+  | {
+      type: "PART_REMOVE"
+      part: string
+      credit?: string
+      by: OutcomeSource
+    }
   /** End the current site stay from a story beat (ADR 0253). */
   | { type: "DEPART_SITE"; by: OutcomeSource }
   /** Open a story-beat room poll (ADR 0252). */
@@ -184,7 +200,8 @@ export const FLOW_EVENT_DOCS: Record<TripFlowEventType, string> = {
   TRIP_ARRIVE:
     "The destination site finished arriving; the trip arrives (late after the deadline).",
   TRIP_END: "Host ends the trip (stranded while driving).",
-  SITE_REVEAL: "A reveal threshold or a Trip Guide names a site (data only, no move).",
+  SITE_REVEAL:
+    "A reveal threshold, Trip Guide, or reveal outcome names a site (data only, no move).",
   SITE_ARRIVE:
     "The van reaches a site: an undecided exit's vote closes first, then it parks or passes.",
   SITE_POLL: "The site's vote opened or closed undecided.",
@@ -214,6 +231,10 @@ export const FLOW_EVENT_DOCS: Record<TripFlowEventType, string> = {
     "An apply-effect outcome: the plugin applies an ambient timed UI effect to every online traveler, or one at random.",
   VAN_EFFECT:
     "A van-effect outcome: a timed speed, economy, immunity, headway, or fee-waiver grant on the van.",
+  PART_INSTALL:
+    "An install-part outcome: fit a lasting van part into its slot (same rules as a traveler install).",
+  PART_REMOVE:
+    "A remove-part outcome: clear that lasting van part from its slot when it is installed.",
   DEPART_SITE:
     "A depart outcome: end this site's stay now. Elapsed beats still waiting are dropped; departure beats run (ADR 0253).",
   OPEN_POLL: "A poll outcome: open a room poll for this stop or event (ADR 0252).",
@@ -226,5 +247,5 @@ export const FLOW_EVENT_DOCS: Record<TripFlowEventType, string> = {
   CHOICE_DECIDED:
     "An event choice's winner: its outcomes and narrative apply, then the step advances.",
   APPLY_OUTCOMES:
-    "Expanded by outcomes.ts: each outcome whose `when` held as the list started becomes LAYER_UNLOCK, LAYER_LOCK, DIVERT, KEY_GIVE, KEY_TAKE, ITEMS_GIVE, COINS_GIVE, USER_EFFECT, VAN_EFFECT, DEPART_SITE, or OPEN_POLL.",
+    "Expanded by outcomes.ts: each outcome whose `when` held as the list started becomes LAYER_UNLOCK, LAYER_LOCK, DIVERT, KEY_GIVE, KEY_TAKE, ITEMS_GIVE, COINS_GIVE, USER_EFFECT, VAN_EFFECT, PART_INSTALL, PART_REMOVE, DEPART_SITE, OPEN_POLL, or SITE_REVEAL.",
 }

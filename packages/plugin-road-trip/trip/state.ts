@@ -389,6 +389,13 @@ export type TripLogEvent =
       name: string
       replaced?: string
     }
+  | {
+      kind: "part-removed"
+      partId: string
+      slot: PartSlot
+      userId: string
+      name: string
+    }
   /** A book read on the trip; `learned` false when it went over the reader's head. */
   | { kind: "book-read"; shortId: string; userId: string; name: string; learned: boolean }
   | { kind: "arrived" | "late" | "stranded" | "ended"; deadlineAt?: string }

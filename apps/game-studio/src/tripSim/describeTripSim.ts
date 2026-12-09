@@ -161,6 +161,8 @@ export function describeLogEntry(entry: TripLogEntry): string {
     }
     case "part-installed":
       return `🔧 Installed ${vanPart(entry.partId)?.name ?? entry.partId}`
+    case "part-removed":
+      return `🔧 Removed ${vanPart(entry.partId)?.name ?? entry.partId}`
     case "book-read":
       return `📖 ${entry.name} read ${tripBook(entry.shortId)?.name ?? entry.shortId}${entry.learned ? "" : " (over their head)"}`
     case "arrived":

@@ -103,15 +103,15 @@ export const VAN_PARTS: readonly VanPartSpec[] = [
   {
     shortId: VAN_ITEM_IDS.tires,
     slot: "tires",
-    name: "Road-Grip Tires",
+    name: "Deluxe Tires",
     emoji: "🛞",
     description: "Slightly faster (×1.04) and they never blow out.",
     coinValue: 90,
-    installed: "fitted Road-Grip tires",
+    installed: "fitted Deluxe tires",
     speed: 1.04,
     immuneTo: ["flat"],
     immuneCopy: {
-      title: "Road-Grip tires to the rescue",
+      title: "Deluxe Tires took the hit and kept on rolling",
       body: "Something sharp on the road. The enhanced tires handle it without a problem.",
     },
   },
@@ -225,6 +225,11 @@ export function tripGuideItem(shortId: string): TripGuideItemSpec | undefined {
 
 export function vanPart(shortId: string): VanPartSpec | undefined {
   return VAN_PARTS.find((part) => part.shortId === shortId)
+}
+
+/** True when `definitionId` is a lasting van part (`road-trip:turbocharger`, …). */
+export function isVanPartDefinitionId(definitionId: string): boolean {
+  return VAN_PARTS.some((part) => roadTripItemId(part.shortId) === definitionId)
 }
 
 export function vanConsumable(shortId: string): VanConsumableSpec | undefined {

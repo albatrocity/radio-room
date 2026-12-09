@@ -1388,3 +1388,127 @@ describe("story beat polls (ADR 0252)", () => {
     expect(sim.state.beatRuns).toEqual([])
   })
 })
+
+describe("reveal a stop from a story beat (ADR 0259)", () => {
+  const MIN = 60_000
+
+  function bodies(sim: TripSim): string[] {
+    return sim.effects.flatMap(({ effect }) =>
+      effect.type === "narrate" ? [effect.body] : [],
+    )
+  }
+
+  function snacksMap(edit?: (map: TripMapInput) => void): TripMapInput {
+    return branchMap((map) => {
+      const site = map.sites.find((s) => s.id === "welcome-center")!
+      site.parkMinutes = 5
+      site.beats = [
+        {
+          at: 0.5,
+          outcomes: [
+            {
+              kind: "poll",
+              id: "room-vote",
+              question: "Take the snacks?",
+              options: [
+                { id: "yes", label: "Yes" },
+                { id: "no", label: "No" },
+              ],
+              default: "no",
+              minutes: 1,
+            },
+          ],
+        },
+        {
+          at: 2,
+          when: { chose: "room-vote", option: "yes" },
+          narrative: "Take these to the Gas Stop.",
+          outcomes: [{ kind: "reveal", site: "gas-stop" }],
+        },
+        {
+          at: 2,
+          when: { chose: "room-vote", option: "no" },
+          narrative: "Suit yourself.",
+        },
+      ]
+      edit?.(map)
+    })
+  }
+
+  it("a yes vote reveals a secret stop ahead on the route line", () => {
+    const sim = start(snacksMap())
+    stepUntil(sim, () => sim.state.sites["welcome-center"]?.phase === "parked")
+    expect(storeSites(sim)).not.toContain("gas-stop")
+    expect(sim.state.sites["gas-stop"]?.revealed).toBe(false)
+
+    stepUntil(sim, () => sim.polls.some((p) => p.target.kind === "story"))
+    sim.tallies["story:site:welcome-center:room-vote"] = [1, 0]
+    sim.stepNext()
+    const parkedAt = sim.state.beatRuns.find(
+      (r) => r.target.kind === "site" && r.target.id === "welcome-center",
+    )?.startedAt
+    expect(parkedAt).toBeDefined()
+    sim.runUntil((parkedAt ?? sim.now) + 2.1 * MIN)
+
+    expect(sim.state.sites["gas-stop"]).toMatchObject({ revealed: true })
+    expect(logged(sim, "site", "revealed", "Gas Stop")).toBe(true)
+    const store = buildTripStore(sim.state, sim.map, sim.current, sim.now)
+    expect(store.sites.find((s) => s.id === "gas-stop")).toMatchObject({
+      name: "Gas Stop",
+      icon: "⛽",
+    })
+    expect(
+      sim.effects.some(
+        ({ effect }) =>
+          effect.type === "sign" &&
+          effect.title === "Coming up: Gas Stop",
+      ),
+    ).toBe(true)
+  })
+
+  it("a no vote leaves the secret stop hidden", () => {
+    const sim = start(snacksMap())
+    stepUntil(sim, () => sim.state.sites["welcome-center"]?.phase === "parked")
+    stepUntil(sim, () => sim.polls.some((p) => p.target.kind === "story"))
+    sim.tallies["story:site:welcome-center:room-vote"] = [0, 1]
+    sim.stepNext()
+    const parkedAt = sim.state.beatRuns.find(
+      (r) => r.target.kind === "site" && r.target.id === "welcome-center",
+    )?.startedAt
+    sim.runUntil((parkedAt ?? sim.now) + 2.1 * MIN)
+
+    expect(sim.state.sites["gas-stop"]?.revealed).toBe(false)
+    expect(storeSites(sim)).not.toContain("gas-stop")
+    expect(bodies(sim)).toContain("Suit yourself.")
+    expect(bodies(sim)).not.toContain("Take these to the Gas Stop.")
+  })
+
+  it("revealing a stop off the current path is a no-op", () => {
+    const sim = start(
+      snacksMap((map) => {
+        const site = map.sites.find((s) => s.id === "welcome-center")!
+        const yes = site.beats!.find(
+          (beat) =>
+            typeof beat.at === "number" &&
+            beat.when &&
+            "chose" in beat.when &&
+            beat.when.option === "yes",
+        )!
+        yes.outcomes = [{ kind: "reveal", site: "overlook" }]
+      }),
+    )
+    stepUntil(sim, () => sim.state.sites["welcome-center"]?.phase === "parked")
+    stepUntil(sim, () => sim.polls.some((p) => p.target.kind === "story"))
+    sim.tallies["story:site:welcome-center:room-vote"] = [1, 0]
+    sim.stepNext()
+    const parkedAt = sim.state.beatRuns.find(
+      (r) => r.target.kind === "site" && r.target.id === "welcome-center",
+    )?.startedAt
+    sim.runUntil((parkedAt ?? sim.now) + 2.1 * MIN)
+
+    // Fork sites stay in runtime but off the path map, so SITE_REVEAL finds nothing.
+    expect(sim.state.sites["overlook"]?.revealed).toBe(false)
+    expect(storeSites(sim)).not.toContain("overlook")
+    expect(logged(sim, "site", "revealed", "Valley Overlook")).toBe(false)
+  })
+})

@@ -44,6 +44,6 @@ describe("describeIncident", () => {
         at: 0,
         mile: 0,
       }),
-    ).toBe("📌 Roofing nails shrugged off by Road-Grip Tires")
+    ).toBe("📌 Roofing nails shrugged off by Deluxe Tires")
   })
 })

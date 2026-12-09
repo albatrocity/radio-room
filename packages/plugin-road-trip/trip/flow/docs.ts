@@ -54,7 +54,7 @@ export function renderFlowDocs(): string {
     "Ownership rules (enforced by `trip/flow/architecture.test.ts`):",
     "",
     "1. Only `dispatch` changes a machine: nothing outside `trip/flow/entities/` writes a phase or the trip status.",
-    "2. Only `trip/flow/outcomes.ts` interprets outcomes (`unlock`, `lock`, `divert`, `give-key`, `take-key`, `give-item`, `give-coin`),",
+    "2. Only `trip/flow/outcomes.ts` interprets outcomes (`unlock`, `lock`, `divert`, `give-key`, `take-key`, `give-item`, `give-coin`, `install-part`, `remove-part`, `reveal`),",
     "   and it checks each outcome's `when` against the trip as the list started.",
     "3. Only `road-trip-map/src/paths.ts` reads authored miles: runtime code reads the path map",
     "   (`ctx.map`, `pathFor(...)`), where sites and events sit at odometer miles.",

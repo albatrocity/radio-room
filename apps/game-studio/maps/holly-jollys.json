@@ -683,9 +683,6 @@
       "shop": {
         "offers": [
           {
-            "definitionId": "road-trip:road-grip-tires"
-          },
-          {
             "definitionId": "road-trip:obnoxious-horn"
           },
           {
@@ -1105,9 +1102,6 @@
           "at": 1,
           "speaker": "character-4",
           "narrative": "Hey, I can take that off your hands for a fair price. Whaddya say?",
-          "when": {
-            "has": "key-item"
-          },
           "outcomes": [
             {
               "kind": "poll",
@@ -1137,10 +1131,6 @@
             "option": "yes"
           },
           "outcomes": [
-            {
-              "kind": "take-key",
-              "key": "key-item"
-            },
             {
               "kind": "give-coin",
               "amount": 20,
@@ -1388,7 +1378,7 @@
     },
     {
       "id": "darby-s-snack-emporium",
-      "name": "Darby's Snack Emporium",
+      "name": "Grant's Snack Emporium",
       "description": "A roadside snack shop for the travel-weary",
       "icon": "🥨",
       "mile": 17.1,
@@ -1442,6 +1432,59 @@
           "at": "arrival",
           "speaker": "character-10",
           "narrative": "heh heh you guys look hungry heh heh heh. buy someth'n heh heh. then you won't be hungry heh."
+        },
+        {
+          "at": 2,
+          "speaker": "character-10",
+          "narrative": "hey, you're headed up the road, yeah? would you mind delivering a package for me? It's uh...snacks...for my friend down at Catalino's Auto.",
+          "outcomes": [
+            {
+              "kind": "poll",
+              "id": "room-vote",
+              "question": "Take the snacks?",
+              "options": [
+                {
+                  "id": "yes",
+                  "label": "Yes"
+                },
+                {
+                  "id": "no",
+                  "label": "No"
+                }
+              ],
+              "default": "no",
+              "minutes": 1
+            }
+          ]
+        },
+        {
+          "at": 3,
+          "narrativeVariant": "site",
+          "when": {
+            "chose": "room-vote",
+            "option": "yes"
+          },
+          "narrative": "heh heh hell yeah. thanks. take these to Mike. i'll let him know you're coming.",
+          "outcomes": [
+            {
+              "kind": "give-key",
+              "key": "key-item-4",
+              "narrative": "Grant hands over the snacks."
+            },
+            {
+              "kind": "reveal",
+              "site": "catalino-s-auto"
+            }
+          ]
+        },
+        {
+          "at": 3,
+          "narrativeVariant": "site",
+          "when": {
+            "chose": "room-vote",
+            "option": "no"
+          },
+          "narrative": "aw man okay that's cool, I get it, nobody wants to work anymore."
         }
       ]
     },
@@ -1605,7 +1648,7 @@
       "name": "Hidden Forest Farms",
       "description": "Distribution outlet for an organic cannabis farm",
       "icon": "🌳",
-      "mile": 21.2,
+      "mile": 20.2,
       "layer": "local-tips-2",
       "beats": [
         {
@@ -1941,7 +1984,7 @@
       "name": "Soggy Toast",
       "description": "A real dive, not one of those new manufactured ones",
       "icon": "🍻",
-      "mile": 24,
+      "mile": 25.4,
       "beats": [
         {
           "at": "arrival",
@@ -2020,6 +2063,186 @@
         }
       ],
       "layer": "local-tips-4"
+    },
+    {
+      "id": "curveball-music-more",
+      "name": "Curveball Music & More",
+      "description": "A stop along the route.",
+      "icon": "⚾️",
+      "mile": 23.1,
+      "shop": {
+        "offers": [
+          {
+            "definitionId": "item-shops:scratched-cd"
+          },
+          {
+            "definitionId": "item-shops:pencil"
+          },
+          {
+            "definitionId": "item-shops:vu-meter"
+          },
+          {
+            "definitionId": "item-shops:beat-detector"
+          },
+          {
+            "definitionId": "item-shops:chromatic-tuner"
+          },
+          {
+            "definitionId": "item-shops:analog-delay-pedal"
+          },
+          {
+            "definitionId": "item-shops:fuzz-pedal"
+          },
+          {
+            "definitionId": "item-shops:tube-overdrive"
+          },
+          {
+            "definitionId": "item-shops:compressor-pedal"
+          },
+          {
+            "definitionId": "item-shops:boost-pedal"
+          },
+          {
+            "definitionId": "item-shops:buffer-pedal"
+          },
+          {
+            "definitionId": "item-shops:gate"
+          },
+          {
+            "definitionId": "item-shops:sample-hold"
+          }
+        ],
+        "sample": {
+          "count": 4,
+          "weights": "rarity"
+        }
+      },
+      "services": {
+        "physicalMedia": {
+          "picks": [
+            {
+              "source": "local",
+              "id": "1QaR10Cc6qccLW9HMOqWKh",
+              "title": "From the Dugout",
+              "artist": "Perfect Pitch",
+              "trackCount": 21,
+              "format": "CD",
+              "lore": "It's unclear what this project is, or more importantly, why it exists."
+            },
+            {
+              "source": "local",
+              "id": "1CiZxXHjsZTyJKy1pRd5gu",
+              "title": "The Love of the Game",
+              "artist": "Perfect Spiral",
+              "trackCount": 13,
+              "format": "CD"
+            },
+            {
+              "source": "local",
+              "id": "6ewAAs1KtFK3KZMzmq4wmc",
+              "title": "Diamond Jubilee",
+              "artist": "Cindy Lee",
+              "year": 2024,
+              "trackCount": 32,
+              "format": "CD"
+            },
+            {
+              "source": "local",
+              "id": "1tEPPVFx8gNy6OCp5oRH1p",
+              "title": "Fôrça Bruta",
+              "artist": "Jorge Ben",
+              "year": 1970,
+              "trackCount": 10,
+              "format": "LP"
+            },
+            {
+              "source": "local",
+              "id": "26cW0NkZGF8fD9yhk5gR78",
+              "title": "Sgt. Pepper's Lonely Hearts Club Band (Original Motion Picture Soundtrack)",
+              "artist": "Various Artists",
+              "year": 1978,
+              "trackCount": 29,
+              "format": "LP"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "catalino-s-auto",
+      "name": "Catalino's Auto",
+      "description": "A stop along the route.",
+      "icon": "🔧",
+      "mile": 30.5,
+      "services": {
+        "mechanic": true
+      },
+      "beats": [
+        {
+          "at": "arrival",
+          "narrativeVariant": "site",
+          "when": {
+            "not": {
+              "has": "key-item-4"
+            }
+          },
+          "narrative": "The van pulls up to a single-door garage in a strip mall. A rhino, wearing oil-stained bibs with a patch reading \"Hungry Mike\" steps out."
+        },
+        {
+          "at": "arrival",
+          "narrativeVariant": "site",
+          "when": {
+            "has": "key-item"
+          },
+          "narrative": "The van pulls up to a single-door garage in a strip mall. A rhino, wearing oil-stained bibs with a patch reading \"Hungry Mike\" steps out. As a group, we deduce that this is the Mike that the snacks are meant for. We let him know we have something for him."
+        },
+        {
+          "at": 0.25,
+          "when": {
+            "has": "key-item-4"
+          },
+          "narrative": "Oh sick! I'm so hungry, but I bet you could have guessed that! ;)",
+          "outcomes": [
+            {
+              "kind": "take-key",
+              "key": "key-item-4"
+            },
+            {
+              "kind": "give-key",
+              "key": "key-item-5",
+              "narrative": "Mike really appreciates the delivery."
+            }
+          ],
+          "speaker": "character-13"
+        },
+        {
+          "at": 0.3,
+          "narrative": "Mike takes the bag to the back office before returning to the group.",
+          "when": {
+            "has": "key-item-5"
+          }
+        },
+        {
+          "at": 0.75,
+          "when": {
+            "has": "key-item-5"
+          },
+          "speaker": "character-13",
+          "narrative": "You really did me a solid, there. Lemme hook you up with a set of tires for your van. Road's been crazy messed-up out there lately.",
+          "outcomes": [
+            {
+              "kind": "install-part",
+              "part": "road-trip:road-grip-tires",
+              "by": "Mike"
+            }
+          ]
+        },
+        {
+          "at": "departure",
+          "narrative": "See ya around.",
+          "speaker": "character-13"
+        }
+      ]
     }
   ],
   "events": [
@@ -2119,7 +2342,7 @@
       "id": "event",
       "name": "Pulled off the shoulder",
       "icon": "🚨",
-      "mile": 30.5,
+      "mile": 33.2,
       "beats": [
         {
           "at": "arrival",
@@ -2238,6 +2461,17 @@
       "name": "Soggy Toast Shirt",
       "icon": "👕",
       "description": "A fairly unimaginative shirt with the words \"Soggy Toast\" across the front, as if that's supposed to mean anything to anyone."
+    },
+    {
+      "id": "key-item-4",
+      "name": "Snacks",
+      "description": "A duffel bag full of snacks",
+      "icon": "🥨"
+    },
+    {
+      "id": "key-item-5",
+      "name": "Mike's Appreciation",
+      "icon": "🦏"
     }
   ],
   "maps": [
@@ -2325,6 +2559,12 @@
       "name": "Chuck",
       "icon": "🦊",
       "homeSiteId": "suds-with-buds"
+    },
+    {
+      "id": "character-13",
+      "name": "Mike",
+      "icon": "🦏",
+      "homeSiteId": "catalino-s-auto"
     }
   ]
 }

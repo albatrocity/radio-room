@@ -176,7 +176,9 @@ export const siteEntity: FlowEntity<SitePhase, SiteMachineEvent> = {
         if (state.status !== "driving" || runtime.revealed) return null
         const site = findSite(ctx.map, id)
         if (!site) return null
-        if (event.reason !== "guide" && pullOffHold(state, ctx.map, site)) return null
+        // Trip Guide and authored reveal outcomes name the stop now (ADR 0259).
+        if (event.reason !== "guide" && event.reason !== "outcome" && pullOffHold(state, ctx.map, site))
+          return null
         return { update: (acc) => reveal(acc, ctx, site) }
       }
       case "SITE_ARRIVE": {

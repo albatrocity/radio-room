@@ -210,7 +210,7 @@ describe("compileEventSteps (custom events)", () => {
     })
   })
 
-  it("a custom flat is shrugged off by Road-Grip Tires", () => {
+  it("a custom flat is shrugged off by Deluxe Tires", () => {
     const nails = { ...eventFromPreset("blown-tire", "nails", 2), name: "Roofing nails" }
     expect(compileEventSteps(map, nails, { mile: 2, parts: [VAN_ITEM_IDS.tires] })).toEqual([])
     expect(compileEventSteps(map, nails, { mile: 2, parts: [] })).toHaveLength(3)
