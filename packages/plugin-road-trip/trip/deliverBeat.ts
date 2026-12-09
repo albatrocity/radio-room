@@ -1,12 +1,14 @@
-import type { StoryBeat } from "@repo/road-trip-map"
+import { beatWhenAt, conditionHolds, type StoryBeat } from "@repo/road-trip-map"
 import { flow, type FlowAcc } from "./flow/dispatch"
 import { beatNarrate, findSite, type TransitionContext } from "./helpers"
-import type { BeatRun, BeatRunTarget } from "./state"
+import { beatRunConditionFacts, type BeatRun, type BeatRunTarget } from "./state"
 
 /**
  * Post one armed elapsed beat and apply its outcomes (ADR 0245).
  * Returns null when the beat cannot fire yet. Appends to `acc` so a poll
  * close can deliver a follow-up in the same turn (ADR 0252).
+ * `whenAt: "now"` re-checks live keys at the minute and skips silently when
+ * they fail (ADR 0261).
  */
 export function deliverBeat(
   acc: FlowAcc,
@@ -38,15 +40,25 @@ export function deliverBeat(
     (run.waiting?.some((i) => !fired.includes(i)) ?? false) ||
     Object.keys(run.votes ?? {}).length > 0
   const keep = pending || run.armed.some((i) => !fired.includes(i))
-  const narrative = beatNarrate(beat, site?.icon, ctx.map.characters)
   const marked: BeatRun = { ...run, fired }
-  let next: FlowAcc = {
+  const withFired: FlowAcc = {
     ...acc,
     next: {
       ...acc.next,
       beatRuns: keep ? [...others, marked] : others,
     },
-    effects: narrative ? [...acc.effects, narrative] : acc.effects,
+  }
+  // `whenAt: "now"`: skip quietly when live keys fail (ADR 0261).
+  if (
+    beatWhenAt(beat) === "now" &&
+    !conditionHolds(beat.when, beatRunConditionFacts(withFired.next, target))
+  ) {
+    return withFired
+  }
+  const narrative = beatNarrate(beat, site?.icon, ctx.map.characters)
+  let next: FlowAcc = {
+    ...withFired,
+    effects: narrative ? [...withFired.effects, narrative] : withFired.effects,
   }
   if (beat.outcomes?.length) {
     next = flow(next, ctx, {

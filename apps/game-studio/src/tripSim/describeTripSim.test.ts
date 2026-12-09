@@ -1,6 +1,50 @@
 import { describe, expect, it } from "vitest"
 import type { TripEffect, TripLogEntry } from "@repo/plugin-road-trip/sim"
-import { buildSimTimeline, soundEffectLabel } from "./describeTripSim"
+import {
+  buildSimTimeline,
+  describeLogEntry,
+  describeVanParts,
+  soundEffectLabel,
+} from "./describeTripSim"
+
+describe("describeVanParts", () => {
+  it("lists installed mods with who fitted them", () => {
+    expect(describeVanParts([])).toBeNull()
+    expect(
+      describeVanParts([
+        { emoji: "🛞", name: "Deluxe Tires", installedBy: "Mike" },
+        { emoji: "🔥", name: "Turbocharger", installedBy: "ada" },
+      ]),
+    ).toBe("🛞 Deluxe Tires (Mike) · 🔥 Turbocharger (ada)")
+  })
+})
+
+describe("describeLogEntry parts", () => {
+  it("names who installed or removed a part", () => {
+    expect(
+      describeLogEntry({
+        at: 1,
+        mile: 0,
+        kind: "part-installed",
+        partId: "road-grip-tires",
+        slot: "tires",
+        userId: "story",
+        name: "Mike",
+      }),
+    ).toBe("🔧 Mike installed Deluxe Tires")
+    expect(
+      describeLogEntry({
+        at: 1,
+        mile: 0,
+        kind: "part-removed",
+        partId: "road-grip-tires",
+        slot: "tires",
+        userId: "story",
+        name: "Mike",
+      }),
+    ).toBe("🔧 Mike removed Deluxe Tires")
+  })
+})
 
 describe("soundEffectLabel", () => {
   it("uses the last path segment of an https URL", () => {

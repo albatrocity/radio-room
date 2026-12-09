@@ -82,6 +82,20 @@ describe("parseTripMap", () => {
     expect(parseTripMap(input).ok).toBe(false)
   })
 
+  it("accepts whenAt on an elapsed beat (ADR 0261)", () => {
+    const input = clone()
+    input.keyItems = [{ id: "snacks", name: "Snacks" }]
+    input.sites[0]!.beats = [
+      { at: 1, when: { has: "snacks" }, whenAt: "now", narrative: "Still holding snacks." },
+      { at: 2, when: { has: "snacks" }, whenAt: "arrival", narrative: "Had snacks at park." },
+    ]
+    const parsed = parseTripMap(input)
+    expect(parsed.ok).toBe(true)
+    if (!parsed.ok) return
+    expect(parsed.map.sites[0]!.beats?.[0]?.whenAt).toBe("now")
+    expect(parsed.map.sites[0]!.beats?.[1]?.whenAt).toBe("arrival")
+  })
+
   it("lifts legacy site and event narrative/outcome fields into beats", () => {
     const input = clone() as Record<string, unknown>
     const sites = input.sites as Record<string, unknown>[]

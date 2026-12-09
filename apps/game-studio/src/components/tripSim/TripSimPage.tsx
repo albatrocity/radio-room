@@ -44,6 +44,7 @@ import {
   buildSimTimeline,
   describeSimEvent,
   describeVanKeys,
+  describeVanParts,
   formatClock,
   formatElapsed,
   type SimTimelineRow,
@@ -678,6 +679,14 @@ function SimPanel({
   })
   const displayMile = interpolateVanMile(stripStore, displayNow)
   const displayGallons = interpolateFuelGallons(stripStore, displayNow)
+  const vanParts = describeVanParts(stripStore.vanSheet.parts)
+  const tank = stripStore.fuel.tank
+  const fuelLabel =
+    tank > 0 ? `${Math.round((displayGallons / tank) * 100)}% · ${displayGallons.toFixed(1)} gal` : "—"
+  const factorBits = [
+    ...stripStore.vanSheet.speedFactors.map((f) => `${f.label} ×${f.factor}`),
+    ...stripStore.vanSheet.mpgFactors.map((f) => `${f.label} mpg ×${f.factor}`),
+  ]
 
   return (
     <Stack gap="4">
@@ -746,7 +755,7 @@ function SimPanel({
           animationsEnabled={autoPlaying}
         />
 
-        <SimpleGrid columns={{ base: 2, md: 4 }} gap="3">
+        <SimpleGrid columns={{ base: 2, md: 5 }} gap="3">
           <Stat label="Sim clock" value={formatClock(displayNow)} />
           <Stat
             label="Since departure"
@@ -756,7 +765,11 @@ function SimPanel({
             label="Mile"
             value={`${displayMile.toFixed(1)} / ${state.routeMiles.toFixed(1)}`}
           />
-          <Stat label="Speed" value={`${Math.round(sim.current.mph)} mph`} />
+          <Stat
+            label="Speed"
+            value={`${Math.round(stripStore.van.mph)} mph`}
+          />
+          <Stat label="Fuel" value={fuelLabel} />
         </SimpleGrid>
 
         <Text fontSize="xs" color="fg.muted">
@@ -769,11 +782,21 @@ function SimPanel({
               : "No pending events."}
         </Text>
 
-        {heldKeys ? (
+        <Stack gap="0.5">
           <Text fontSize="xs" color="fg.muted">
-            In the van: {heldKeys}
+            Mods: {vanParts ?? "none"}
           </Text>
-        ) : null}
+          {factorBits.length > 0 ? (
+            <Text fontSize="xs" color="fg.muted">
+              Factors: {factorBits.join(" · ")}
+            </Text>
+          ) : null}
+          {heldKeys ? (
+            <Text fontSize="xs" color="fg.muted">
+              In the van: {heldKeys}
+            </Text>
+          ) : null}
+        </Stack>
 
         {driving ? (
           <HStack gap="2" wrap="wrap">

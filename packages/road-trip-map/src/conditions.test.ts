@@ -510,3 +510,59 @@ describe("splitConditionalName", () => {
     expect(splitConditionalName("Welcome Center")).toEqual({ name: "Welcome Center" })
   })
 })
+
+describe("whenAt lint", () => {
+  it("warns when whenAt is set on arrival, departure, or poll beats", () => {
+    const input = keyedInput()
+    const diner = input.sites.find((s) => s.id === "diner")!
+    diner.beats = [
+      {
+        at: "arrival",
+        when: TICKET,
+        whenAt: "now",
+        narrative: "Arrival.",
+      },
+      {
+        at: "departure",
+        when: TICKET,
+        whenAt: "now",
+        narrative: "Departure.",
+      },
+      {
+        at: 1,
+        outcomes: [
+          {
+            kind: "poll",
+            id: "rookie-work",
+            question: "Rookie work?",
+            options: [
+              { id: "yes", label: "Yes" },
+              { id: "no", label: "No" },
+            ],
+            default: "no",
+            minutes: 1,
+          },
+        ],
+      },
+      {
+        at: 2,
+        when: { chose: "rookie-work", option: "yes" },
+        whenAt: "now",
+        narrative: "Poll.",
+      },
+      {
+        at: 3,
+        when: TICKET,
+        whenAt: "now",
+        narrative: "Ok.",
+      },
+    ]
+    const warnings = lintTripMap(keyedMap(input)).filter((d) => d.code === "when-at-ignored")
+    expect(warnings).toHaveLength(3)
+    expect(warnings.map((d) => d.path)).toEqual([
+      `sites.${DINER}.beats.0.whenAt`,
+      `sites.${DINER}.beats.1.whenAt`,
+      `sites.${DINER}.beats.3.whenAt`,
+    ])
+  })
+})

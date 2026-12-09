@@ -1,11 +1,13 @@
 import { Box, Button, Field, HStack, NativeSelect, Stack, Text } from "@chakra-ui/react"
 import {
   beatIsStrictlyAfter,
+  beatWhenAt,
   compareBeatAt,
   conditionReadsChose,
   NARRATIVE_VARIANTS,
   SITE_NARRATIVE_VARIANTS,
   STORY_BEATS_MAX,
+  type BeatWhenAt,
   type NarrativeVariant,
   type SiteNarrativeVariant,
   type StoryBeatAt,
@@ -21,6 +23,7 @@ import { Fragment, useEffect, useRef, useState, type ReactNode } from "react"
 type AnyBeat = {
   at: StoryBeatAt
   when?: TripCondition
+  whenAt?: BeatWhenAt
   narrative?: string
   narrativeVariant?: string
   speaker?: string
@@ -307,15 +310,52 @@ export function StoryBeatList<B extends AnyBeat>({
                       when={beat.when}
                       keys={keyItems}
                       polls={pollsBeforeBeat(list, index)}
-                      onChange={(when) => patchBeat(index, { when } as Partial<B>)}
+                      onChange={(when) => {
+                        if (!when) {
+                          const { when: _w, whenAt: _a, ...rest } = beat
+                          patchBeat(index, { ...rest, when: undefined, whenAt: undefined } as Partial<B>)
+                          return
+                        }
+                        if (conditionReadsChose(when) && beat.whenAt) {
+                          const { whenAt: _a, ...rest } = beat
+                          patchBeat(index, { ...rest, when, whenAt: undefined } as Partial<B>)
+                          return
+                        }
+                        patchBeat(index, { when } as Partial<B>)
+                      }}
                       help={
                         beat.at === "departure"
                           ? `Checked as the ${mode === "site" ? "van leaves" : "event clears"}. If it fails, this beat is skipped.`
                           : conditionReadsChose(beat.when)
                             ? `Poll conditions wait until the vote closes, then arm if they still hold. If the minute has passed, the beat fires then.`
-                            : `Checked as the ${mode === "site" ? "van parks" : "event starts"}. If it fails, this beat is skipped.`
+                            : kind === "elapsed" && beatWhenAt(beat) === "now"
+                              ? "Checked when this minute arrives. If the van does not hold the key then, the beat is skipped."
+                              : kind === "elapsed"
+                                ? `Checked as the ${mode === "site" ? "van parks" : "event starts"}. A later beat can take the key and this one still fires.`
+                                : `Checked as the ${mode === "site" ? "van parks" : "event starts"}. If it fails, this beat is skipped.`
                       }
                     />
+                    {kind === "elapsed" && beat.when && !conditionReadsChose(beat.when) ? (
+                      <NativeSelect.Root size="xs" w="110px">
+                        <NativeSelect.Field
+                          aria-label="When the condition is checked"
+                          value={beatWhenAt(beat)}
+                          onChange={(e) => {
+                            const value = e.target.value as BeatWhenAt
+                            if (value === "arrival") {
+                              const { whenAt: _drop, ...rest } = beat
+                              patchBeat(index, { ...rest, whenAt: undefined } as Partial<B>)
+                              return
+                            }
+                            patchBeat(index, { whenAt: "now" } as Partial<B>)
+                          }}
+                        >
+                          <option value="arrival">At arrival</option>
+                          <option value="now">Now</option>
+                        </NativeSelect.Field>
+                        <NativeSelect.Indicator />
+                      </NativeSelect.Root>
+                    ) : null}
                   </HStack>
                   <Button
                     size="2xs"

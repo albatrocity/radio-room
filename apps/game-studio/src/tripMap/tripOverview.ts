@@ -331,6 +331,9 @@ function renderStoryBeats(
       const head = [
         beatAtChip(beat.at, mode),
         beat.when ? conditionChip(describeCondition(beat.when, keyName, pollName), "only if") : "",
+        beat.whenAt === "now"
+          ? `<span class="cond-chip" title="Checked when this minute arrives">now</span>`
+          : "",
         beat.narrative && beat.narrativeVariant && beat.narrativeVariant !== DEFAULT_BEAT_VARIANT[mode]
           ? `<span class="beat-variant">${esc(beat.narrativeVariant)}</span>`
           : "",

@@ -159,10 +159,15 @@ export function describeLogEntry(entry: TripLogEntry): string {
       const by = entry.resolvedBy ? ` by ${entry.resolvedBy.name}` : ""
       return `${incidentLabel(entry)}: ${entry.step}${by}${where}`
     }
-    case "part-installed":
-      return `🔧 Installed ${vanPart(entry.partId)?.name ?? entry.partId}`
-    case "part-removed":
-      return `🔧 Removed ${vanPart(entry.partId)?.name ?? entry.partId}`
+    case "part-installed": {
+      const part = vanPart(entry.partId)
+      const replaced = entry.replaced ? ` (replaced the ${entry.replaced})` : ""
+      return `🔧 ${entry.name} installed ${part?.name ?? entry.partId}${replaced}`
+    }
+    case "part-removed": {
+      const part = vanPart(entry.partId)
+      return `🔧 ${entry.name} removed ${part?.name ?? entry.partId}`
+    }
     case "book-read":
       return `📖 ${entry.name} read ${tripBook(entry.shortId)?.name ?? entry.shortId}${entry.learned ? "" : " (over their head)"}`
     case "arrived":
@@ -191,6 +196,22 @@ export function describeVanKeys(
   const held = keys.filter((key) => key.held)
   if (held.length === 0) return null
   return held.map((key) => `${key.icon} ${key.name}`).join(" · ")
+}
+
+/**
+ * Installed van parts for the sim panel (ADR 0260). Null when none are fitted —
+ * the panel still shows an empty Mods line so story installs are easy to spot.
+ */
+export function describeVanParts(
+  parts: readonly { emoji: string; name: string; installedBy?: string }[],
+): string | null {
+  if (parts.length === 0) return null
+  return parts
+    .map((part) => {
+      const by = part.installedBy ? ` (${part.installedBy})` : ""
+      return `${part.emoji} ${part.name}${by}`
+    })
+    .join(" · ")
 }
 
 /** "T+12:30" from departure. */

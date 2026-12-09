@@ -2190,9 +2190,71 @@
         },
         {
           "at": "arrival",
+          "when": {
+            "not": {
+              "has": "key-item-4"
+            }
+          },
+          "speaker": "character-13",
+          "narrative": "Hey there. Van looks like it's in pretty good shape, not sure I can do much for ya."
+        },
+        {
+          "at": 2,
+          "speaker": "character-13",
+          "when": {
+            "not": {
+              "has": "key-item-5"
+            }
+          },
+          "narrative": "For real...I don't think I can help you out with anything. You should probably get back on the road.",
+          "outcomes": [
+            {
+              "kind": "poll",
+              "id": "room-vote",
+              "question": "Leave?",
+              "options": [
+                {
+                  "id": "yes",
+                  "label": "Yes"
+                },
+                {
+                  "id": "no",
+                  "label": "No"
+                }
+              ],
+              "default": "no",
+              "minutes": 1
+            }
+          ],
+          "whenAt": "now"
+        },
+        {
+          "at": 3,
           "narrativeVariant": "site",
           "when": {
-            "has": "key-item"
+            "chose": "room-vote",
+            "option": "yes"
+          },
+          "outcomes": [
+            {
+              "kind": "depart"
+            }
+          ]
+        },
+        {
+          "at": 3.5,
+          "when": {
+            "chose": "room-vote",
+            "option": "no"
+          },
+          "speaker": "character-13",
+          "narrative": "Uh...okay. Guess you can hang out."
+        },
+        {
+          "at": "arrival",
+          "narrativeVariant": "site",
+          "when": {
+            "has": "key-item-4"
           },
           "narrative": "The van pulls up to a single-door garage in a strip mall. A rhino, wearing oil-stained bibs with a patch reading \"Hungry Mike\" steps out. As a group, we deduce that this is the Mike that the snacks are meant for. We let him know we have something for him."
         },
@@ -2219,13 +2281,13 @@
           "at": 0.3,
           "narrative": "Mike takes the bag to the back office before returning to the group.",
           "when": {
-            "has": "key-item-5"
+            "has": "key-item-4"
           }
         },
         {
           "at": 0.75,
           "when": {
-            "has": "key-item-5"
+            "has": "key-item-4"
           },
           "speaker": "character-13",
           "narrative": "You really did me a solid, there. Lemme hook you up with a set of tires for your van. Road's been crazy messed-up out there lately.",

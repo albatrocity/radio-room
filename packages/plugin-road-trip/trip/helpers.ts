@@ -234,8 +234,10 @@ export function matchingBeats<T extends StoryBeat>(
 }
 
 /**
- * Elapsed beat indexes whose `when` holds when the stop parks or event starts
- * (ADR 0245). Beats that read a story poll wait until that poll closes (ADR 0252).
+ * Elapsed beat indexes to schedule when the stop parks or event starts
+ * (ADR 0245, 0261). Poll-gated beats wait until the vote closes (ADR 0252).
+ * `whenAt: "now"` arms even when `when` fails at park time; `deliverBeat`
+ * re-checks live keys at the minute.
  */
 export function armedElapsedBeatIndexes(
   beats: readonly StoryBeat[] | undefined,
@@ -243,14 +245,9 @@ export function armedElapsedBeatIndexes(
 ): number[] {
   const armed: number[] = []
   ;(beats ?? []).forEach((beat, index) => {
-    if (
-      typeof beat.at === "number" &&
-      beat.at > 0 &&
-      !conditionReadsChose(beat.when) &&
-      conditionHolds(beat.when, facts)
-    ) {
-      armed.push(index)
-    }
+    if (typeof beat.at !== "number" || beat.at <= 0) return
+    if (conditionReadsChose(beat.when)) return
+    if (beat.whenAt === "now" || conditionHolds(beat.when, facts)) armed.push(index)
   })
   return armed
 }

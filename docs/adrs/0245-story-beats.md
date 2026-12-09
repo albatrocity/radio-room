@@ -22,7 +22,7 @@ Authors want a stop to play out over time while parked — for example, visiting
    - Departure narrative, `departNarrativeCases`, and `onDepart` follow the same pattern with `at: "departure"`.
    - Event `narrative` + `outcomes` become `at: "arrival"`, old timed beats become `at: atMinutes`, and `clearedNarrative` becomes `at: "departure"`.
 3. **Arming and firing semantics.**
-   - `when` on `"arrival"` and elapsed-minute beats is evaluated when the stop parks or the event starts. Armed elapsed beats remain armed even if a later beat mutates keys (e.g. `take-key`), so a follow-up reward beat still fires. An outcome's own `when` is still evaluated when that beat fires, using [0239](0239-trip-conditions-and-key-items.md) snapshot semantics.
+   - `when` on `"arrival"` and elapsed-minute beats is evaluated when the stop parks or the event starts (default). Armed elapsed beats remain armed even if a later beat mutates keys (e.g. `take-key`), so a follow-up reward beat still fires. An elapsed beat may set `whenAt: "now"` to re-check live keys when its minute arrives instead ([0261](0261-beat-condition-moment.md)). An outcome's own `when` is still evaluated when that beat fires, using [0239](0239-trip-conditions-and-key-items.md) snapshot semantics.
    - Elapsed beats fire only while the van is still parked at the site (or the event has not cleared). Leaving early, skipping out, or ending the trip drops remaining armed elapsed beats. The park timer does not extend to fit them.
    - `when` on `"departure"` beats is evaluated when the van leaves (or the event clears). The destination never runs departure beats.
    - Every armed beat at a given moment runs in list order; a beat posts its `narrative` first, then applies its `outcomes`.

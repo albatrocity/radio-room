@@ -1125,6 +1125,128 @@ describe("site story beats (ADR 0245)", () => {
   })
 })
 
+describe("elapsed beat whenAt (ADR 0261)", () => {
+  const MIN = 60_000
+  const SNACKS = "snacks"
+  const THANKS = "mikes-thanks"
+
+  function bodies(sim: TripSim): string[] {
+    return sim.effects.flatMap(({ effect }) =>
+      effect.type === "narrate" ? [effect.body] : effect.type === "sign" ? [effect.title] : [],
+    )
+  }
+
+  function catalinoMap(rewardWhenAt: "arrival" | "now" | undefined): TripMapInput {
+    return branchMap((map) => {
+      map.keyItems = [
+        ...(map.keyItems ?? []),
+        { id: SNACKS, name: "Snacks", icon: "🥨" },
+        { id: THANKS, name: "Mike's Appreciation", icon: "🦏" },
+      ]
+      const site = map.sites.find((s) => s.id === "welcome-center")!
+      site.parkMinutes = 5
+      site.beats = [
+        {
+          at: 0.25,
+          when: { has: SNACKS },
+          narrative: "Mike takes the snacks.",
+          outcomes: [
+            { kind: "take-key", key: SNACKS },
+            { kind: "give-key", key: THANKS },
+          ],
+        },
+        {
+          at: 0.75,
+          when: { has: THANKS },
+          ...(rewardWhenAt ? { whenAt: rewardWhenAt } : {}),
+          narrative: "Mike fits Deluxe Tires.",
+          outcomes: [{ kind: "install-part", part: "road-trip:road-grip-tires", by: "Mike" }],
+        },
+        {
+          at: 1.5,
+          when: { has: SNACKS },
+          whenAt: "now",
+          narrative: "Still holding snacks? Unexpected.",
+        },
+      ]
+    })
+  }
+
+  it("whenAt now fires after an earlier beat granted the key", () => {
+    const sim = start(catalinoMap("now"))
+    sim.setKeyItem(SNACKS, true)
+    stepUntil(sim, () => sim.state.sites["welcome-center"]?.phase === "parked")
+    const parkedAt = sim.now
+    const run = sim.state.beatRuns.find(
+      (r) => r.target.kind === "site" && r.target.id === "welcome-center",
+    )
+    // 0.25 (has snacks at park), 0.75 (now, even without thanks yet), 1.5 (now).
+    expect(run?.armed.length).toBe(3)
+
+    sim.runUntil(parkedAt + 0.3 * MIN)
+    expect(sim.state.keyItems[THANKS]).toBeDefined()
+    expect(bodies(sim)).toContain("Mike takes the snacks.")
+
+    sim.runUntil(parkedAt + 0.8 * MIN)
+    expect(bodies(sim)).toContain("Mike fits Deluxe Tires.")
+    expect(sim.state.parts.tires?.partId).toBe("road-grip-tires")
+  })
+
+  it("whenAt now skips when the key was taken before the minute", () => {
+    const sim = start(catalinoMap("now"))
+    sim.setKeyItem(SNACKS, true)
+    stepUntil(sim, () => sim.state.sites["welcome-center"]?.phase === "parked")
+    const parkedAt = sim.now
+    sim.runUntil(parkedAt + 1.6 * MIN)
+    expect(bodies(sim)).not.toContain("Still holding snacks? Unexpected.")
+  })
+
+  it("whenAt now does not fire late if the grant happens after the minute", () => {
+    const sim = start(
+      branchMap((map) => {
+        map.keyItems = [...(map.keyItems ?? []), { id: THANKS, name: "Mike's Appreciation", icon: "🦏" }]
+        const site = map.sites.find((s) => s.id === "welcome-center")!
+        site.parkMinutes = 5
+        site.beats = [
+          {
+            at: 0.5,
+            when: { has: THANKS },
+            whenAt: "now",
+            narrative: "Too early for thanks.",
+          },
+          {
+            at: 1,
+            narrative: "Mike hands over appreciation.",
+            outcomes: [{ kind: "give-key", key: THANKS }],
+          },
+        ]
+      }),
+    )
+    stepUntil(sim, () => sim.state.sites["welcome-center"]?.phase === "parked")
+    const parkedAt = sim.now
+    sim.runUntil(parkedAt + 0.6 * MIN)
+    expect(bodies(sim)).not.toContain("Too early for thanks.")
+    sim.runUntil(parkedAt + 1.1 * MIN)
+    expect(sim.state.keyItems[THANKS]).toBeDefined()
+    expect(bodies(sim)).toContain("Mike hands over appreciation.")
+    expect(bodies(sim)).not.toContain("Too early for thanks.")
+  })
+
+  it("omitted whenAt still fires after take-key (arrival snapshot)", () => {
+    const sim = start(catalinoMap(undefined))
+    sim.setKeyItem(SNACKS, true)
+    stepUntil(sim, () => sim.state.sites["welcome-center"]?.phase === "parked")
+    // Thanks is not held at park, so the reward beat never arms.
+    const run = sim.state.beatRuns.find(
+      (r) => r.target.kind === "site" && r.target.id === "welcome-center",
+    )
+    expect(run?.armed).not.toContain(1)
+    const parkedAt = sim.now
+    sim.runUntil(parkedAt + 0.8 * MIN)
+    expect(bodies(sim)).not.toContain("Mike fits Deluxe Tires.")
+  })
+})
+
 describe("elapsed story polls keep later beats (ADR 0252)", () => {
   const MIN = 60_000
 

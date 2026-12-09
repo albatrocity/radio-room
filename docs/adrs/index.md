@@ -266,6 +266,7 @@ This directory contains Architectural Decision Records (ADRs) for the Listening 
 | [0258](0258-queue-rewards-plugin.md) | Queue rewards plugin (separate from loyalty; pay `score`+`coin` on `QUEUE_CHANGED` with optional log decay) | Accepted |
 | [0259](0259-story-beat-reveal-site.md) | Reveal a stop from a story beat (`reveal` outcome → `SITE_REVEAL`; amends [0213](0213-road-trips-v1.md) fog of war) | Accepted |
 | [0260](0260-story-beat-van-parts.md) | Install and remove van parts from story beats (`install-part` / `remove-part`; lasting `TripState.parts`, Van-tab Mods credit; Deluxe Tires rename) | Accepted |
+| [0261](0261-beat-condition-moment.md) | When an elapsed beat's condition is checked (`whenAt`: arrival snapshot vs live keys at the minute; amends [0245](0245-story-beats.md)) | Accepted |
 
 ## Creating a New ADR
 

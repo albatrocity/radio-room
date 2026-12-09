@@ -717,10 +717,25 @@ export const storyBeatAtSchema = z.union([
 ])
 export type StoryBeatAt = z.infer<typeof storyBeatAtSchema>
 
+/**
+ * When an elapsed beat's `when` is judged (ADR 0261). Absent = `"arrival"`.
+ * Ignored on arrival/departure beats and on poll-gated `when`s.
+ */
+export const beatWhenAtSchema = z.enum(["arrival", "now"])
+export type BeatWhenAt = z.infer<typeof beatWhenAtSchema>
+export const BEAT_WHEN_ATS = beatWhenAtSchema.options
+
+/** Resolved moment for a beat's `when` (ADR 0261). */
+export function beatWhenAt(beat: { whenAt?: BeatWhenAt }): BeatWhenAt {
+  return beat.whenAt ?? "arrival"
+}
+
 /** A story beat on an event (ADR 0245): optional condition, chat line, and outcomes. */
 export const eventBeatSchema = z.object({
   at: storyBeatAtSchema,
   when: tripConditionSchema.optional(),
+  /** When `when` is judged for an elapsed beat (ADR 0261). */
+  whenAt: beatWhenAtSchema.optional(),
   narrative: z.string().min(1).max(2000).optional(),
   narrativeVariant: narrativeVariantSchema.optional(),
   /** Character id from `map.characters`; posts as dialogue (ADR 0254). */
@@ -733,6 +748,8 @@ export type EventBeat = z.infer<typeof eventBeatSchema>
 export const siteBeatSchema = z.object({
   at: storyBeatAtSchema,
   when: tripConditionSchema.optional(),
+  /** When `when` is judged for an elapsed beat (ADR 0261). */
+  whenAt: beatWhenAtSchema.optional(),
   narrative: z.string().min(1).max(2000).optional(),
   narrativeVariant: siteNarrativeVariantSchema.optional(),
   /** Character id from `map.characters`; posts as dialogue (ADR 0254). */

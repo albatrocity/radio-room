@@ -387,6 +387,49 @@ export function lintTripMap(map: TripMap, deps: LintTripMapDeps = {}): TripMapIs
   issues.push(...lintCharacters(map))
   issues.push(...lintStoryPolls(map))
   issues.push(...lintDepart(map))
+  issues.push(...lintWhenAt(map))
+  return issues
+}
+
+/**
+ * `whenAt` only affects elapsed key-style beats (ADR 0261). Arrival, departure,
+ * and poll-gated beats already have a fixed moment.
+ */
+function lintWhenAt(map: TripMap): TripMapIssue[] {
+  const issues: TripMapIssue[] = []
+  const warn = (code: string, message: string, path: string) =>
+    issues.push({ severity: "warning", code, message, path })
+
+  const checkBeats = (
+    beats: readonly StoryBeat[] | undefined,
+    pathPrefix: string,
+    name: string,
+  ) => {
+    ;(beats ?? []).forEach((beat, beatIndex) => {
+      if (!beat.whenAt) return
+      const path = `${pathPrefix}.beats.${beatIndex}.whenAt`
+      if (beat.at === "arrival" || beat.at === "departure") {
+        warn(
+          "when-at-ignored",
+          `${name}: whenAt only applies to timed beats. ${beat.at === "arrival" ? "Arrival" : "Departure"} already has a fixed moment.`,
+          path,
+        )
+        return
+      }
+      if (conditionReadsChose(beat.when)) {
+        warn(
+          "when-at-ignored",
+          `${name}: whenAt is ignored on a poll condition. The beat waits for the vote, then checks.`,
+          path,
+        )
+      }
+    })
+  }
+
+  map.sites.forEach((site, index) => checkBeats(site.beats, `sites.${index}`, site.name))
+  ;(map.events ?? []).forEach((event, index) =>
+    checkBeats(event.beats, `events.${index}`, event.name),
+  )
   return issues
 }
 

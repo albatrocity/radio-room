@@ -216,16 +216,27 @@ describe("renderTripOverviewHtml", () => {
       { at: 3, narrative: "Three minutes in.", narrativeVariant: "warning" },
       { at: "arrival", narrative: "Pulling in." },
       { at: 1, when: { not: { has: "pass" } }, narrative: "One minute in." },
+      {
+        at: 2,
+        when: { has: "pass" },
+        whenAt: "now",
+        narrative: "Still holding the pass.",
+      },
     ]
     const html = renderTripOverviewHtml(mustParse(raw), new Map())
-    const order = ["Pulling in.", "One minute in.", "Three minutes in.", "Waving goodbye."].map((t) =>
-      html.indexOf(t),
-    )
+    const order = [
+      "Pulling in.",
+      "One minute in.",
+      "Still holding the pass.",
+      "Three minutes in.",
+      "Waving goodbye.",
+    ].map((t) => html.indexOf(t))
     expect(order.every((at) => at > 0)).toBe(true)
     expect([...order].sort((a, b) => a - b)).toEqual(order)
     expect(html).toContain('class="beat-at beat-at-timed">+3 min')
     expect(html).toContain('<span class="beat-variant">warning</span>')
     expect(html).toContain("🔑 only if van lacks Backstage Pass")
+    expect(html).toContain('title="Checked when this minute arrives">now</span>')
     expect(html).toContain("Timed beats fire only while the van is parked here")
   })
 
