@@ -214,6 +214,76 @@ describe("ShoppingSessionHelper purchase / sell hooks", () => {
     })
   })
 
+  it("multiplies a room-shop round scale with the shopper's discount (ADR 0262)", async () => {
+    const { context, addScore } = makeContext({
+      instance: {
+        shopId: "room-shop:s",
+        offers: [
+          {
+            offerId: 0,
+            shortId: "fuzz-pedal",
+            name: "Fuzz Pedal",
+            description: "Blur",
+            price: 100,
+            available: true,
+            rarity: "common",
+          },
+        ],
+      },
+    })
+    context.game.getUserState = vi.fn(async () => ({
+      attributes: { coin: 100 },
+      modifiers: [
+        {
+          id: "book",
+          name: "road-trip-book:negotiating",
+          source: "road-trip",
+          effects: [{ type: "multiplier", target: "shop:price", value: 0.9, intent: "positive" }],
+          startAt: 0,
+          endAt: Date.now() + 60_000,
+          stackBehavior: "replace",
+        },
+      ],
+    })) as unknown as PluginContext["game"]["getUserState"]
+    const helper = new ShoppingSessionHelper("item-shops", context, [PM, PEDAL], [SHOP], {
+      readRoundPriceScale: async () => 0.75,
+    })
+    expect((await helper.getInstance("u1"))?.offers[0]).toMatchObject({ basePrice: 100, price: 68 })
+    const result = await helper.purchase({ userId: "u1", username: "U" }, 0)
+    expect(result).toMatchObject({ success: true, message: "Bought Fuzz Pedal for 68 coins." })
+    expect(addScore).toHaveBeenCalledWith("u1", "coin", -68, "item-shops:purchase", {
+      intent: "exact",
+    })
+  })
+
+  it("charges nothing when the room-shop round scale is free", async () => {
+    const { context, addScore } = makeContext({
+      instance: {
+        shopId: "room-shop:s",
+        offers: [
+          {
+            offerId: 0,
+            shortId: "fuzz-pedal",
+            name: "Fuzz Pedal",
+            description: "Blur",
+            price: 100,
+            available: true,
+            rarity: "common",
+          },
+        ],
+      },
+    })
+    const helper = new ShoppingSessionHelper("item-shops", context, [PM, PEDAL], [SHOP], {
+      readRoundPriceScale: async () => 0,
+    })
+    expect((await helper.getInstance("u1"))?.offers[0]).toMatchObject({ basePrice: 100, price: 0 })
+    const result = await helper.purchase({ userId: "u1", username: "U" }, 0)
+    expect(result).toMatchObject({ success: true, message: "Bought Fuzz Pedal for 0 coins." })
+    expect(addScore).toHaveBeenCalledWith("u1", "coin", -0, "item-shops:purchase", {
+      intent: "exact",
+    })
+  })
+
   it("scales sell proceeds once from the catalog base", async () => {
     const item: InventoryItem = {
       itemId: "fuzz-1",

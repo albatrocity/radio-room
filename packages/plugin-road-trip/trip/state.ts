@@ -109,6 +109,11 @@ export type SiteRuntime = {
   departNarrative?: string
   /** Same lines with baked speakers, for the Trip tab (ADR 0256). */
   departLines?: TripStoreNarrativeLine[]
+  /**
+   * Combined buy-price scale for this stay's shop (ADR 0262). Omitted means 1;
+   * `0` means free. Cleared when the van leaves.
+   */
+  shopPriceScale?: number
 }
 
 /** A fork's runtime (`junctionMachine`), keyed by the alternate route's id. */

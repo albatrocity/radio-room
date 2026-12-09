@@ -57,13 +57,12 @@
             "definitionId": "road-trip:turbocharger"
           },
           {
-            "definitionId": "road-trip:road-grip-tires"
+            "definitionId": "road-trip:gas-canister"
+          },
+          {
+            "definitionId": "road-trip:aero-spoiler"
           }
-        ],
-        "sample": {
-          "count": 3,
-          "weights": "rarity"
-        }
+        ]
       },
       "beats": [
         {
@@ -249,7 +248,7 @@
               "artist": "Simple Pleasures",
               "year": 2020,
               "trackCount": 1,
-              "format": "45"
+              "format": "CD"
             },
             {
               "source": "local",
@@ -258,7 +257,7 @@
               "artist": "Nika and Ross",
               "year": 2021,
               "trackCount": 1,
-              "format": "45"
+              "format": "CD"
             },
             {
               "source": "spotify",
@@ -280,7 +279,7 @@
               "trackCount": 10,
               "imageUrl": "https://i.scdn.co/image/ab67616d0000b2736bc6d92f3a08df23436c7bc3",
               "lore": "Released 1975 on RCA/Legacy. ℗ (P) 1975 Sony Music Entertainment",
-              "format": "LP"
+              "format": "CD"
             },
             {
               "source": "spotify",
@@ -313,7 +312,7 @@
               "trackCount": 10,
               "imageUrl": "https://i.scdn.co/image/ab67616d0000b273e0ac4c3ecdadb568d49d85eb",
               "lore": "Released 1972 on Rhino/Warner Records. ℗ 1972 Warner Records Inc., Marketed by Rhino Entertainment Company, a Warner Music Group Company",
-              "format": "LP"
+              "format": "CD"
             },
             {
               "source": "spotify",
@@ -324,7 +323,7 @@
               "trackCount": 11,
               "imageUrl": "https://i.scdn.co/image/ab67616d0000b273437602b913ede076eeb86611",
               "lore": "Released 1977 on MCA Nashville. ℗ 1977 UMG Recordings, Inc.",
-              "format": "LP"
+              "format": "CD"
             }
           ]
         }
@@ -637,7 +636,64 @@
       },
       "id": "record-shop",
       "mile": 91.4,
-      "presetId": "record-shop"
+      "presetId": "record-shop",
+      "beats": [
+        {
+          "at": "arrival",
+          "narrativeVariant": "site",
+          "when": {
+            "has": "key-item-4"
+          },
+          "narrative": "We enter Love Lagoon. The staff is busy sorting and pricing records. One of them glides towards you and eyes 🦛 Grant's duffel bag."
+        },
+        {
+          "at": 0.2,
+          "speaker": "character-14",
+          "narrative": "Hey, is that my CrunchCannon order? I'm starving.",
+          "when": {
+            "has": "key-item-4"
+          }
+        },
+        {
+          "at": "arrival",
+          "narrativeVariant": "site",
+          "when": {
+            "not": {
+              "has": "key-item-4"
+            }
+          },
+          "narrative": "We enter Love Lagoon. The staff is busy sorting and pricing records."
+        },
+        {
+          "at": 0.22,
+          "narrativeVariant": "site",
+          "when": {
+            "has": "key-item-4"
+          },
+          "narrative": "Before we can react, the staff member grabs the duffel bag.",
+          "outcomes": [
+            {
+              "kind": "take-key",
+              "key": "key-item-4"
+            }
+          ]
+        },
+        {
+          "at": 0.4,
+          "when": {
+            "has": "key-item-4"
+          },
+          "speaker": "character-14",
+          "narrative": "That was way faster than I expected. Lucky for you, I'm a good tipper!",
+          "outcomes": [
+            {
+              "kind": "give-coin",
+              "amount": 20,
+              "to": "everyone"
+            }
+          ]
+        }
+      ]
     },
     {
       "name": "Blueberry Gas",
@@ -996,7 +1052,7 @@
       "name": "Señor Prawn's Super Pawn",
       "description": "A roadside pawn shop",
       "icon": "🦐",
-      "mile": 71.6,
+      "mile": 73.6,
       "shop": {
         "sample": {
           "count": 4,
@@ -1292,15 +1348,6 @@
               "artist": "Nika and Ross",
               "year": 2021,
               "trackCount": 1,
-              "format": "TAPE"
-            },
-            {
-              "source": "local",
-              "id": "0uRIApYrHrk7xyyCvCSUzw",
-              "title": "Kmart October 1989",
-              "artist": "Kmart",
-              "year": 2013,
-              "trackCount": 57,
               "format": "TAPE"
             },
             {
@@ -2019,14 +2066,30 @@
           "narrative": "See ya next time."
         }
       ],
-      "layer": "local-tips-4"
+      "layer": "local-tips-4",
+      "shop": {
+        "offers": [
+          {
+            "definitionId": "item-shops:whiskey-shot"
+          },
+          {
+            "definitionId": "item-shops:tequila-shot"
+          },
+          {
+            "definitionId": "item-shops:gin-and-tonic"
+          },
+          {
+            "definitionId": "item-shops:draft-beer"
+          }
+        ]
+      }
     },
     {
       "id": "suds-with-buds",
       "name": "Suds with Buds",
       "description": "A watering hole of brotherly love",
       "icon": "🍻",
-      "mile": 68.7,
+      "mile": 68,
       "beats": [
         {
           "at": "arrival",
@@ -2052,6 +2115,17 @@
           "narrative": "Lookin' good, fam. Belly up and I'll get your whistles wet."
         },
         {
+          "at": 0.2,
+          "speaker": "character-12",
+          "narrative": "Hang on, I just got off the phone with 🦏 Mike from Catalino Auto, you must be the crew that he was talkin' about. Any friend of Mike is a friend of mine! Drinks are on me!",
+          "outcomes": [
+            {
+              "kind": "adjust-price",
+              "percent": -100
+            }
+          ]
+        },
+        {
           "at": "departure",
           "speaker": "character-12",
           "narrative": "Later.",
@@ -2062,7 +2136,37 @@
           }
         }
       ],
-      "layer": "local-tips-4"
+      "layer": "local-tips-4",
+      "shop": {
+        "offers": [
+          {
+            "definitionId": "item-shops:margarita"
+          },
+          {
+            "definitionId": "item-shops:tequila-shot"
+          },
+          {
+            "definitionId": "item-shops:whiskey-shot"
+          },
+          {
+            "definitionId": "item-shops:gin-and-tonic"
+          },
+          {
+            "definitionId": "item-shops:rumplemintz-shot"
+          },
+          {
+            "definitionId": "item-shops:red-wine"
+          },
+          {
+            "definitionId": "item-shops:martini"
+          },
+          {
+            "definitionId": "item-shops:draft-beer"
+          }
+        ],
+        "title": "Suds Bar",
+        "buybackRate": 0
+      }
     },
     {
       "id": "curveball-music-more",
@@ -2305,6 +2409,97 @@
           "speaker": "character-13"
         }
       ]
+    },
+    {
+      "id": "kmart",
+      "name": "Abandoned Kmart",
+      "description": "A department store carcass off the highway.",
+      "icon": "𝐊",
+      "mile": 70,
+      "beats": [
+        {
+          "at": "arrival",
+          "narrativeVariant": "site",
+          "narrative": "It's a wonder this hasn't been turned into a veterinarian office or a laser tag arena or something. We approach the front door, which has been left ajar.",
+          "outcomes": [
+            {
+              "kind": "poll",
+              "id": "room-vote",
+              "question": "Enter the Abandoned KMart?",
+              "options": [
+                {
+                  "id": "yes",
+                  "label": "Yes"
+                },
+                {
+                  "id": "no",
+                  "label": "No"
+                }
+              ],
+              "default": "no",
+              "minutes": 1
+            }
+          ]
+        },
+        {
+          "at": 1,
+          "narrativeVariant": "site",
+          "when": {
+            "chose": "room-vote",
+            "option": "yes"
+          },
+          "narrative": "We shuffle in through the front door. Dust hangs in the air. The shelves that haven't been toppled or destroyed stand empty. This place has been picked over. Light streams in from a skylight that hasn't been completely covered with debris and illuminates a single piece of junk in the center of the store. \n\nWait, it's not junk it's..."
+        },
+        {
+          "at": 1.1,
+          "narrativeVariant": "site",
+          "outcomes": [
+            {
+              "kind": "give-item",
+              "to": "everyone",
+              "qty": 1,
+              "physicalMedia": {
+                "mode": "pick",
+                "pick": {
+                  "source": "local",
+                  "id": "0uRIApYrHrk7xyyCvCSUzw",
+                  "title": "Kmart October 1989",
+                  "artist": "Kmart",
+                  "year": 2013,
+                  "trackCount": 57,
+                  "format": "LP"
+                },
+                "condition": "poor"
+              }
+            }
+          ],
+          "narrative": "...a Kmart mixtape!",
+          "when": {
+            "chose": "room-vote",
+            "option": "yes"
+          }
+        },
+        {
+          "at": 1,
+          "narrativeVariant": "site",
+          "when": {
+            "chose": "room-vote",
+            "option": "no"
+          },
+          "narrative": "No since sticking around here, then. ",
+          "outcomes": [
+            {
+              "kind": "depart"
+            }
+          ]
+        },
+        {
+          "at": "departure",
+          "narrativeVariant": "site",
+          "narrative": "This place is creepy. We leave feeling unsettled."
+        }
+      ],
+      "parkMinutes": 2
     }
   ],
   "events": [
@@ -2435,6 +2630,31 @@
       "when": {
         "has": "key-item-2"
       }
+    },
+    {
+      "id": "event-2",
+      "name": "Downpour",
+      "icon": "⛈️",
+      "mile": 103.1,
+      "beats": [
+        {
+          "at": "arrival",
+          "narrative": "Out of nowhere the sky opens up and dumps. Diagonal rain. Visibility is significantly limited, the van slows.",
+          "outcomes": [
+            {
+              "kind": "van-effect",
+              "effect": "speed",
+              "minutes": 5,
+              "factor": 0.5,
+              "label": "Driving cautiously"
+            }
+          ]
+        },
+        {
+          "at": 5,
+          "narrative": "Looks like the storm has cleared up. Back to cruising speed."
+        }
+      ]
     }
   ],
   "routes": [
@@ -2627,6 +2847,12 @@
       "name": "Mike",
       "icon": "🦏",
       "homeSiteId": "catalino-s-auto"
+    },
+    {
+      "id": "character-14",
+      "name": "Consuela",
+      "icon": "🐙",
+      "homeSiteId": "record-shop"
     }
   ]
 }

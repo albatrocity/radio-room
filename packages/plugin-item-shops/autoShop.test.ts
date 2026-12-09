@@ -282,6 +282,31 @@ describe("ItemShopsPlugin auto-shop", () => {
       expect(shopping.clearSessionRound).toHaveBeenCalledTimes(1)
     })
 
+    it("stores an open-request price scale and updates it for the owning scope (ADR 0262)", async () => {
+      const { access, context } = withRecords()
+      await access.openRoomShop({
+        scopeId: "trip:t1:site:a",
+        physicalMedia: { library: {} },
+        priceScale: 0.8,
+      })
+      expect(context.storage.setJson).toHaveBeenCalledWith(
+        "room-shop:scope",
+        expect.objectContaining({ scopeId: "trip:t1:site:a", priceScale: 0.8 }),
+      )
+      await access.setRoomShopPriceScale("trip:t1:site:other", 0.5)
+      expect(context.storage.setJson).toHaveBeenCalledTimes(1)
+      await access.setRoomShopPriceScale("trip:t1:site:a", 0)
+      expect(context.storage.setJson).toHaveBeenCalledWith(
+        "room-shop:scope",
+        expect.objectContaining({ scopeId: "trip:t1:site:a", priceScale: 0 }),
+      )
+      expect(context.api.emit).toHaveBeenCalledWith(
+        "SHOPPING_SESSION_UPDATED",
+        { roomId: "room-1" },
+        undefined,
+      )
+    })
+
     it("a regular round takes over the scope so the trip can't close it", async () => {
       const { access, shopping } = withRecords()
       await access.openRoomShop({ scopeId: "trip:t1:site:a", physicalMedia: { library: {} } })

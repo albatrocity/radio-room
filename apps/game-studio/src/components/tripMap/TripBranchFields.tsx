@@ -52,6 +52,7 @@ const OUTCOME_LABELS: Record<TripOutcome["kind"], string> = {
   "take-key": "Take key item",
   "give-item": "Give item",
   "give-coin": "Give coins",
+  "adjust-price": "Adjust prices",
   "apply-effect": "Apply effect",
   "van-effect": "Van effect",
   "install-part": "Install van part",
@@ -201,6 +202,9 @@ function newOutcome(draft: TripCardDraft, kind: TripOutcome["kind"]): TripOutcom
   if (kind === "give-coin") {
     return { kind: "give-coin", amount: 10, to: "everyone" }
   }
+  if (kind === "adjust-price") {
+    return { kind: "adjust-price", percent: -25 }
+  }
   if (kind === "reveal") {
     const site = draft.siteOptions[0]
     return site ? { kind: "reveal", site: site.id } : null
@@ -215,6 +219,7 @@ export function TripOutcomesEditor({
   outcomes,
   onChange,
   allowDepart = false,
+  allowAdjustPrice = true,
 }: {
   draft: TripCardDraft
   label: string
@@ -224,10 +229,15 @@ export function TripOutcomesEditor({
   onChange: (outcomes: TripOutcome[] | undefined) => void
   /** Site arrival and elapsed beats only. Departure beats cannot leave early. */
   allowDepart?: boolean
+  /** Site departure beats hide Adjust prices; the shop is already closed. */
+  allowAdjustPrice?: boolean
 }) {
   const set = (next: TripOutcome[]) => onChange(next.length > 0 ? next : undefined)
   const kinds = (Object.keys(OUTCOME_LABELS) as TripOutcome["kind"][]).filter(
-    (kind) => (kind === "depart" ? allowDepart : true) && newOutcome(draft, kind) !== null,
+    (kind) =>
+      (kind === "depart" ? allowDepart : true) &&
+      (kind === "adjust-price" ? allowAdjustPrice : true) &&
+      newOutcome(draft, kind) !== null,
   )
   const keys = keyChoices(draft)
   const sites = siteChoices(draft)
@@ -331,6 +341,14 @@ export function TripOutcomesEditor({
                 ) : outcome.kind === "give-coin" ? (
                   <Text fontSize="xs" color="fg.muted">
                     {outcome.amount} coin{outcome.amount === 1 ? "" : "s"}
+                  </Text>
+                ) : outcome.kind === "adjust-price" ? (
+                  <Text fontSize="xs" color="fg.muted">
+                    {outcome.percent === -100
+                      ? "Free"
+                      : outcome.percent < 0
+                        ? `${Math.abs(outcome.percent)}% off`
+                        : `${outcome.percent}% more`}
                   </Text>
                 ) : (
                   <Select
@@ -514,6 +532,36 @@ export function TripOutcomesEditor({
                   />
                 </Box>
               </HStack>
+            ) : null}
+            {outcome.kind === "adjust-price" ? (
+              <Stack gap="1">
+                <HStack gap="2" align="center">
+                  <Input
+                    size="sm"
+                    type="number"
+                    min={-100}
+                    max={300}
+                    maxW="120px"
+                    aria-label="Price percent"
+                    value={outcome.percent}
+                    onChange={(event) => {
+                      const n = Math.round(Number(event.target.value))
+                      if (!Number.isFinite(n)) return
+                      const clamped = Math.min(300, Math.max(-100, n))
+                      replace(index, {
+                        ...outcome,
+                        percent: clamped === 0 ? (outcome.percent < 0 ? -1 : 1) : clamped,
+                      })
+                    }}
+                  />
+                  <Text fontSize="xs" color="fg.muted">
+                    %
+                  </Text>
+                </HStack>
+                <Text fontSize="2xs" color="fg.muted">
+                  Negative is off, −100 is free, positive is more
+                </Text>
+              </Stack>
             ) : null}
             {outcome.kind === "give-item" ? (
               <Stack gap="2">

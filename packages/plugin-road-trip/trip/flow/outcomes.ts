@@ -111,6 +111,8 @@ export function outcomeEvents(
         return [{ type: "OPEN_POLL", poll: outcome, by: source }]
       case "depart":
         return [{ type: "DEPART_SITE", by: source }]
+      case "adjust-price":
+        return [{ type: "ADJUST_PRICE", percent: outcome.percent, by: source }]
       case "reveal":
         return [{ type: "SITE_REVEAL", siteId: outcome.site, reason: "outcome" }]
     }

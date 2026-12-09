@@ -24,8 +24,10 @@ function shopAccessStub(): ShopAccessCapability {
   return {
     openRoomShop: vi.fn(async () => ({ ok: true as const })),
     closeRoomShop: vi.fn(async () => {}),
+    setRoomShopPriceScale: vi.fn(async () => {}),
     validateShop: vi.fn(async () => ({ ok: true as const })),
     setSharedPlayback: vi.fn(async () => {}),
+    resolvePhysicalMediaGive: vi.fn(async () => ({ ok: true as const, candidates: [] })),
   }
 }
 

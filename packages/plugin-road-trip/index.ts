@@ -100,6 +100,7 @@ import {
 } from "./trip/incidents"
 import { openTripMap, revealAhead } from "./trip/guide"
 import {
+  adjustPriceSign,
   giveCoinsSign,
   giveItemsRecipients,
   giveItemsSign,
@@ -546,6 +547,9 @@ export class RoadTripPlugin extends BasePlugin<RoadTripConfig> {
           case "apply-user-effect":
             await this.applyUserEffect(effect, state)
             break
+          case "adjust-price":
+            await this.applyAdjustPrice(effect)
+            break
         }
       } catch (error) {
         console.error(`[road-trip] effect ${effect.type} failed in ${roomId}:`, error)
@@ -873,6 +877,25 @@ export class RoadTripPlugin extends BasePlugin<RoadTripConfig> {
     await this.trips.writeShopWarning(await this.siteShopProblem(map, siteId, scopeId))
   }
 
+  /**
+   * An `adjust-price` outcome (ADR 0262): update the open round's buy-price
+   * scale, then post a road sign naming this beat's percent.
+   */
+  private async applyAdjustPrice(
+    effect: Extract<TripEffect, { type: "adjust-price" }>,
+  ): Promise<void> {
+    if (!this.context) return
+    await this.context.api.requestCapability(
+      this.context.roomId,
+      "shopAccess",
+      "setRoomShopPriceScale",
+      effect.scopeId,
+      effect.priceScale,
+    )
+    const sign = adjustPriceSign(effect)
+    await this.tripAnnounce(sign.variant, sign.title, sign.body, sign.icon)
+  }
+
   /** Opens the site's shop; returns a Quick Access warning when it couldn't. */
   private async siteShopProblem(
     map: TripMap,
@@ -882,8 +905,14 @@ export class RoadTripPlugin extends BasePlugin<RoadTripConfig> {
     if (!this.context) return null
     const site = map.sites.find((s) => s.id === siteId)
     const state = await this.trips.readState()
+    const priceScale = state?.sites[siteId]?.shopPriceScale
     const request = site
-      ? siteOpenRoomShopRequest(site, scopeId, state ? conditionFacts(state) : undefined)
+      ? siteOpenRoomShopRequest(
+          site,
+          scopeId,
+          state ? conditionFacts(state) : undefined,
+          priceScale,
+        )
       : null
     if (!site || !request) return null
     const result = await this.context.api.requestCapability(

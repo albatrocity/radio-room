@@ -129,6 +129,8 @@ export function siteOpenRoomShopRequest(
   site: TripSite,
   scopeId: string,
   facts?: ConditionFacts,
+  /** Stay-scoped buy-price scale (ADR 0262). Omitted or 1 is full price; 0 is free. */
+  priceScale?: number,
 ): OpenRoomShopRequest | null {
   const request = siteShopRequest(site, facts)
   if (!request) return null
@@ -141,6 +143,7 @@ export function siteOpenRoomShopRequest(
       : {}),
     title: siteShopTitle(site),
     ...(site.shop?.openingMessage ? { openingMessage: site.shop.openingMessage } : {}),
+    ...(priceScale !== undefined && priceScale !== 1 ? { priceScale } : {}),
   }
 }
 

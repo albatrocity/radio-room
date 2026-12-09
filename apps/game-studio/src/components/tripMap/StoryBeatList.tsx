@@ -446,6 +446,7 @@ export function StoryBeatList<B extends AnyBeat>({
                   draft={draft}
                   label="Outcomes"
                   allowDepart={canDepart && beat.at !== "departure"}
+                  allowAdjustPrice={mode !== "site" || beat.at !== "departure"}
                   outcomes={(beat.outcomes ?? []) as TripOutcome[]}
                   onChange={(outcomes) =>
                     patchBeat(index, {

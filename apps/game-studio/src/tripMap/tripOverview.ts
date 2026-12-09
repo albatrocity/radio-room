@@ -208,6 +208,16 @@ function describeOutcomeHtml(
       body = `<span class="outcome-pill">🪙 Give ${esc(what)} to ${esc(recipient)}</span>`
       break
     }
+    case "adjust-price": {
+      const label =
+        outcome.percent === -100
+          ? "Free"
+          : outcome.percent < 0
+            ? `${Math.abs(outcome.percent)}% off`
+            : `${outcome.percent}% more`
+      body = `<span class="outcome-pill">🏷️ ${esc(label)} at the shop</span>`
+      break
+    }
     case "apply-effect": {
       const recipient = outcome.to === "everyone" ? "everyone online" : "one random traveler"
       const info = USER_EFFECT_CATALOG[outcome.effect]

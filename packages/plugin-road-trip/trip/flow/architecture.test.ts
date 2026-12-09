@@ -60,6 +60,7 @@ describe("trip flow ownership (ADR 0222)", () => {
   it("rule 2: only outcomes.ts interprets outcomes", () => {
     // `reveal` is also a threshold kind (`case "reveal":` in the plugin/sim), so it
     // stays out of this list; outcome `reveal` is still only expanded in outcomes.ts.
+    // `adjust-price` is also a TripEffect type (`case "adjust-price":` in the plugin).
     expect(
       offenders(
         /(case|===)\s*"(unlock|lock|divert|give-key|take-key|give-item|give-coin|install-part|remove-part)"/,

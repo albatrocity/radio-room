@@ -140,6 +140,11 @@ export type TripFlowEvent =
     }
   /** End the current site stay from a story beat (ADR 0253). */
   | { type: "DEPART_SITE"; by: OutcomeSource }
+  /**
+   * Scale buy prices at the parked site's shop for the rest of the stay
+   * (ADR 0262). `percent` is the authored relative change.
+   */
+  | { type: "ADJUST_PRICE"; percent: number; by: OutcomeSource }
   /** Open a story-beat room poll (ADR 0252). */
   | {
       type: "OPEN_POLL"
@@ -237,6 +242,8 @@ export const FLOW_EVENT_DOCS: Record<TripFlowEventType, string> = {
     "A remove-part outcome: clear that lasting van part from its slot when it is installed.",
   DEPART_SITE:
     "A depart outcome: end this site's stay now. Elapsed beats still waiting are dropped; departure beats run (ADR 0253).",
+  ADJUST_PRICE:
+    "An adjust-price outcome: scale every buy price at the parked site's shop for the rest of the stay (ADR 0262).",
   OPEN_POLL: "A poll outcome: open a room poll for this stop or event (ADR 0252).",
   STORY_POLL_DECIDED:
     "A story-beat poll's winner: recorded on the beat run so later beats can require it.",
@@ -247,5 +254,5 @@ export const FLOW_EVENT_DOCS: Record<TripFlowEventType, string> = {
   CHOICE_DECIDED:
     "An event choice's winner: its outcomes and narrative apply, then the step advances.",
   APPLY_OUTCOMES:
-    "Expanded by outcomes.ts: each outcome whose `when` held as the list started becomes LAYER_UNLOCK, LAYER_LOCK, DIVERT, KEY_GIVE, KEY_TAKE, ITEMS_GIVE, COINS_GIVE, USER_EFFECT, VAN_EFFECT, PART_INSTALL, PART_REMOVE, DEPART_SITE, OPEN_POLL, or SITE_REVEAL.",
+    "Expanded by outcomes.ts: each outcome whose `when` held as the list started becomes LAYER_UNLOCK, LAYER_LOCK, DIVERT, KEY_GIVE, KEY_TAKE, ITEMS_GIVE, COINS_GIVE, USER_EFFECT, VAN_EFFECT, PART_INSTALL, PART_REMOVE, DEPART_SITE, ADJUST_PRICE, OPEN_POLL, or SITE_REVEAL.",
 }

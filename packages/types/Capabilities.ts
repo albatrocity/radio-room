@@ -57,6 +57,12 @@ export type OpenRoomShopRequest = {
   sample?: RoomShopSample
   /** Optional room message when the shop opens. */
   openingMessage?: string
+  /**
+   * Absolute buy-price scale for this round (ADR 0262). Omitted means 1.
+   * `0` makes every buy price free. Multiplied with session `costScale` and
+   * each shopper's `shop:price` on read.
+   */
+  priceScale?: number
 }
 
 export type OpenRoomShopResult =
@@ -95,6 +101,12 @@ export type ResolvePhysicalMediaGiveResult =
 export interface ShopAccessCapability {
   openRoomShop(req: OpenRoomShopRequest): Promise<OpenRoomShopResult>
   closeRoomShop(scopeId: string): Promise<void>
+  /**
+   * Set the absolute buy-price scale on the open round for `scopeId` (ADR 0262).
+   * No-op when another scope owns the round. Emits `SHOPPING_SESSION_UPDATED`
+   * so open clients refetch. May be above or below 1; `0` is free.
+   */
+  setRoomShopPriceScale(scopeId: string, priceScale: number): Promise<void>
   validateShop(req: ValidateShopRequest): Promise<ValidateShopResult>
   /**
    * Set (or, with empty `formats`, clear) one owner's shared playback. Owners'

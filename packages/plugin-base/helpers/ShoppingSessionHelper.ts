@@ -49,6 +49,8 @@ export class ShoppingSessionHelper {
   private readonly rarityWeights: Record<ItemRarity, number>
   private readonly hooks?: ShopEconomyHooks
   private readonly openingAction?: ChatMessageAction
+  /** Absolute buy-price scale for the open room-shop round (ADR 0262). */
+  private readonly readRoundPriceScale?: () => Promise<number>
 
   constructor(
     private readonly pluginName: string,
@@ -60,6 +62,11 @@ export class ShoppingSessionHelper {
       hooks?: ShopEconomyHooks
       /** Button on every private opening message (e.g. open the shop tab). */
       openingAction?: ChatMessageAction
+      /**
+       * Room-shop round scale (ADR 0262). Defaults to 1 when omitted.
+       * Must use `?? 1` so a free round (`0`) is not treated as missing.
+       */
+      readRoundPriceScale?: () => Promise<number>
     },
   ) {
     this.itemCatalog = itemCatalog
@@ -68,6 +75,7 @@ export class ShoppingSessionHelper {
     this.rarityWeights = options?.rarityWeights ?? DEFAULT_RARITY_WEIGHTS
     this.hooks = options?.hooks
     this.openingAction = options?.openingAction
+    this.readRoundPriceScale = options?.readRoundPriceScale
   }
 
   /**
@@ -112,14 +120,15 @@ export class ShoppingSessionHelper {
     } catch {
       return null
     }
-    const [session, state] = await Promise.all([
+    const [session, state, roundScale] = await Promise.all([
       this.context.game.getActiveSession(),
       this.context.game.getUserState(userId),
+      this.readRoundPriceScale ? this.readRoundPriceScale() : Promise.resolve(1),
     ])
     return applyLiveCostScale(
       parsed,
       session?.config?.economy,
-      shopPriceScale(state?.modifiers, Date.now()),
+      shopPriceScale(state?.modifiers, Date.now()) * roundScale,
     )
   }
 

@@ -1511,6 +1511,64 @@ describe("story beat polls (ADR 0252)", () => {
   })
 })
 
+describe("adjust shop prices from a story beat (ADR 0262)", () => {
+  const MIN = 60_000
+
+  it("scales the parked shop, multiplies a second beat, and clears on leave", () => {
+    const sim = start(
+      branchMap((map) => {
+        const site = map.sites.find((s) => s.id === "gas-stop")!
+        site.parkMinutes = 5
+        site.skipPoll = { default: "stop" }
+        site.beats = [
+          { at: "arrival", outcomes: [{ kind: "adjust-price", percent: -20 }] },
+          { at: 1, outcomes: [{ kind: "adjust-price", percent: 50 }] },
+          { at: 2, outcomes: [{ kind: "adjust-price", percent: -100 }] },
+        ]
+      }),
+    )
+    stepUntil(sim, () => sim.state.sites["gas-stop"]?.phase === "parked")
+    expect(sim.state.sites["gas-stop"]?.shopPriceScale).toBeCloseTo(0.8)
+    const first = sim.effects.filter((e) => e.effect.type === "adjust-price")
+    expect(first).toHaveLength(1)
+    expect(first[0]!.effect).toMatchObject({
+      type: "adjust-price",
+      percent: -20,
+      priceScale: 0.8,
+    })
+
+    const parkedAt = sim.now
+    sim.runUntil(parkedAt + 1.1 * MIN)
+    expect(sim.state.sites["gas-stop"]?.shopPriceScale).toBeCloseTo(1.2)
+    sim.runUntil(parkedAt + 2.1 * MIN)
+    expect(sim.state.sites["gas-stop"]?.shopPriceScale).toBe(0)
+
+    stepUntil(sim, () => sim.state.sites["gas-stop"]?.phase === "visited")
+    expect(sim.state.sites["gas-stop"]?.shopPriceScale).toBeUndefined()
+  })
+
+  it("is a no-op when the parked stop has no open shop", () => {
+    const sim = start(
+      branchMap((map) => {
+        map.sites.find((s) => s.id === "welcome-center")!.parkMinutes = 5
+      }),
+    )
+    stepUntil(sim, () => sim.state.sites["welcome-center"]?.phase === "parked")
+    const before = sim.effects.length
+    sim.apply(
+      dispatch({
+        type: "APPLY_OUTCOMES",
+        outcomes: [{ kind: "adjust-price", percent: -25 }],
+        source: { kind: "site", id: "welcome-center" },
+      }),
+    )
+    expect(sim.state.sites["welcome-center"]?.shopPriceScale).toBeUndefined()
+    expect(sim.effects.slice(before).some(({ effect }) => effect.type === "adjust-price")).toBe(
+      false,
+    )
+  })
+})
+
 describe("reveal a stop from a story beat (ADR 0259)", () => {
   const MIN = 60_000
 

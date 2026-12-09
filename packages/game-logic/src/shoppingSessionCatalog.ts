@@ -414,7 +414,10 @@ export type ShopEconomyHooks = {
 
 /**
  * Re-price offers from `basePrice` against the live cost scale. `priceScale`
- * is the shopper's own discount (`shopPriceScale`), applied before rounding.
+ * combines the shopper's own discount (`shopPriceScale`) and any room-shop
+ * round scale (ADR 0262), applied before rounding. A combined scale of `0`
+ * makes every buy price free without going through `scalePrice` (which floors
+ * at 1 and treats `0` as missing).
  */
 export function applyLiveCostScale(
   instance: ShoppingSessionInstance,
@@ -422,12 +425,13 @@ export function applyLiveCostScale(
   priceScale = 1,
 ): ShoppingSessionInstance {
   const resolved = resolveEconomy(economy)
+  const combined = resolved.costScale * priceScale
   const offers: ShopOffer[] = instance.offers.map((offer) => {
     const base = offer.basePrice ?? offer.price
     return {
       ...offer,
       basePrice: base,
-      price: scalePrice(base, resolved.costScale * priceScale, resolved.priceRounding),
+      price: combined === 0 ? 0 : scalePrice(base, combined, resolved.priceRounding),
     }
   })
   return { ...instance, offers }

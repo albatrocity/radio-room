@@ -353,11 +353,14 @@ export const siteEntity: FlowEntity<SitePhase, SiteMachineEvent> = {
         }
         if (cur.next.status !== "driving") return cur
         const site = findSite(ctx.map, id)
-        if (!site || isDestination(site)) return patchSite(cur, id, { leftAt: ctx.now })
+        if (!site || isDestination(site)) {
+          return patchSite(cur, id, { leftAt: ctx.now, shopPriceScale: undefined })
+        }
         const departBeats = matchingBeats(site.beats, "departure", facts)
         const posted = postedNarrative(departBeats, ctx.map.characters)
         cur = patchSite(cur, id, {
           leftAt: ctx.now,
+          shopPriceScale: undefined,
           ...(posted ? { departNarrative: posted.text, departLines: posted.lines } : {}),
         })
         for (const beat of departBeats) {

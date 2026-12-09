@@ -146,6 +146,9 @@ const sandboxShops: SimShops = {
   close(scopeId: string) {
     void sandboxShopAccess()?.closeRoomShop(scopeId)
   },
+  setPriceScale(scopeId: string, priceScale: number) {
+    void sandboxShopAccess()?.setRoomShopPriceScale(scopeId, priceScale)
+  },
 }
 
 export function loadTripSim(map: TripMapInput): void {

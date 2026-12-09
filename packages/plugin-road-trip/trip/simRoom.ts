@@ -23,6 +23,7 @@ import { buildStatusLines, buildTripStore } from "./projection"
 import { conditionFacts, type SkipVotes, type TripLogEntry } from "./state"
 import { TripSim, type OpenPoll, type SimEvent, type SimStep, type TripSimCheckpoint } from "./testSim"
 import {
+  adjustPriceSign,
   fundPoolTitle,
   giveCoinsSign,
   giveItemsRecipients,
@@ -199,6 +200,8 @@ function tally(poll: Poll, counts: number[], closedAt: number): PollHistoryEntry
 export type SimShops = {
   open(request: OpenRoomShopRequest): void
   close(scopeId: string): void
+  /** Absolute buy-price scale for the open round (ADR 0262). */
+  setPriceScale(scopeId: string, priceScale: number): void
 }
 
 /** Snapshot of all mutable `TripSimRoom` state for checkpoint rewind (ADR 0244). */
@@ -491,15 +494,21 @@ export class TripSimRoom {
               )
             : effect.type === "give-coins"
               ? giveCoinsToChat(effect, recipients ?? [], at)
-              : effect.type === "apply-user-effect"
-                ? (() => {
-                    const sign = userEffectSign(
-                      effect,
-                      giveItemsRecipients(effect, Object.keys(this.sim.wallets), this.sim.state.seed),
-                    )
-                    return sign ? effectToChat(sign, at) : null
-                  })()
-                : effectToChat(effect, at)
+              : effect.type === "adjust-price"
+                ? effectToChat(adjustPriceSign(effect), at)
+                : effect.type === "apply-user-effect"
+                  ? (() => {
+                      const sign = userEffectSign(
+                        effect,
+                        giveItemsRecipients(
+                          effect,
+                          Object.keys(this.sim.wallets),
+                          this.sim.state.seed,
+                        ),
+                      )
+                      return sign ? effectToChat(sign, at) : null
+                    })()
+                  : effectToChat(effect, at)
       if (!message) continue
       this.lastMessageAt = at
       this.messages = [...this.messages, message]
@@ -522,17 +531,27 @@ export class TripSimRoom {
     return systemChat(opening, { type: "alert", status: "info", title: siteShopTitle(site) }, at)
   }
 
-  /** Hand shop effects to the real shops; true when handled. */
+  /** Hand shop effects to the real shops; true when handled (skip chat). */
   private runShopEffect(effect: TripEffect): boolean {
     if (effect.type === "close-shop") {
       this.shops!.close(effect.scopeId)
       if (this.openShopScopeId === effect.scopeId) this.openShopScopeId = null
       return true
     }
+    if (effect.type === "adjust-price") {
+      this.shops!.setPriceScale(effect.scopeId, effect.priceScale)
+      return false
+    }
     if (effect.type !== "open-shop") return false
     const site = this.sim.map.sites.find((s) => s.id === effect.siteId)
+    const priceScale = site ? this.sim.state.sites[site.id]?.shopPriceScale : undefined
     const request = site
-      ? siteOpenRoomShopRequest(site, effect.scopeId, conditionFacts(this.sim.state))
+      ? siteOpenRoomShopRequest(
+          site,
+          effect.scopeId,
+          conditionFacts(this.sim.state),
+          priceScale,
+        )
       : null
     if (request) {
       this.shops!.open(request)
@@ -584,10 +603,24 @@ export class TripSimRoom {
         const site = this.sim.map.sites.find(
           (s) => siteShopScopeId(this.state.tripId, s.id) === this.openShopScopeId,
         )
+        const priceScale = site ? this.sim.state.sites[site.id]?.shopPriceScale : undefined
         const request = site
-          ? siteOpenRoomShopRequest(site, this.openShopScopeId, conditionFacts(this.sim.state))
+          ? siteOpenRoomShopRequest(
+              site,
+              this.openShopScopeId,
+              conditionFacts(this.sim.state),
+              priceScale,
+            )
           : null
         if (request) this.shops.open(request)
+      } else if (this.openShopScopeId) {
+        const site = this.sim.map.sites.find(
+          (s) => siteShopScopeId(this.state.tripId, s.id) === this.openShopScopeId,
+        )
+        this.shops.setPriceScale(
+          this.openShopScopeId,
+          site ? (this.sim.state.sites[site.id]?.shopPriceScale ?? 1) : 1,
+        )
       }
     }
     this.version++

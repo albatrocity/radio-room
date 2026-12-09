@@ -164,7 +164,11 @@ describe("TripSimRoom", () => {
     const sim = new TripSimRoom(map, {
       roomId: "studio-room",
       clock: () => wall,
-      shops: { open: (r) => opened.push(r), close: (id) => closed.push(id) },
+      shops: {
+        open: (r) => opened.push(r),
+        close: (id) => closed.push(id),
+        setPriceScale: () => {},
+      },
     })
     sim.depart()
     while (!sim.poll && sim.step()) wall += 1
@@ -274,6 +278,7 @@ describe("TripSimRoom checkpoints and one-vote stepping (ADR 0244)", () => {
       shops: {
         open: (req) => opened.push(req),
         close: (scopeId) => closed.push(scopeId),
+        setPriceScale: () => {},
       },
     })
     sim.depart()
@@ -303,6 +308,50 @@ describe("TripSimRoom checkpoints and one-vote stepping (ADR 0244)", () => {
     expect(sim.openShopScopeId).toBe(savedShopScope)
     if (savedPollSiteId) expect(sim.votesFor(savedPollSiteId)).toEqual({ stop: 0, skip: 0 })
     if (shopOpenedScope) expect(closed).toContain(shopOpenedScope)
+  })
+
+  it("pushes adjust-price onto the sandbox shop and restores the scale on rewind (ADR 0262)", () => {
+    const scales: { scopeId: string; priceScale: number }[] = []
+    const map = structuredClone(SAMPLE_BRANCH_MAP)
+    const site = map.sites.find((s) => s.id === "gas-stop")!
+    delete site.services
+    site.parkMinutes = 5
+    site.skipPoll = { default: "stop" }
+    site.beats = [{ at: "arrival", outcomes: [{ kind: "adjust-price", percent: -25 }] }]
+    let wall = T0
+    const sim = new TripSimRoom(map, {
+      roomId: "studio-room",
+      clock: () => (wall += 10),
+      shops: {
+        open: () => {},
+        close: () => {},
+        setPriceScale: (scopeId, priceScale) => scales.push({ scopeId, priceScale }),
+      },
+    })
+    sim.depart()
+    const beforePark = sim.capture()
+    for (let i = 0; i < 120 && sim.state.sites["gas-stop"]?.phase !== "parked"; i++) {
+      if (sim.poll) sim.setVotes({ stop: 1, skip: 0 })
+      if (!sim.step()) break
+    }
+    expect(sim.state.sites["gas-stop"]?.phase).toBe("parked")
+    expect(sim.openShopScopeId).toBeTruthy()
+    expect(sim.state.sites["gas-stop"]?.shopPriceScale).toBeCloseTo(0.75)
+    expect(scales.at(-1)).toMatchObject({ priceScale: 0.75 })
+    expect(
+      sim.messages.some((m) => m.content === "25% off everything in the shop."),
+    ).toBe(true)
+
+    // Same scope still open: restore before the stop pushes full price back.
+    const afterPark = sim.capture()
+    sim.restore(afterPark)
+    expect(scales.at(-1)).toMatchObject({
+      scopeId: sim.openShopScopeId,
+      priceScale: 0.75,
+    })
+
+    sim.restore(beforePark)
+    expect(sim.state.sites["gas-stop"]?.shopPriceScale).toBeUndefined()
   })
 
   it("closes an exit poll with tally [1, 0] when casting one vote then stepping", () => {

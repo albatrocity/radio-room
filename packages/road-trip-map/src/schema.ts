@@ -413,6 +413,18 @@ export const tripOutcomeSchema = z
       to: z.enum(["everyone", "random"]),
       when: outcomeWhenSchema,
     }),
+    /**
+     * Scale every buy price at the parked site's shop for the rest of the stay
+     * (ADR 0262). `percent` is relative to current prices: -25 is 25% off,
+     * +50 is 50% more, -100 is free. Zero is rejected (a no-op).
+     */
+    z.object({
+      kind: z.literal("adjust-price"),
+      percent: z.number().int().min(-100).max(300).refine((n) => n !== 0, {
+        message: "percent must not be 0",
+      }),
+      when: outcomeWhenSchema,
+    }),
     /** Apply a timed ambient UI effect to online travelers (ADR 0247). */
     z.object({
       kind: z.literal("apply-effect"),

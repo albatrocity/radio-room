@@ -34,6 +34,11 @@ export type RoomShopScope = {
   title?: string
   /** Author copy for the round. Posted to the room, and shown on the visit. */
   openingMessage?: string
+  /**
+   * Absolute buy-price scale for this round (ADR 0262). Omitted means 1.
+   * `0` makes every buy price free. Read with `?? 1`, never `|| 1`.
+   */
+  priceScale?: number
   openedAt: number
 }
 

@@ -50,6 +50,18 @@ export type TripEffect =
   | { type: "sound"; url: string }
   | { type: "open-shop"; siteId: string; scopeId: string }
   | { type: "close-shop"; scopeId: string }
+  /**
+   * An `adjust-price` outcome (ADR 0262): set the open round's absolute buy-price
+   * scale and post a road sign. `percent` is this beat's authored change.
+   */
+  | {
+      type: "adjust-price"
+      siteId: string
+      scopeId: string
+      priceScale: number
+      percent: number
+      title: string
+    }
   | { type: "close-poll"; pollId: string }
   /** Open a room poll for a vote now (an event choice step); the plugin runs `openVote`. */
   | { type: "open-vote"; target: VoteTarget }
@@ -557,6 +569,37 @@ export function giveCoinsSign(
     icon: "🪙",
     title: `${who} got ${what}`,
     body: effect.to === "everyone" ? "Check your wallets." : `It's in ${who}'s wallet.`,
+  }
+}
+
+/** The road sign for an `adjust-price` effect (ADR 0262). */
+export function adjustPriceSign(
+  effect: Extract<TripEffect, { type: "adjust-price" }>,
+): Extract<TripEffect, { type: "sign" }> {
+  if (effect.percent === -100) {
+    return {
+      type: "sign",
+      variant: "success",
+      icon: "🏷️",
+      title: effect.title,
+      body: "Everything in the shop is free.",
+    }
+  }
+  if (effect.percent < 0) {
+    return {
+      type: "sign",
+      variant: "success",
+      icon: "🏷️",
+      title: effect.title,
+      body: `${Math.abs(effect.percent)}% off everything in the shop.`,
+    }
+  }
+  return {
+    type: "sign",
+    variant: "warning",
+    icon: "🏷️",
+    title: effect.title,
+    body: `${effect.percent}% more on everything in the shop.`,
   }
 }
 

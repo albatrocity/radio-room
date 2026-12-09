@@ -16,6 +16,7 @@ import {
 } from "@chakra-ui/react"
 import { CornerUpRight, MoveUp } from "lucide-react"
 import { useEffect, useState } from "react"
+import { scalePrice } from "@repo/game-logic"
 import {
   INCIDENT_PRESETS,
   TRIGGERABLE_INCIDENT_IDS,
@@ -520,6 +521,26 @@ function RecordPicksList({
   )
 }
 
+/** Live shelf price for the trip-sim shop panel (session + stay scale, ADR 0262). */
+function liveShopPrice(
+  base: number | undefined,
+  costScale: number,
+  shopScale: number,
+): string {
+  if (base === undefined) return "—"
+  const combined = costScale * shopScale
+  if (combined === 0) return "0c"
+  if (!(base > 0)) return `${base}c`
+  return `${scalePrice(base, combined)}c`
+}
+
+function shopScaleBanner(shopScale: number): string | null {
+  if (shopScale === 1) return null
+  if (shopScale === 0) return "Everything is free"
+  if (shopScale < 1) return `${Math.round((1 - shopScale) * 100)}% off`
+  return `${Math.round((shopScale - 1) * 100)}% more`
+}
+
 function ShopSidebar({ room }: { room: TripSimRoom }) {
   const site = activeShopSite(room)
   const facts = conditionFacts(room.state)
@@ -541,6 +562,9 @@ function ShopSidebar({ room }: { room: TripSimRoom }) {
   const availableIds = new Set((request?.offers ?? []).map((o) => o.definitionId))
   const physicalMedia = site.services?.physicalMedia
   const hasAny = authoredOffers.length > 0 || !!request?.physicalMedia
+  const shopScale = room.state.sites[site.id]?.shopPriceScale ?? 1
+  const costScale = room.sim.costScale
+  const scaleLabel = shopScaleBanner(shopScale)
 
   return (
     <SidebarSection title={`Shop · ${siteShopTitle(site)}`} defaultOpen>
@@ -550,12 +574,17 @@ function ShopSidebar({ room }: { room: TripSimRoom }) {
         </Text>
       ) : (
         <Stack gap="2">
+          {scaleLabel ? (
+            <Text fontSize="xs" fontWeight="medium" color={shopScale < 1 ? "green.fg" : "fg.muted"}>
+              {scaleLabel}
+            </Text>
+          ) : null}
           {authoredOffers.length > 0 ? (
             <Stack gap="1.5">
               {authoredOffers.map((offer, i) => {
                 const info = byId.get(offer.definitionId)
                 const available = availableIds.has(offer.definitionId)
-                const price = offer.basePrice ?? info?.coinValue
+                const base = offer.basePrice ?? info?.coinValue
                 return (
                   <HStack
                     key={`${offer.definitionId}:${i}`}
@@ -569,7 +598,7 @@ function ShopSidebar({ room }: { room: TripSimRoom }) {
                       {!available ? " (hidden)" : ""}
                     </Text>
                     <Text color="fg.muted" fontFamily="mono" flexShrink={0}>
-                      {price !== undefined ? `${price}c` : "—"}
+                      {liveShopPrice(base, costScale, shopScale)}
                     </Text>
                   </HStack>
                 )
@@ -588,6 +617,7 @@ function ShopSidebar({ room }: { room: TripSimRoom }) {
                   {picks?.length
                     ? `${physicalMedia?.library ? " +" : ""} ${picks.length} pick${picks.length === 1 ? "" : "s"}`
                     : ""}
+                  {shopScale !== 1 ? " (prices follow the stay scale)" : ""}
                 </Text>
                 {picks && picks.length > 0 ? <RecordPicksList picks={picks} /> : null}
               </Stack>

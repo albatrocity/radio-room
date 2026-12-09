@@ -16,6 +16,7 @@ import {
   vanEntity,
 } from "./entities/van"
 import { voteEntity } from "./entities/vote"
+import { adjustPriceHandler } from "./adjustPrice"
 import { departSiteHandler } from "./departSite"
 import { applyOutcomesHandler } from "./outcomes"
 
@@ -36,6 +37,7 @@ registerFlow(() => ({
     PART_INSTALL: partInstallHandler,
     PART_REMOVE: partRemoveHandler,
     DEPART_SITE: departSiteHandler,
+    ADJUST_PRICE: adjustPriceHandler,
     OPEN_POLL: openPollHandler,
     STORY_POLL_DECIDED: storyPollDecidedHandler,
     ROUTE_END: routeEndHandler,

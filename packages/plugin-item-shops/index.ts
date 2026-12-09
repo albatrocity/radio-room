@@ -185,6 +185,8 @@ export class ItemShopsPlugin extends BasePlugin<ItemShopsConfig> {
     shopAccess: {
       openRoomShop: (req) => this.openRoomShop(req),
       closeRoomShop: (scopeId) => this.closeRoomShop(scopeId),
+      setRoomShopPriceScale: (scopeId, priceScale) =>
+        this.setRoomShopPriceScale(scopeId, priceScale),
       validateShop: (req) => this.validateRoomShop(req),
       setSharedPlayback: (ownerId, playback) =>
         this.localLibrary.setSharedPlayback(ownerId, playback),
@@ -234,6 +236,7 @@ export class ItemShopsPlugin extends BasePlugin<ItemShopsConfig> {
     this.shopping = new ShoppingSessionHelper(this.name, context, itemCatalog, shopCatalog, {
       hooks: physicalMediaShopEconomyHooks(() => this.offerConditionBounds),
       openingAction: OPEN_SHOP_ACTION,
+      readRoundPriceScale: async () => (await this.readRoomShopScope())?.priceScale ?? 1,
     })
     this.context!.inventory.registerItemDefinitions(itemCatalog.map((e) => e.definition))
     this.commitDefinitionFingerprints(itemCatalog.map((e) => e.definition))
@@ -1025,6 +1028,9 @@ export class ItemShopsPlugin extends BasePlugin<ItemShopsConfig> {
       ...(req.sample ? { sample: req.sample } : {}),
       ...(req.title ? { title: req.title } : {}),
       ...(req.openingMessage ? { openingMessage: req.openingMessage } : {}),
+      ...(req.priceScale !== undefined && req.priceScale !== 1
+        ? { priceScale: req.priceScale }
+        : {}),
     }
     const shop = this.scopedShop(scope)
     if (shop.availableItems.length === 0 && sellable.length === 0) {
@@ -1054,6 +1060,25 @@ export class ItemShopsPlugin extends BasePlugin<ItemShopsConfig> {
     await this.clearRoomShopScope()
     await this.emit("SHOPPING_SESSION_ENDED", { roomId: this.context.roomId })
     await this.syncAutoShopTimer()
+  }
+
+  /**
+   * `shopAccess.setRoomShopPriceScale`: set the absolute buy-price scale on the
+   * open round (ADR 0262). No-op when another scope owns it.
+   */
+  private async setRoomShopPriceScale(scopeId: string, priceScale: number): Promise<void> {
+    if (!this.context) return
+    const scope = await this.readRoomShopScope()
+    if (scope?.scopeId !== scopeId) return
+    const next: RoomShopScope =
+      priceScale === 1
+        ? (() => {
+            const { priceScale: _drop, ...rest } = scope
+            return rest
+          })()
+        : { ...scope, priceScale }
+    await this.context.storage.setJson(ROOM_SHOP_SCOPE_KEY, next)
+    await this.emit("SHOPPING_SESSION_UPDATED", { roomId: this.context.roomId })
   }
 
   /** Sweetwater follow-up handler dispatched by onScheduled("sweetwater-followup"). */

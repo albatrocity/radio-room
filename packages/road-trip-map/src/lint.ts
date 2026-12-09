@@ -387,6 +387,7 @@ export function lintTripMap(map: TripMap, deps: LintTripMapDeps = {}): TripMapIs
   issues.push(...lintCharacters(map))
   issues.push(...lintStoryPolls(map))
   issues.push(...lintDepart(map))
+  issues.push(...lintAdjustPrice(map))
   issues.push(...lintWhenAt(map))
   return issues
 }
@@ -469,6 +470,44 @@ function lintDepart(map: TripMap): TripMapIssue[] {
       path,
     )
   }
+  return issues
+}
+
+/**
+ * `adjust-price` scales the parked site's shop (ADR 0262). It cannot sit on a
+ * site departure beat (the shop is already closed). A site beat on a stop with
+ * no shop is an authoring error; events and choices may still carry it.
+ */
+function lintAdjustPrice(map: TripMap): TripMapIssue[] {
+  const issues: TripMapIssue[] = []
+  const error = (code: string, message: string, path: string) =>
+    issues.push({ severity: "error", code, message, path })
+
+  map.sites.forEach((site, index) => {
+    const hasShop = siteShopRequest(site) !== null
+    ;(site.beats ?? []).forEach((beat, beatIndex) => {
+      const outcomes = beat.outcomes ?? []
+      outcomes.forEach((outcome, i) => {
+        if (outcome.kind !== "adjust-price") return
+        const path = `sites.${index}.beats.${beatIndex}.outcomes.${i}`
+        if (beat.at === "departure") {
+          error(
+            "adjust-price-on-departure",
+            `${site.name} adjusts prices from a departure beat. Adjust prices belongs on an arrival or elapsed beat; the shop is already closed when departure beats run.`,
+            path,
+          )
+        }
+        if (!hasShop) {
+          error(
+            "adjust-price-without-shop",
+            `${site.name} adjusts shop prices, but this stop has no shop.`,
+            path,
+          )
+        }
+      })
+    })
+  })
+
   return issues
 }
 

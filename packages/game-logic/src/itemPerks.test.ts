@@ -81,4 +81,28 @@ describe("shopPriceScale", () => {
     expect(priced.offers[0]!.price).toBeLessThan(40)
     expect(priced.offers[1]!.price).toBe(1)
   })
+
+  it("makes every buy price free when the combined scale is 0", () => {
+    const instance = {
+      shopId: "s",
+      shopName: "S",
+      openedAt: 0,
+      offers: [
+        {
+          offerId: 0,
+          shortId: "a",
+          name: "A",
+          description: "",
+          icon: "Package",
+          basePrice: 40,
+          price: 40,
+          available: true,
+          rarity: "common",
+        },
+      ],
+    } as Parameters<typeof applyLiveCostScale>[0]
+    const priced = applyLiveCostScale(instance, null, 0)
+    expect(priced.offers[0]!.price).toBe(0)
+    expect(priced.offers[0]!.basePrice).toBe(40)
+  })
 })

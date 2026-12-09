@@ -790,6 +790,37 @@ describe("give-coin outcomes (ADR 0255)", () => {
   })
 })
 
+describe("adjust-price outcomes (ADR 0262)", () => {
+  it("accepts cuts, markups, and free, and rejects 0 or out of range", () => {
+    const valid = clone()
+    valid.sites[0]!.beats = [
+      {
+        at: "arrival",
+        outcomes: [
+          { kind: "adjust-price", percent: -25 },
+          { kind: "adjust-price", percent: 50 },
+          { kind: "adjust-price", percent: -100 },
+        ],
+      },
+    ]
+    const parsed = parseTripMap(valid)
+    expect(parsed.ok).toBe(true)
+    if (parsed.ok) {
+      expect(parsed.map.sites[0]!.beats![0]!.outcomes).toEqual([
+        { kind: "adjust-price", percent: -25 },
+        { kind: "adjust-price", percent: 50 },
+        { kind: "adjust-price", percent: -100 },
+      ])
+    }
+
+    for (const percent of [0, -101, 301]) {
+      const bad = clone()
+      bad.sites[0]!.beats = [{ at: "arrival", outcomes: [{ kind: "adjust-price", percent }] }]
+      expect(parseTripMap(bad).ok).toBe(false)
+    }
+  })
+})
+
 describe("apply-effect outcomes (ADR 0247)", () => {
   it("accepts interface-blur with default or explicit stacks and rejects out-of-range values", () => {
     const valid = clone()
@@ -972,6 +1003,34 @@ describe("depart outcomes (ADR 0253)", () => {
     const event = clone()
     event.events![0]!.beats = [{ at: 1, outcomes: [{ kind: "depart" }] }]
     expect(codes(parseTripMap(event))).toContain("depart-outside-site")
+  })
+})
+
+describe("adjust-price lint (ADR 0262)", () => {
+  it("accepts adjust-price on an arrival beat at a shop", () => {
+    const input = clone()
+    input.sites[0]!.beats = [{ at: "arrival", outcomes: [{ kind: "adjust-price", percent: -25 }] }]
+    expect(codes(parseTripMap(input)).filter((code) => code.startsWith("adjust-price"))).toEqual([])
+  })
+
+  it("rejects adjust-price on a site departure beat and on a site with no shop", () => {
+    const onDeparture = clone()
+    onDeparture.sites[0]!.beats = [
+      { at: "departure", outcomes: [{ kind: "adjust-price", percent: -25 }] },
+    ]
+    expect(codes(parseTripMap(onDeparture))).toContain("adjust-price-on-departure")
+
+    const noShop = clone()
+    delete noShop.sites[0]!.shop
+    delete noShop.sites[0]!.services
+    noShop.sites[0]!.beats = [{ at: "arrival", outcomes: [{ kind: "adjust-price", percent: -25 }] }]
+    expect(codes(parseTripMap(noShop))).toContain("adjust-price-without-shop")
+  })
+
+  it("allows adjust-price on an event beat", () => {
+    const event = clone()
+    event.events![0]!.beats = [{ at: 1, outcomes: [{ kind: "adjust-price", percent: 50 }] }]
+    expect(codes(parseTripMap(event)).filter((code) => code.startsWith("adjust-price"))).toEqual([])
   })
 })
 
