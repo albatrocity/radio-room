@@ -34,6 +34,9 @@ interface ShowTimelineProps {
   onRemove?: (showSegmentId: string) => void
   onDurationCommit?: (segmentId: string, durationOverride: number | null) => void
   onEditTracks?: (showSegment: ShowSegmentDTO) => void
+  onEditTripMap?: (showSegment: ShowSegmentDTO) => void
+  /** Titles keyed by hosted map id for the road-trip map button label. */
+  tripMapTitles?: Record<string, string>
   /** When true, no drag/drop, duration edits, remove, or assignee changes. */
   readOnly?: boolean
 }
@@ -50,6 +53,8 @@ export function ShowTimeline({
   onRemove,
   onDurationCommit,
   onEditTracks,
+  onEditTripMap,
+  tripMapTitles,
   readOnly = false,
 }: ShowTimelineProps) {
   const { ref, isDropTarget: isTimelineRootDropTarget } = useDroppable({ id: "timeline" })
@@ -113,6 +118,8 @@ export function ShowTimeline({
                 onRemove={readOnly ? undefined : onRemove}
                 onDurationCommit={readOnly ? undefined : onDurationCommit}
                 onEditTracks={onEditTracks}
+                onEditTripMap={onEditTripMap}
+                tripMapTitles={tripMapTitles}
                 readOnly={readOnly}
                 segmentBrowserRowHighlight={segmentBrowserRowHighlightId === showSeg.id}
               />
@@ -139,6 +146,8 @@ function TimelineItem({
   onRemove,
   onDurationCommit,
   onEditTracks,
+  onEditTripMap,
+  tripMapTitles,
   readOnly,
   segmentBrowserRowHighlight,
 }: {
@@ -148,6 +157,8 @@ function TimelineItem({
   onRemove?: (showSegmentId: string) => void
   onDurationCommit?: (segmentId: string, durationOverride: number | null) => void
   onEditTracks?: (showSegment: ShowSegmentDTO) => void
+  onEditTripMap?: (showSegment: ShowSegmentDTO) => void
+  tripMapTitles?: Record<string, string>
   readOnly?: boolean
   segmentBrowserRowHighlight?: boolean
 }) {
@@ -284,6 +295,25 @@ function TimelineItem({
                 }}
               >
                 Edit tracks ({trackCount})
+              </Button>
+            )}
+
+            {onEditTripMap && (
+              <Button
+                size="xs"
+                variant="outline"
+                alignSelf="flex-start"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onEditTripMap(showSegment)
+                }}
+              >
+                {showSegment.tripMapId
+                  ? `Road trip map (${
+                      tripMapTitles?.[showSegment.tripMapId] ?? showSegment.tripMapId
+                    })`
+                  : "Road trip map"}
               </Button>
             )}
           </Stack>

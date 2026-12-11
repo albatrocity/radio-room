@@ -74,4 +74,8 @@ After the API has `MAPS_URL` and migration `0015_trip_map` has run:
 DATABASE_URL=… UPDATED_BY=<admin-user-id> npx tsx scripts/import-hosted-trip-maps.ts
 ```
 
-That upserts `apps/game-studio/maps/*.json` into `trip_map`. Re-running is safe. Rooms still load maps by pasting JSON.
+That upserts `apps/game-studio/maps/*.json` into `trip_map`. Re-running is safe. Rooms still load maps by pasting JSON. Show segments may also attach a hosted map id ([0266](../../docs/adrs/0266-show-segment-trip-map.md)).
+
+### Local Docker
+
+`docker compose up maps` runs the same SPA mode as production (`VITE_STUDIO_MODE=maps`) at **http://127.0.0.1:8006**, talking to the local API’s `/api/maps`. Compose sets `MAPS_URL` on the API for auth CORS. This is separate from `make game-studio` (**8005**), which still saves JSON under `apps/game-studio/maps/`.

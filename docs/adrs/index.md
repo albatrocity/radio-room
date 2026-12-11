@@ -271,6 +271,7 @@ This directory contains Architectural Decision Records (ADRs) for the Listening 
 | [0263](0263-hosted-trip-maps.md) | Hosted trip maps at maps.listeningroom.club (S3 + CloudFront, admin auth like scheduler, Postgres studio copies, API art publish) | Accepted |
 | [0264](0264-browser-navidrome-sqlite.md) | Hosted maps open a designer-picked navidrome.db in-browser via sql.js; shared `@repo/navidrome-db` queries (amends 0230 / 0263) | Accepted |
 | [0265](0265-trip-character-cap.md) | Trip character roster cap is 24 (`TRIP_CHARACTERS_MAX`; amends [0254](0254-site-dialogue.md) decision 1) | Accepted |
+| [0266](0266-show-segment-trip-map.md) | Show-segment hosted Trip Map attachment (`trip_map_id` on placement; activation calls `loadMap`; amends [0263](0263-hosted-trip-maps.md) paste-only handoff) | Accepted |
 
 ## Creating a New ADR
 

@@ -294,6 +294,45 @@ export function createSchedulingRouter(): Router {
     }
   })
 
+  router.put("/show-segments/:id/trip-map", async (req: Request, res: Response) => {
+    try {
+      const tripMapId = (req.body as { tripMapId?: unknown })?.tripMapId
+      if (typeof tripMapId !== "string" || !tripMapId.trim()) {
+        res.status(400).json({ error: "tripMapId is required" })
+        return
+      }
+      const result = await scheduling.setShowSegmentTripMap(req.params.id, {
+        tripMapId: tripMapId.trim(),
+      })
+      if (result === null) {
+        res.status(404).json({ error: "Show segment placement not found" })
+        return
+      }
+      res.json(result)
+    } catch (error) {
+      if (error instanceof scheduling.SchedulingBadRequestError) {
+        res.status(400).json({ error: error.message })
+        return
+      }
+      console.error("Error attaching trip map to show segment:", error)
+      res.status(500).json({ error: "Failed to attach trip map" })
+    }
+  })
+
+  router.delete("/show-segments/:id/trip-map", async (req: Request, res: Response) => {
+    try {
+      const result = await scheduling.clearShowSegmentTripMap(req.params.id)
+      if (result === null) {
+        res.status(404).json({ error: "Show segment placement not found" })
+        return
+      }
+      res.status(204).end()
+    } catch (error) {
+      console.error("Error clearing trip map on show segment:", error)
+      res.status(500).json({ error: "Failed to clear trip map" })
+    }
+  })
+
   router.get("/spotify/search", async (req: Request, res: Response) => {
     try {
       const q = req.query.q

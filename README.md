@@ -12,7 +12,7 @@ npm install
 docker compose up
 ```
 
-**Services:** Open the web and scheduler apps at **http://127.0.0.1** (not `localhost`) so URLs match Spotify OAuth redirect URIs and session cookies stay same-site across the API and frontends.
+**Services:** Open the web and scheduler apps at **http://127.0.0.1** (not `localhost`) so URLs match Spotify OAuth redirect URIs and session cookies stay same-site across the API and frontends. The hosted maps editor SPA is **http://127.0.0.1:8006** (`docker compose up maps`; see [apps/game-studio/README.md](apps/game-studio/README.md)).
 
 - Web: http://127.0.0.1:8000
 - Scheduler: http://127.0.0.1:8001

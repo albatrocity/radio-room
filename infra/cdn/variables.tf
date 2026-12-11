@@ -42,6 +42,8 @@ variable "cors_allowed_origins" {
     "http://localhost:8001",
     "http://127.0.0.1:8005",
     "http://localhost:8005",
+    "http://127.0.0.1:8006",
+    "http://localhost:8006",
     "https://listeningroom.club",
     "https://www.listeningroom.club",
     "https://scheduler.listeningroom.club",

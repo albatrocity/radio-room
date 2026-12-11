@@ -86,6 +86,33 @@ describe("buildRoomScheduleSnapshotPayload", () => {
     expect(JSON.stringify(snap)).not.toContain("secret answer")
   })
 
+  it("excludes tripMapId from the snapshot placement (ADR 0266)", () => {
+    const show = {
+      id: "show-1",
+      title: "Road trip night",
+      startTime: "2026-04-01T20:00:00.000Z",
+      segments: [
+        {
+          id: "join-1",
+          segmentId: "seg-trip",
+          position: 0,
+          durationOverride: null,
+          tripMapId: "holly-jollys",
+          segment: {
+            title: "Depart",
+            duration: 10,
+            pluginPreset: null,
+          },
+        },
+      ],
+    } as unknown as ShowRowForSnapshot
+
+    const snap = buildRoomScheduleSnapshotPayload(show)
+    const placement = snap.segments[0] as Record<string, unknown>
+    expect(placement).not.toHaveProperty("tripMapId")
+    expect(JSON.stringify(snap)).not.toContain("holly-jollys")
+  })
+
   it("uses segment duration when override is null", () => {
     const show = {
       id: "s",

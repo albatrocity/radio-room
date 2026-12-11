@@ -13,6 +13,7 @@ import {
 import { relations } from "drizzle-orm"
 import { createId } from "@paralleldrive/cuid2"
 import { user } from "./auth"
+import { tripMap } from "./tripMaps"
 
 // ---------------------------------------------------------------------------
 // Enums
@@ -127,10 +128,13 @@ export const showSegment = pgTable(
     position: integer("position").notNull(),
     /** Per-show override in minutes; effective duration = durationOverride ?? segment.duration */
     durationOverride: integer("duration_override"),
+    /** Hosted Trip Map id; activation loads the live document (ADR 0266). */
+    tripMapId: text("trip_map_id").references(() => tripMap.id, { onDelete: "restrict" }),
   },
   (table) => [
     unique("show_segment_position_unique").on(table.showId, table.position),
     index("show_segment_segment_id_idx").on(table.segmentId),
+    index("show_segment_trip_map_id_idx").on(table.tripMapId),
   ],
 )
 
@@ -273,6 +277,7 @@ export const tagRelations = relations(tag, ({ many }) => ({
 export const showSegmentRelations = relations(showSegment, ({ one, many }) => ({
   show: one(show, { fields: [showSegment.showId], references: [show.id] }),
   segment: one(segment, { fields: [showSegment.segmentId], references: [segment.id] }),
+  tripMap: one(tripMap, { fields: [showSegment.tripMapId], references: [tripMap.id] }),
   tracks: many(showSegmentTrack),
 }))
 

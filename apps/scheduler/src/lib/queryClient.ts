@@ -32,6 +32,10 @@ export const queryKeys = {
     all: ["spotify", "search"] as const,
     query: (q: string) => ["spotify", "search", q] as const,
   },
+  tripMaps: {
+    all: ["trip-maps"] as const,
+    list: () => ["trip-maps", "list"] as const,
+  },
   pluginSchemas: {
     all: ["plugin-schemas"] as const,
   },

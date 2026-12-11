@@ -175,6 +175,17 @@ export class AdminHandlers {
         })
       }
     }
+
+    if (result.tripMapLoad && !result.tripMapLoad.success) {
+      socket.emit("event", {
+        type: "ERROR_OCCURRED",
+        data: {
+          status: 400,
+          error: "Bad Request",
+          message: result.tripMapLoad.message ?? "Could not load the trip map for this segment.",
+        },
+      })
+    }
   }
 
   /**

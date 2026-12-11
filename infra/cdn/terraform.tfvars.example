@@ -24,6 +24,9 @@ cors_allowed_origins = [
   # Game Studio stage previews of published site GLBs (ADR 0210)
   "http://127.0.0.1:8005",
   "http://localhost:8005",
+  # Local Docker maps editor (compose service `maps`, ADR 0263)
+  "http://127.0.0.1:8006",
+  "http://localhost:8006",
   "https://listeningroom.club",
   "https://scheduler.listeningroom.club",
   "https://maps.listeningroom.club",

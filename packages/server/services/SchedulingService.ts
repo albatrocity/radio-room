@@ -14,8 +14,10 @@ import type {
   RoomPlaylistTrackDTO,
   ShowSegmentTrackDTO,
   SetShowSegmentTracksRequest,
+  SetShowSegmentTripMapRequest,
 } from "@repo/types"
 import type { MetadataSourceTrack } from "@repo/types/MetadataSource"
+import { getTripMap } from "./TripMapService"
 
 export class SchedulingBadRequestError extends Error {
   constructor(message: string) {
@@ -155,6 +157,7 @@ export async function findShowById(id: string) {
       segmentId: ss.segmentId,
       position: ss.position,
       durationOverride: ss.durationOverride ?? null,
+      tripMapId: ss.tripMapId ?? null,
       segment: mapSegmentRow(ss.segment),
       tracks: ss.tracks.map(mapShowSegmentTrackRow),
     })),
@@ -276,8 +279,8 @@ export async function deleteShow(id: string) {
  * Existing placements are reused (matched to the new order by `segmentId`,
  * FIFO when a segment appears multiple times) so their `show_segment.id`
  * survives. This is essential because attached tracks (`show_segment_track`)
- * cascade-delete with the placement id; deleting and re-inserting placements
- * would silently drop curated tracks on every reorder.
+ * and `trip_map_id` (ADR 0266) live on the placement id; deleting and
+ * re-inserting placements would silently drop them on every reorder.
  */
 export async function reorderShowSegments(showId: string, segmentIds: string[]) {
   return db.transaction(async (tx) => {
@@ -430,6 +433,53 @@ export async function setShowSegmentTracks(
 
     return rows.map(mapShowSegmentTrackRow)
   })
+}
+
+/**
+ * Point a show placement at a hosted Trip Map (ADR 0266). Returns null when
+ * the placement is missing; throws SchedulingBadRequestError for an unknown map.
+ */
+export async function setShowSegmentTripMap(
+  showSegmentId: string,
+  data: SetShowSegmentTripMapRequest,
+): Promise<{ tripMapId: string } | null> {
+  const placement = await db.query.showSegment.findFirst({
+    where: eq(showSegment.id, showSegmentId),
+    columns: { id: true },
+  })
+  if (!placement) return null
+
+  const map = await getTripMap(data.tripMapId)
+  if (!map) {
+    throw new SchedulingBadRequestError(`Trip map "${data.tripMapId}" was not found.`)
+  }
+
+  const [row] = await db
+    .update(showSegment)
+    .set({ tripMapId: map.id })
+    .where(eq(showSegment.id, showSegmentId))
+    .returning({ tripMapId: showSegment.tripMapId })
+
+  if (!row?.tripMapId) return null
+  return { tripMapId: row.tripMapId }
+}
+
+/** Clear the hosted Trip Map pointer on a show placement (ADR 0266). */
+export async function clearShowSegmentTripMap(
+  showSegmentId: string,
+): Promise<{ cleared: true } | null> {
+  const placement = await db.query.showSegment.findFirst({
+    where: eq(showSegment.id, showSegmentId),
+    columns: { id: true },
+  })
+  if (!placement) return null
+
+  await db
+    .update(showSegment)
+    .set({ tripMapId: null })
+    .where(eq(showSegment.id, showSegmentId))
+
+  return { cleared: true }
 }
 
 // ---------------------------------------------------------------------------

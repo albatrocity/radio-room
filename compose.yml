@@ -74,6 +74,9 @@ services:
       - VOICEMAIL_IP_HMAC_SECRET=${VOICEMAIL_IP_HMAC_SECRET}
       # Bearer for /api/device/* and the /device socket (ADR 0204); must match the DJ Mac pack config.
       - DEVICE_INGRESS_SECRET=${DEVICE_INGRESS_SECRET}
+      # Admin SPA origins for Better Auth trustedOrigins + CORS (scheduler + maps editor)
+      - SCHEDULER_URL=${SCHEDULER_URL:-http://127.0.0.1:8001}
+      - MAPS_URL=${MAPS_URL:-http://127.0.0.1:8006}
     depends_on:
       - redis
       - postgres
@@ -128,6 +131,35 @@ services:
       - VITE_API_URL=${VITE_API_URL:-http://127.0.0.1:3000}
       - VITE_WEB_URL=${VITE_WEB_URL:-http://127.0.0.1:8000}
       - VITE_ASSET_CDN_BASE_URL=https://cdn.listeningroom.club
+      - API_INTERNAL_URL=http://api:3000
+    restart: unless-stopped
+    networks:
+      - app_network
+    depends_on:
+      - api
+
+  # Hosted maps editor mode (ADR 0263): same Game Studio app as maps.listeningroom.club.
+  # Saves go to Postgres via /api/maps (not apps/game-studio/maps/). Port 8006 so it
+  # does not collide with `make game-studio` on 8005.
+  maps:
+    container_name: maps
+    build:
+      context: .
+      dockerfile: ./apps/game-studio/Dockerfile.maps
+    ports:
+      - "8006:8006"
+    volumes:
+      - ./apps/game-studio:/app/apps/game-studio:delegated
+      # Trip sim imports presentation components from apps/web via relative paths.
+      - ./apps/web:/app/apps/web:delegated
+      - ./packages:/app/packages:delegated
+    environment:
+      - NODE_ENV=development
+      - VITE_DOCKER=1
+      - CHOKIDAR_USEPOLLING=true
+      - VITE_STUDIO_MODE=maps
+      - VITE_API_URL=${VITE_API_URL:-http://127.0.0.1:3000}
+      - VITE_ASSET_CDN_BASE_URL=${ASSET_CDN_BASE_URL:-https://cdn.listeningroom.club}
       - API_INTERNAL_URL=http://api:3000
     restart: unless-stopped
     networks:

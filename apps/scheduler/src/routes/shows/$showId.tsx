@@ -32,7 +32,9 @@ import { formatDurationMinutes, totalEstimatedMinutes } from "../../lib/showDura
 import { EditShowModal } from "../../components/shows/EditShowModal"
 import { ShowTimeline } from "../../components/shows/ShowTimeline"
 import { SegmentTrackPicker } from "../../components/shows/SegmentTrackPicker"
+import { SegmentTripMapPicker } from "../../components/shows/SegmentTripMapPicker"
 import { SegmentBrowser } from "../../components/shows/SegmentBrowser"
+import { useTripMaps } from "../../hooks/useTripMaps"
 import { SegmentBrowserCard } from "../../components/shows/SegmentBrowserCard"
 import { StreamingPlaylistButtons } from "../../components/shows/StreamingPlaylistButtons"
 import { TagCombobox } from "../../components/tags/TagCombobox"
@@ -90,6 +92,15 @@ function ShowDetailPage() {
   const navigate = useNavigate()
   const [editDetailsOpen, setEditDetailsOpen] = useState(false)
   const [trackPickerTarget, setTrackPickerTarget] = useState<ShowSegmentDTO | null>(null)
+  const [tripMapPickerTarget, setTripMapPickerTarget] = useState<ShowSegmentDTO | null>(null)
+  const tripMapsQuery = useTripMaps()
+  const tripMapTitles = useMemo(() => {
+    const titles: Record<string, string> = {}
+    for (const map of tripMapsQuery.data ?? []) {
+      titles[map.id] = map.title || map.id
+    }
+    return titles
+  }, [tripMapsQuery.data])
 
   const currentSegmentIds = useMemo(
     () => (show?.segments ?? []).map((s) => s.segmentId),
@@ -379,6 +390,8 @@ function ShowDetailPage() {
                 segments={show.segments ?? []}
                 showStartTime={show.startTime}
                 onEditTracks={setTrackPickerTarget}
+                onEditTripMap={setTripMapPickerTarget}
+                tripMapTitles={tripMapTitles}
               />
             ) : (
               <DragDropProvider onDragEnd={handleDragEnd}>
@@ -390,6 +403,8 @@ function ShowDetailPage() {
                       onRemove={handleRemovePlacement}
                       onDurationCommit={handleDurationCommit}
                       onEditTracks={setTrackPickerTarget}
+                      onEditTripMap={setTripMapPickerTarget}
+                      tripMapTitles={tripMapTitles}
                     />
                   </Box>
                   <Box w={{ base: "100%", lg: "320px" }} flexShrink={0}>
@@ -439,6 +454,16 @@ function ShowDetailPage() {
               open={trackPickerTarget !== null}
               readOnly={isPublished}
               onClose={() => setTrackPickerTarget(null)}
+            />
+
+            <SegmentTripMapPicker
+              showId={showId}
+              showSegmentId={tripMapPickerTarget?.id ?? ""}
+              segmentTitle={tripMapPickerTarget?.segment.title ?? ""}
+              tripMapId={tripMapPickerTarget?.tripMapId ?? null}
+              open={tripMapPickerTarget !== null}
+              readOnly={isPublished}
+              onClose={() => setTripMapPickerTarget(null)}
             />
           </Box>
         </Flex>

@@ -4,6 +4,8 @@ Game Studio is a local sandbox for testing in-game items, shopping sessions, coi
 
 **Hosted trip maps:** designers without a local clone can author and simulate maps at [maps.listeningroom.club](https://maps.listeningroom.club) (platform-admin login, same as the scheduler). See [ADR 0263](../../docs/adrs/0263-hosted-trip-maps.md) and [infra/maps/README.md](../../infra/maps/README.md). For local album picks on the hosted app, load a checkpointed `navidrome.db` in the header ([ADR 0264](../../docs/adrs/0264-browser-navidrome-sqlite.md)); the file stays in that browser tab. This README is the local engineer loop (`make game-studio`), including the Room UI preview and Navidrome library.
 
+**Local Docker (same mode as production):** `docker compose up maps` serves Game Studio with `VITE_STUDIO_MODE=maps` at **http://127.0.0.1:8006**. Saves go to Postgres via `/api/maps` (what the scheduler’s Road trip map picker lists). Port **8006** is intentional so it does not collide with `make game-studio` on **8005** (filesystem saves under `apps/game-studio/maps/`). The API needs `MAPS_URL=http://127.0.0.1:8006` (compose sets this by default).
+
 `make game-studio` starts the sandbox and a preview of the real room page side by side. You edit in Game Studio. The room page is what listeners see.
 
 ## What you will edit

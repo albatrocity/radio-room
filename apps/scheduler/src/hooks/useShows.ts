@@ -56,6 +56,7 @@ function buildOptimisticShowSegments(
       segmentId,
       position: index,
       durationOverride: null,
+      tripMapId: null,
       segment: {
         ...fromCache,
         assignedTo: fromCache.assignedTo ?? null,

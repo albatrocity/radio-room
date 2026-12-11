@@ -9,6 +9,7 @@ import {
   getTripMap,
   listTripMaps,
   putTripMap,
+  TripMapInUseError,
   TripMapValidationError,
 } from "../services/TripMapService"
 
@@ -26,6 +27,7 @@ export function createMapsRouter(): Router {
         ids: maps.map((m) => m.id),
         maps: maps.map((m) => ({
           id: m.id,
+          title: m.title,
           hash: m.hash,
           updatedAt: m.updatedAt.toISOString(),
           updatedBy: m.updatedBy,
@@ -155,6 +157,10 @@ export function createMapsRouter(): Router {
     } catch (error) {
       if (error instanceof TripMapValidationError) {
         res.status(error.status).json({ error: error.message, issues: error.issues })
+        return
+      }
+      if (error instanceof TripMapInUseError) {
+        res.status(409).json({ error: error.message })
         return
       }
       console.error("Error deleting trip map:", error)

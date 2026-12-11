@@ -167,6 +167,8 @@ export interface ShowSegmentDTO {
   position: number
   /** Per-show override in minutes; effective = durationOverride ?? segment.duration */
   durationOverride: number | null
+  /** Hosted Trip Map id (`trip_map.id`); document is loaded live on activation (ADR 0266). */
+  tripMapId: string | null
   segment: SegmentDTO
   /** Ordered tracks curated for this placement in the scheduler. */
   tracks?: ShowSegmentTrackDTO[]
@@ -283,6 +285,11 @@ export interface SetShowSegmentTracksRequest {
   tracks: Array<{
     trackPayload: MetadataSourceTrack
   }>
+}
+
+/** Body for PUT /api/scheduling/show-segments/:id/trip-map */
+export interface SetShowSegmentTripMapRequest {
+  tripMapId: string
 }
 
 // ---------------------------------------------------------------------------

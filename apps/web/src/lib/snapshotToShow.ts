@@ -15,6 +15,7 @@ export function snapshotToShowDTO(snapshot: RoomScheduleSnapshotDTO | null): Sho
       segmentId: s.segmentId,
       position: s.position ?? 0,
       durationOverride: s.durationOverride ?? null,
+      tripMapId: null,
       segment: {
         id: s.segmentId,
         title,
@@ -24,6 +25,8 @@ export function snapshotToShowDTO(snapshot: RoomScheduleSnapshotDTO | null): Sho
         pluginPreset,
         roomSettingsOverride: null,
         imageUrl: inner?.imageUrl ?? null,
+        themeAudioUrl: null,
+        role: "standard",
         status: "ready",
         createdBy: "",
         assignedTo: null,

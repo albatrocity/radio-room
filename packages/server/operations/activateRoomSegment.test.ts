@@ -13,6 +13,7 @@ const m = vi.hoisted(() => ({
   saveRoom: vi.fn(),
   isRoomAdmin: vi.fn(),
   findShowById: vi.fn(),
+  getTripMap: vi.fn(),
   persistMessage: vi.fn(),
   getPluginConfig: vi.fn(),
   setPluginConfig: vi.fn(),
@@ -30,6 +31,10 @@ vi.mock("@repo/adapter-bridge", () => ({
 
 vi.mock("../services/SchedulingService", () => ({
   findShowById: m.findShowById,
+}))
+
+vi.mock("../services/TripMapService", () => ({
+  getTripMap: m.getTripMap,
 }))
 
 vi.mock("./data", () => ({
@@ -83,10 +88,12 @@ function baseRoom(over: Partial<Room> = {}): Room {
 
 describe("activateRoomSegment", () => {
   const emit = vi.fn()
+  const executePluginAction = vi.fn()
   const context = {
     systemEvents: { emit },
     pluginRegistry: {
       syncRoomPlugins: vi.fn().mockResolvedValue(undefined),
+      executePluginAction,
     },
     redis: {} as AppContext["redis"],
   } as unknown as AppContext
@@ -96,12 +103,15 @@ describe("activateRoomSegment", () => {
     m.isRoomAdmin.mockResolvedValue(true)
     m.getPluginConfig.mockResolvedValue(null)
     m.getAllPluginConfigs.mockResolvedValue({})
+    m.getTripMap.mockResolvedValue(null)
+    executePluginAction.mockResolvedValue({ success: true })
     m.findShowById.mockResolvedValue({
       id: "show-1",
       segments: [
         {
           id: "placement-1",
           segmentId: "seg-1",
+          tripMapId: null,
           segment: {
             id: "seg-1",
             title: "Intro",
@@ -1063,5 +1073,183 @@ describe("activateRoomSegment", () => {
 
     expect(r.ok).toBe(true)
     expect(m.playUrlOnBridge).toHaveBeenCalledOnce()
+  })
+
+  it("loads a hosted trip map via loadMap when the placement has tripMapId (ADR 0266)", async () => {
+    const document = { schemaVersion: 1, id: "holly-jollys", title: "Holly Jollys" }
+    m.findShowById.mockResolvedValue({
+      id: "show-1",
+      segments: [
+        {
+          id: "placement-1",
+          segmentId: "seg-1",
+          tripMapId: "holly-jollys",
+          segment: {
+            id: "seg-1",
+            title: "Road trip",
+            pluginPreset: null,
+            roomSettingsOverride: null,
+            duration: 5,
+            status: "ready",
+            description: null,
+            isRecurring: false,
+            createdBy: "u1",
+            assignedTo: null,
+            assignee: null,
+            createdAt: "",
+            updatedAt: "",
+          },
+        },
+      ],
+    })
+    m.getTripMap.mockResolvedValue({
+      id: "holly-jollys",
+      document,
+      hash: "abc",
+      updatedBy: "u1",
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    })
+    executePluginAction.mockResolvedValue({ success: true, message: "Map loaded." })
+
+    const r = await activateRoomSegment({
+      context,
+      roomId: "r1",
+      userId: "u1",
+      segmentId: "seg-1",
+      showSegmentId: "placement-1",
+      presetMode: "skip",
+    })
+
+    expect(r.ok).toBe(true)
+    if (!r.ok) return
+    expect(m.getTripMap).toHaveBeenCalledWith("holly-jollys")
+    expect(executePluginAction).toHaveBeenCalledWith(
+      "r1",
+      "road-trip",
+      "loadMap",
+      { userId: "u1" },
+      { mapJson: JSON.stringify(document) },
+    )
+    expect(r.tripMapLoad).toEqual({ success: true, message: "Map loaded." })
+  })
+
+  it("still activates when loadMap refuses after departure", async () => {
+    m.findShowById.mockResolvedValue({
+      id: "show-1",
+      segments: [
+        {
+          id: "placement-1",
+          segmentId: "seg-1",
+          tripMapId: "holly-jollys",
+          segment: {
+            id: "seg-1",
+            title: "Road trip",
+            pluginPreset: null,
+            roomSettingsOverride: null,
+            duration: 5,
+            status: "ready",
+            description: null,
+            isRecurring: false,
+            createdBy: "u1",
+            assignedTo: null,
+            assignee: null,
+            createdAt: "",
+            updatedAt: "",
+          },
+        },
+      ],
+    })
+    m.getTripMap.mockResolvedValue({
+      id: "holly-jollys",
+      document: { id: "holly-jollys" },
+      hash: "abc",
+      updatedBy: "u1",
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    })
+    executePluginAction.mockResolvedValue({
+      success: false,
+      message: "The map is locked once the van departs. Use New trip or Unload map first.",
+    })
+
+    const r = await activateRoomSegment({
+      context,
+      roomId: "r1",
+      userId: "u1",
+      segmentId: "seg-1",
+      showSegmentId: "placement-1",
+      presetMode: "skip",
+    })
+
+    expect(r.ok).toBe(true)
+    if (!r.ok) return
+    expect(r.tripMapLoad).toEqual({
+      success: false,
+      message: "The map is locked once the van departs. Use New trip or Unload map first.",
+    })
+  })
+
+  it("still activates when the hosted trip map row is missing", async () => {
+    m.findShowById.mockResolvedValue({
+      id: "show-1",
+      segments: [
+        {
+          id: "placement-1",
+          segmentId: "seg-1",
+          tripMapId: "gone-map",
+          segment: {
+            id: "seg-1",
+            title: "Road trip",
+            pluginPreset: null,
+            roomSettingsOverride: null,
+            duration: 5,
+            status: "ready",
+            description: null,
+            isRecurring: false,
+            createdBy: "u1",
+            assignedTo: null,
+            assignee: null,
+            createdAt: "",
+            updatedAt: "",
+          },
+        },
+      ],
+    })
+    m.getTripMap.mockResolvedValue(null)
+
+    const r = await activateRoomSegment({
+      context,
+      roomId: "r1",
+      userId: "u1",
+      segmentId: "seg-1",
+      showSegmentId: "placement-1",
+      presetMode: "skip",
+    })
+
+    expect(r.ok).toBe(true)
+    if (!r.ok) return
+    expect(executePluginAction).not.toHaveBeenCalled()
+    expect(r.tripMapLoad).toEqual({
+      success: false,
+      message: 'Trip map "gone-map" was not found.',
+    })
+  })
+
+  it("skips loadMap when the placement has no tripMapId", async () => {
+    const r = await activateRoomSegment({
+      context,
+      roomId: "r1",
+      userId: "u1",
+      segmentId: "seg-1",
+      showSegmentId: "placement-1",
+      presetMode: "skip",
+    })
+
+    expect(r.ok).toBe(true)
+    if (!r.ok) return
+    expect(m.getTripMap).not.toHaveBeenCalled()
+    expect(executePluginAction).not.toHaveBeenCalled()
+    expect(r.tripMapLoad).toBeUndefined()
   })
 })

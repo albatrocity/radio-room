@@ -169,6 +169,34 @@ export async function setShowSegmentTracks(
   return data.tracks
 }
 
+export type TripMapListItem = {
+  id: string
+  title: string
+  hash: string
+  updatedAt: string
+  updatedBy: string
+}
+
+export async function fetchTripMaps(): Promise<TripMapListItem[]> {
+  const res = await api.get("api/maps")
+  const data = await res.json<{ maps: TripMapListItem[] }>()
+  return data.maps ?? []
+}
+
+export async function setShowSegmentTripMap(
+  showSegmentId: string,
+  tripMapId: string,
+): Promise<{ tripMapId: string }> {
+  const res = await api.put(`api/scheduling/show-segments/${showSegmentId}/trip-map`, {
+    json: { tripMapId },
+  })
+  return res.json<{ tripMapId: string }>()
+}
+
+export async function clearShowSegmentTripMap(showSegmentId: string): Promise<void> {
+  await api.delete(`api/scheduling/show-segments/${showSegmentId}/trip-map`)
+}
+
 // ---------------------------------------------------------------------------
 // Segments
 // ---------------------------------------------------------------------------

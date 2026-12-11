@@ -1,0 +1,30 @@
+# Hosted-maps-mode Game Studio (VITE_STUDIO_MODE=maps) for local Docker.
+# Production static host is S3 + CloudFront (ADR 0263); this is the Vite peer of
+# the scheduler container so /api/maps + Better Auth work against the local API.
+FROM node:22-bookworm-slim
+
+WORKDIR /app
+
+COPY package*.json ./
+COPY apps/game-studio/package*.json ./apps/game-studio/
+
+# Workspace package.json only (keeps npm ci cache when sources change)
+COPY packages/ ./packages/
+RUN find packages -mindepth 2 ! -name 'package.json' -delete
+
+RUN npm ci
+
+RUN ROLLUP_VER=$(node -p "require('./node_modules/rollup/package.json').optionalDependencies['@rollup/rollup-linux-arm64-gnu']") && \
+  npm install "@rollup/rollup-linux-arm64-gnu@${ROLLUP_VER}" "@rollup/rollup-linux-x64-gnu@${ROLLUP_VER}" --no-save
+
+COPY packages/ ./packages/
+COPY apps/game-studio/ ./apps/game-studio/
+# Trip sim (still shown in maps mode) imports strip/sign UI from apps/web.
+COPY apps/web/ ./apps/web/
+
+WORKDIR /app/apps/game-studio
+
+# 8006 avoids colliding with local `make game-studio` on 8005
+EXPOSE 8006
+
+CMD ["npx", "vite", "--host", "0.0.0.0", "--port", "8006"]

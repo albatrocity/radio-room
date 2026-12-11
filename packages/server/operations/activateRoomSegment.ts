@@ -5,6 +5,7 @@ import type { Room } from "@repo/types/Room"
 import type { SegmentDTO, SegmentRoomSettingsOverride } from "@repo/types"
 import { validatePreset } from "@repo/utils"
 import * as scheduling from "../services/SchedulingService"
+import { getTripMap } from "../services/TripMapService"
 import systemMessage from "../lib/systemMessage"
 import { findRoom, saveRoom, isRoomAdmin } from "./data"
 import { persistMessage } from "./data/messages"
@@ -40,6 +41,11 @@ function patchRoomFromSegmentOverride(override: SegmentRoomSettingsOverride | nu
 
 type ErrorBody = { status: number; error: string; message: string }
 
+export type TripMapLoadResult = {
+  success: boolean
+  message?: string
+}
+
 export async function activateRoomSegment(params: {
   context: AppContext
   roomId: string
@@ -48,7 +54,13 @@ export async function activateRoomSegment(params: {
   showSegmentId?: string | null
   presetMode: PresetApplyMode
 }): Promise<
-  | { ok: true; room: Room; segmentTitle: string; showSegmentId: string }
+  | {
+      ok: true
+      room: Room
+      segmentTitle: string
+      showSegmentId: string
+      tripMapLoad?: TripMapLoadResult
+    }
   | { ok: false; error: ErrorBody }
 > {
   const { context, roomId, userId, segmentId, showSegmentId, presetMode } = params
@@ -358,5 +370,51 @@ export async function activateRoomSegment(params: {
     }
   }
 
-  return { ok: true, room: updatedRoom, segmentTitle: segment.title, showSegmentId: resolvedShowSegmentId }
+  // Hosted Trip Map on this placement (ADR 0266): best-effort loadMap. Does not
+  // depart, and refusal (e.g. van already left) does not fail activation.
+  let tripMapLoad: TripMapLoadResult | undefined
+  const tripMapId = showRow.tripMapId ?? null
+  if (tripMapId && context.pluginRegistry?.executePluginAction) {
+    try {
+      const row = await getTripMap(tripMapId)
+      if (!row) {
+        tripMapLoad = {
+          success: false,
+          message: `Trip map "${tripMapId}" was not found.`,
+        }
+      } else {
+        const result = await context.pluginRegistry.executePluginAction(
+          roomId,
+          "road-trip",
+          "loadMap",
+          { userId },
+          { mapJson: JSON.stringify(row.document) },
+        )
+        tripMapLoad = {
+          success: result.success,
+          message: result.message,
+        }
+        if (!result.success) {
+          console.warn(
+            `[activateRoomSegment] loadMap refused for ${tripMapId}:`,
+            result.message ?? "unknown",
+          )
+        }
+      }
+    } catch (e) {
+      console.error(`[activateRoomSegment] loadMap failed for ${tripMapId}:`, e)
+      tripMapLoad = {
+        success: false,
+        message: e instanceof Error ? e.message : "Failed to load trip map.",
+      }
+    }
+  }
+
+  return {
+    ok: true,
+    room: updatedRoom,
+    segmentTitle: segment.title,
+    showSegmentId: resolvedShowSegmentId,
+    tripMapLoad,
+  }
 }
