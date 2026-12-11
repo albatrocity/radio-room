@@ -18,6 +18,7 @@ import {
   type EventResolution,
   type SiteBeat,
   type StoryBeatAt,
+  type TripCharacter,
   type TripEvent,
   type TripFlowOutline,
   type TripMap,
@@ -320,8 +321,22 @@ function beatAtChip(at: StoryBeatAt, mode: BeatMode): string {
 const DEFAULT_BEAT_VARIANT: Record<BeatMode, string> = { site: "site", event: "info" }
 
 /**
+ * A resolved speaker is a portrait bubble (ADR 0254): image, else the icon,
+ * then the name and the line. An unknown id stays narrator prose, and a
+ * variant on a spoken line is ignored the same way chat ignores it.
+ */
+function renderBeatNarrative(narrative: string | undefined, speaker: TripCharacter | undefined): string {
+  if (!narrative) return ""
+  if (!speaker) return `<p class="prose beat-line">${esc(narrative)}</p>`
+  const portrait = isHttpsUrl(speaker.imageUrl)
+    ? `<img src="${esc(speaker.imageUrl)}" alt="" />`
+    : esc(speaker.icon)
+  return `<div class="speech"><div class="speech-portrait" aria-hidden="true">${portrait}</div><div class="speech-body"><p class="speech-name">${esc(speaker.name)}</p><p class="speech-bubble">${esc(narrative)}</p></div></div>`
+}
+
+/**
  * Story beats (ADR 0245) as a chronological timeline: when each fires, its
- * condition, its chat line (with a non-default variant), and its outcomes.
+ * condition, its chat line (a speech bubble when a character speaks), and its outcomes.
  */
 function renderStoryBeats(
   map: TripMap,
@@ -338,19 +353,20 @@ function renderStoryBeats(
     .map(({ beat }) => beat)
   const items = ordered
     .map((beat) => {
+      const speaker = beat.speaker ? map.characters?.find((character) => character.id === beat.speaker) : undefined
       const head = [
         beatAtChip(beat.at, mode),
         beat.when ? conditionChip(describeCondition(beat.when, keyName, pollName), "only if") : "",
         beat.whenAt === "now"
           ? `<span class="cond-chip" title="Checked when this minute arrives">now</span>`
           : "",
-        beat.narrative && beat.narrativeVariant && beat.narrativeVariant !== DEFAULT_BEAT_VARIANT[mode]
+        beat.narrative && !speaker && beat.narrativeVariant && beat.narrativeVariant !== DEFAULT_BEAT_VARIANT[mode]
           ? `<span class="beat-variant">${esc(beat.narrativeVariant)}</span>`
           : "",
       ]
         .filter(Boolean)
         .join(" ")
-      const text = beat.narrative ? `<p class="prose beat-line">${esc(beat.narrative)}</p>` : ""
+      const text = renderBeatNarrative(beat.narrative, speaker)
       const outcomes =
         beat.outcomes && beat.outcomes.length > 0
           ? `<ul class="beat-outcomes">${beat.outcomes.map((o) => `<li>${describeOutcomeHtml(map, o, dir)}</li>`).join("")}</ul>`
@@ -439,6 +455,16 @@ function clusterMarkers(markers: DiagramMarker[], minGapPx: number): MarkerClust
   return clusters
 }
 
+/** Rough advance width so diagram labels are not clipped by the track. */
+function textWidthPx(text: string, fontPx: number): number {
+  let width = 0
+  for (const ch of text) {
+    const code = ch.codePointAt(0) ?? 0
+    width += code > 0xff ? fontPx * 1.15 : fontPx * 0.62
+  }
+  return width
+}
+
 function renderRouteDiagram(
   map: TripMap,
   rows: TrackRow[],
@@ -446,7 +472,20 @@ function renderRouteDiagram(
   arrivals: ReadonlyMap<string, number>,
   fuel: FuelProjection,
 ): string {
-  const padLeft = 155
+  const altById = new Map((map.routes ?? []).map((r) => [r.id, r]))
+  let labelWidth = 0
+  for (const row of rows) {
+    const alt = altById.get(row.route)
+    const subLabel = alt?.layer
+      ? `layer: ${layerDisplayName(map, alt.layer)}`
+      : `${round1(row.length)} mi`
+    labelWidth = Math.max(
+      labelWidth,
+      textWidthPx(routeDisplayName(map, row.route), 12),
+      textWidthPx(subLabel, 10),
+    )
+  }
+  const padLeft = Math.max(155, Math.ceil(labelWidth + 28))
   const padRight = 44
   const padTop = 34
   const rowHeight = 76
@@ -460,7 +499,6 @@ function renderRouteDiagram(
   const xOf = (mile: number) => padLeft + (mile / scale) * trackWidth
   const yOf = (rowIndex: number) => padTop + rowIndex * rowHeight + 26
   const rowIndexById = new Map(rows.map((r, i) => [r.route, i]))
-  const altById = new Map((map.routes ?? []).map((r) => [r.id, r]))
 
   const connectors: string[] = []
   const roads: string[] = []
@@ -748,10 +786,12 @@ function renderFlowSection(outline: TripFlowOutline, dir: ItemDirectory): string
 
   blocks.push(`<div class="flow-group">
     <h3>Paths if nobody votes${outline.layers.length > 0 ? ", every layer unlocked" : ""}</h3>
+    <div class="table-scroll">
     <table>
       <thead><tr><th>Path</th><th class="num">Miles</th><th class="num">Minutes</th><th>Fuel</th></tr></thead>
       <tbody>${rows}</tbody>
     </table>
+    </div>
     ${cappedNote}
   </div>`)
 
@@ -1220,7 +1260,18 @@ function renderRoadsSection(
         </div>`
       : ""
 
-  return `<div class="roads-board" data-roads-board>
+  const switcher =
+    rows.length > 1
+      ? `<div class="route-switcher" data-route-switcher>${rows
+          .map((row) => {
+            const active = row.route === MAIN_ROUTE_ID
+            return `<button type="button" class="route-tab" data-focus-route="${esc(row.route)}" data-active="${active ? "true" : "false"}">${esc(routeDisplayName(map, row.route))}</button>`
+          })
+          .join("")}</div>`
+      : ""
+
+  return `${switcher}
+  <div class="roads-board" data-roads-board>
     ${lanes.join("\n")}
   </div>
   ${fuelSection}`
@@ -1237,7 +1288,7 @@ body {
   padding: 28px 20px 64px;
   line-height: 1.5;
 }
-main { max-width: 960px; margin: 0 auto; }
+main { max-width: 960px; margin: 0 auto; min-width: 0; }
 h1 { margin: 0 0 6px; font-size: 26px; }
 h2 { margin: 32px 0 12px; font-size: 18px; border-bottom: 1px solid #e5e7eb; padding-bottom: 4px; }
 h3 { margin: 20px 0 8px; font-size: 15px; }
@@ -1274,11 +1325,12 @@ ul, ol { margin: 4px 0 8px; padding-left: 20px; }
 .flow-item { margin-bottom: 8px; }
 .flow-title { font-weight: 600; font-size: 14px; }
 .warn-note { color: #b45309; font-size: 13px; }
+.table-scroll { max-width: 100%; overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 6px; }
 th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #e5e7eb; }
 th { background: #f9fafb; font-weight: 600; }
 .num { text-align: right; font-variant-numeric: tabular-nums; }
-.card { border: 1px solid #d1d5db; border-radius: 6px; padding: 14px 16px; margin-bottom: 14px; break-inside: avoid; }
+.card { border: 1px solid #d1d5db; border-radius: 6px; padding: 14px 16px; margin-bottom: 14px; break-inside: avoid; min-width: 0; max-width: 100%; overflow-wrap: break-word; }
 .event-card { border-left: 4px solid #dc2626; }
 .site-card { border-left: 4px solid #1f6f43; }
 .fork-card-vote { border-left: 4px solid #2563eb; background: #eff6ff; }
@@ -1309,7 +1361,7 @@ th { background: #f9fafb; font-weight: 600; }
 .id-tag { font-weight: 400; font-size: 12px; color: #6b7280; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .badges { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
 .badge { font-size: 11px; padding: 2px 7px; border-radius: 999px; background: #f3f4f6; color: #374151; }
-.site-img { max-width: 240px; max-height: 160px; border-radius: 4px; margin: 6px 0; display: block; object-fit: cover; }
+.site-img { max-width: min(240px, 100%); max-height: 160px; height: auto; border-radius: 4px; margin: 6px 0; display: block; object-fit: cover; }
 .prose { font-size: 14px; white-space: pre-wrap; }
 .badge-key { background: #fef3c7; color: #92400e; border: 1px solid #f59e0b; font-weight: 600; }
 .cond-note { display: inline; font-size: 12px; line-height: 1.7; padding: 1px 7px; border-radius: 6px; background: #fffbeb; color: #92400e; border: 1px solid #fcd34d; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
@@ -1328,6 +1380,32 @@ th { background: #f9fafb; font-weight: 600; }
 .beat-at-end { background: #f3f4f6; color: #374151; }
 .beat-variant { font-size: 11px; color: #6b7280; font-style: italic; }
 .beat-line { margin: 4px 0 0; }
+.speech { display: flex; align-items: flex-start; gap: 10px; margin: 6px 0 0; max-width: 36rem; }
+.speech-portrait {
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  overflow: hidden;
+  flex-shrink: 0;
+  background: #f3f4f6;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+  line-height: 1;
+}
+.speech-portrait img { width: 36px; height: 36px; object-fit: cover; display: block; }
+.speech-body { min-width: 0; }
+.speech-name { margin: 0; font-size: 12px; font-weight: 600; color: #4b5563; line-height: 1.2; }
+.speech-bubble {
+  margin: 2px 0 0;
+  background: #f3f4f6;
+  color: #111827;
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 14px;
+  white-space: pre-wrap;
+}
 .beat-outcomes { margin: 4px 0 0; padding-left: 18px; font-size: 14px; }
 .beat-note { font-size: 12px; margin: 6px 0 0; }
 .meta-line { font-size: 13px; color: #374151; margin: 4px 0; }
@@ -1364,8 +1442,10 @@ th { background: #f9fafb; font-weight: 600; }
 .collapsible summary { padding: 5px 10px; font-size: 12.5px; font-weight: 600; color: #374151; cursor: pointer; user-select: none; }
 .collapsible[open] summary { border-bottom: 1px solid #e5e7eb; }
 .collapsible-body { padding: 8px 10px; background: #ffffff; border-radius: 0 0 5px 5px; }
-.route-switcher { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 12px; }
-.route-tab { border: 1px solid #d1d5db; background: #f9fafb; color: #374151; border-radius: 999px; padding: 3px 10px; font-size: 12px; cursor: pointer; }
+/* Side rails stay on wide screens. A phone hides them and uses this row instead,
+   so two fork names are not clipped into 42px columns beside the story. */
+.route-switcher { display: none; }
+.route-tab { border: 1px solid #d1d5db; background: #f9fafb; color: #374151; border-radius: 999px; padding: 3px 10px; font-size: 12px; cursor: pointer; white-space: nowrap; }
 .route-tab[data-active="true"] { background: #1f6f43; border-color: #1f6f43; color: #ffffff; font-weight: 600; }
 .roads-section { margin-top: 28px; }
 .roads-board { display: flex; align-items: stretch; gap: 14px; overflow-anchor: none; }
@@ -1423,6 +1503,25 @@ th { background: #f9fafb; font-weight: 600; }
 .timeline-content { flex: 1 1 0; min-width: 0; }
 .road-spine .card { margin-bottom: 0; }
 @media (max-width: 640px) {
+  body { padding: 16px 12px 48px; }
+  .route-switcher {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    position: sticky;
+    top: 0;
+    z-index: 4;
+    margin: 0 0 10px;
+    padding: 8px 0;
+    background: #ffffff;
+    border-bottom: 1px solid #e5e7eb;
+  }
+  .route-tab { flex: 0 1 auto; max-width: 100%; padding: 6px 12px; font-size: 13px; white-space: normal; }
+  .roads-board { display: block; }
+  .road-lane[data-focused="false"] { display: none; }
+  .diagram-toolbar, .diagram-hint { display: none; }
+  .diagram-viewport { overflow: auto; touch-action: auto; max-height: 70vh; }
+  .cond-chip { white-space: normal; }
   .timeline-row { gap: 6px; align-items: stretch; }
   .timeline-gutter { flex: 0 0 28px; align-items: center; justify-content: flex-start; gap: 1em; padding: 6px 0; text-align: left; }
   .timeline-time { align-items: center; gap: 4px; }
@@ -1438,7 +1537,7 @@ th { background: #f9fafb; font-weight: 600; }
   .road-lane[data-focused="false"] > .lane-rail { display: none; }
   .road-lane[data-focused="false"] > .lane-expanded { display: block; margin-top: 20px; }
   .item-chip { background: transparent; border: none; padding: 0; color: inherit; }
-  .diagram-viewport { overflow: visible; border: none; background: transparent; }
+  .diagram-viewport { overflow: visible; height: auto !important; border: none; background: transparent; }
   .diagram-stage { transform: none !important; width: 100%; }
   .diagram-stage svg { width: 100%; height: auto; }
   .card { break-inside: avoid; }
@@ -1454,14 +1553,43 @@ const DIAGRAM_SCRIPT = `
   if (!viewport || !stage) return;
   var svg = stage.querySelector('svg');
   var svgW = svg ? Number(svg.getAttribute('width')) || 920 : 920;
-  var fitScale = Math.min(1, viewport.clientWidth > 0 ? viewport.clientWidth / svgW : 1);
-  var scale = fitScale;
+  var svgH = svg ? Number(svg.getAttribute('height')) || 0 : 0;
+  var fitScale = 1;
+  var scale = 1;
   var tx = 0;
   var ty = 0;
 
   function apply() {
     stage.style.transform = 'translate(' + tx + 'px,' + ty + 'px) scale(' + scale + ')';
+    if (svgH > 0) viewport.style.height = Math.ceil(svgH * scale) + 'px';
     if (zoomLabel) zoomLabel.textContent = Math.round(scale * 100) + '%';
+  }
+
+  function narrowScreen() {
+    return window.matchMedia('(max-width: 640px)').matches;
+  }
+
+  function fitToViewport() {
+    var w = viewport.clientWidth;
+    if (!(w > 0)) return;
+    if (narrowScreen()) {
+      // Fitting a wide trip to the phone makes the extra roads a sliver.
+      // Scroll the full-size diagram instead.
+      fitScale = 1;
+      scale = 1;
+      tx = 0;
+      ty = 0;
+      stage.style.transform = 'none';
+      viewport.style.height = '';
+      if (zoomLabel) zoomLabel.textContent = '100%';
+      return;
+    }
+    viewport.style.height = '';
+    fitScale = Math.min(1, w / svgW);
+    scale = fitScale;
+    tx = 0;
+    ty = 0;
+    apply();
   }
 
   function zoomBy(factor, cx, cy) {
@@ -1480,7 +1608,7 @@ const DIAGRAM_SCRIPT = `
       var cy = viewport.clientHeight / 2;
       if (action === 'zoom-in') zoomBy(1.25, cx, cy);
       else if (action === 'zoom-out') zoomBy(0.8, cx, cy);
-      else if (action === 'reset') { scale = fitScale; tx = 0; ty = 0; apply(); }
+      else if (action === 'reset') fitToViewport();
     });
   });
 
@@ -1492,17 +1620,35 @@ const DIAGRAM_SCRIPT = `
   }, { passive: false });
 
   var dragging = false;
+  var pending = null;
   var startX = 0;
   var startY = 0;
-  viewport.addEventListener('pointerdown', function (e) {
-    if (e.target && e.target.closest && e.target.closest('a')) return;
+  function beginDrag(e) {
     dragging = true;
+    pending = null;
+    viewport.classList.add('is-panning');
+    try { viewport.setPointerCapture(e.pointerId); } catch (_) {}
+  }
+  viewport.addEventListener('pointerdown', function (e) {
+    if (narrowScreen()) return;
+    if (e.button !== undefined && e.button !== 0) return;
+    if (e.target && e.target.closest && e.target.closest('a')) return;
     startX = e.clientX - tx;
     startY = e.clientY - ty;
-    viewport.classList.add('is-panning');
-    viewport.setPointerCapture(e.pointerId);
+    if (e.pointerType === 'touch') {
+      pending = { id: e.pointerId, x: e.clientX, y: e.clientY };
+      return;
+    }
+    beginDrag(e);
   });
   viewport.addEventListener('pointermove', function (e) {
+    if (pending && pending.id === e.pointerId) {
+      var dx = e.clientX - pending.x;
+      var dy = e.clientY - pending.y;
+      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+      if (Math.abs(dy) > Math.abs(dx)) { pending = null; return; }
+      beginDrag(e);
+    }
     if (!dragging) return;
     tx = e.clientX - startX;
     ty = e.clientY - startY;
@@ -1510,12 +1656,15 @@ const DIAGRAM_SCRIPT = `
   });
   function stopDrag() {
     dragging = false;
+    pending = null;
     viewport.classList.remove('is-panning');
   }
   viewport.addEventListener('pointerup', stopDrag);
   viewport.addEventListener('pointercancel', stopDrag);
 
-  apply();
+  fitToViewport();
+  window.addEventListener('resize', fitToViewport);
+  window.addEventListener('load', fitToViewport);
 })();
 
 (function () {

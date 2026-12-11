@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest"
-import { parseTripMap, SAMPLE_BRANCH_MAP, SAMPLE_TRIP_MAP, type TripMap } from "@repo/road-trip-map"
+import {
+  parseTripMap,
+  SAMPLE_BRANCH_MAP,
+  SAMPLE_TRIP_MAP,
+  tripMapSchema,
+  type TripMap,
+} from "@repo/road-trip-map"
 import { renderTripOverviewHtml } from "./tripOverview"
 
 function mustParse(input: unknown): TripMap {
@@ -58,6 +64,7 @@ describe("renderTripOverviewHtml", () => {
     expect(html).toContain("Gas &#39;n&#39; Go")
     expect(html).toMatch(/Runs dry at mile |Low at mile |Never low/)
     expect(html).not.toContain("<h2>Checks</h2>")
+    expect(html).not.toContain("data-route-switcher")
     expect(html).toContain('class="road-sign"')
     expect(html).toContain('data-diagram-action="zoom-in"')
     expect(html).toContain('class="eta-pill">~+')
@@ -110,12 +117,26 @@ describe("renderTripOverviewHtml", () => {
     expect(html).toContain('class="road-segment"')
     expect(html).toContain('data-road-lane="main" data-focused="true"')
     expect(html).toContain('data-road-lane="scenic-byway" data-focused="false"')
+    expect(html).toContain('class="route-switcher"')
+    expect(html).toContain('class="route-tab" data-focus-route="main" data-active="true"')
+    expect(html).toContain('class="route-tab" data-focus-route="scenic-byway" data-active="false"')
+    expect(html).toContain('class="route-tab" data-focus-route="detour" data-active="false"')
     expect(html).toContain('data-focus-route="scenic-byway"')
     expect(html).toContain('<details class="collapsible"><summary>Shop')
     expect(html).toContain('<details class="collapsible"><summary>Services (Gas)</summary>')
     expect(html).toContain('id="fork-scenic-byway"')
     expect(html).toContain('id="fork-detour"')
     expect(html).toContain("card-gated")
+  })
+
+  it("widens the route diagram so a long alternate-route name is not clipped", () => {
+    const short = renderTripOverviewHtml(mustParse(SAMPLE_BRANCH_MAP), new Map())
+    const raw = structuredClone(SAMPLE_BRANCH_MAP)
+    raw.routes![0]!.name = "Señor Prawns Shortcut"
+    const long = renderTripOverviewHtml(mustParse(raw), new Map())
+    const widthOf = (html: string) => Number(html.match(/<svg[^>]*\swidth="(\d+)"/)?.[1])
+    expect(widthOf(long)).toBeGreaterThan(widthOf(short))
+    expect(long).toContain("Señor Prawns Shortcut")
   })
 
   it("renders physicalMedia give-item outcomes (pick and distinct library)", () => {
@@ -238,6 +259,46 @@ describe("renderTripOverviewHtml", () => {
     expect(html).toContain("🔑 only if van lacks Backstage Pass")
     expect(html).toContain('title="Checked when this minute arrives">now</span>')
     expect(html).toContain("Timed beats fire only while the van is parked here")
+  })
+
+  it("renders a resolved speaker as a portrait bubble and keeps an unknown speaker as prose (ADR 0254)", () => {
+    const raw = structuredClone(SAMPLE_TRIP_MAP)
+    raw.characters = [
+      {
+        id: "clerk",
+        name: "Bo <clerk>",
+        icon: "🎧",
+        imageUrl: "https://cdn.listeningroom.club/assets/maps/sites/bo.png",
+      },
+      { id: "bard", name: "Ada", icon: "🪕" },
+    ]
+    raw.sites[0]!.beats = [
+      {
+        at: "arrival",
+        speaker: "clerk",
+        narrative: "Welcome <b>in</b>.",
+        narrativeVariant: "warning",
+      },
+      { at: 1, speaker: "bard", narrative: "Have a song." },
+      { at: "departure", speaker: "ghost", narrative: "Still prose.", narrativeVariant: "warning" },
+    ]
+    // An unknown speaker is a lint error, and the export still renders that map.
+    const html = renderTripOverviewHtml(tripMapSchema.parse(raw), new Map())
+
+    const portrait = html.slice(html.indexOf('<div class="speech">'), html.indexOf("</p></div></div>") + "</p></div></div>".length)
+    expect(portrait).toContain('class="speech-portrait"')
+    expect(portrait).toContain('src="https://cdn.listeningroom.club/assets/maps/sites/bo.png"')
+    expect(portrait).toContain("Bo &lt;clerk&gt;")
+    expect(portrait).toContain("Welcome &lt;b&gt;in&lt;/b&gt;.")
+    expect(portrait).not.toContain("beat-variant")
+    expect(portrait).not.toContain("<b>in</b>")
+
+    expect(html).toContain('<div class="speech-portrait" aria-hidden="true">🪕</div>')
+    expect(html).toContain("Ada")
+    expect(html).toContain("Have a song.")
+    expect(html).toContain('<p class="prose beat-line">Still prose.</p>')
+    expect(html).toContain('<span class="beat-variant">warning</span>')
+    expect(html.match(/class="speech"/g)).toHaveLength(2)
   })
 
   it("shows each event's trigger, layer, and key-item gate (ADR 0248)", () => {
