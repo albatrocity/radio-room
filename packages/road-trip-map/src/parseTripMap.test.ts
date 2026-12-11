@@ -7,6 +7,7 @@ import {
   fuelPlan,
   gasCost,
   parkPlan,
+  physicalMediaStockOf,
   resolveSiteSettings,
   revealMileAtBaseSpeed,
   routeMiles,
@@ -238,6 +239,38 @@ describe("parseTripMap", () => {
     const input = clone() as unknown as { sites: { services?: unknown }[] }
     input.sites[0]!.services = { physicalMedia: { formats: ["8-TRACK"] } }
     expect(parseTripMap(input).ok).toBe(false)
+  })
+
+  it("accepts a per-traveler record count of 1–8 or all", () => {
+    const withCount = clone()
+    withCount.sites[0]!.services = { physicalMedia: { library: {}, count: 2 } }
+    expect(parseTripMap(withCount).ok).toBe(true)
+    const withAll = clone()
+    withAll.sites[0]!.services = { physicalMedia: { library: {}, count: "all" } }
+    expect(parseTripMap(withAll).ok).toBe(true)
+    const tooHigh = clone()
+    tooHigh.sites[0]!.services = { physicalMedia: { library: {}, count: 9 } }
+    expect(parseTripMap(tooHigh).ok).toBe(false)
+  })
+
+  it("treats count-only authored stock as stock, not a library filter", () => {
+    expect(physicalMediaStockOf({ count: 2 })).toEqual({ count: 2 })
+    expect(physicalMediaStockOf({ count: "all" })).toEqual({ count: "all" })
+    expect(physicalMediaStockOf({ formats: ["LP"] })).toEqual({ library: { formats: ["LP"] } })
+  })
+
+  it("warns when count is all on an unbounded library filter", () => {
+    const wide = clone()
+    wide.sites[0]!.services = { physicalMedia: { library: {}, count: "all" } }
+    expect(codes(parseTripMap(wide))).toContain("all-records-unbounded")
+    const narrowed = clone()
+    narrowed.sites[0]!.services = {
+      physicalMedia: { library: { genres: ["Country"] }, count: "all" },
+    }
+    expect(codes(parseTripMap(narrowed))).not.toContain("all-records-unbounded")
+    const picksOnly = clone()
+    picksOnly.sites[0]!.services = { physicalMedia: { picks: [PICK], count: "all" } }
+    expect(codes(parseTripMap(picksOnly))).not.toContain("all-records-unbounded")
   })
 
   it("warns when a site sells formats the van can't play", () => {

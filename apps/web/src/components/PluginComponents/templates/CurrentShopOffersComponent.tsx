@@ -1,4 +1,5 @@
-import { Box, Heading, HStack, Stack, Text, VStack } from "@chakra-ui/react"
+import { Box, Button, Heading, HStack, Stack, Text, VStack } from "@chakra-ui/react"
+import { useState } from "react"
 import type {
   ItemDefinition,
   ItemShopsUserGameState,
@@ -24,6 +25,9 @@ import { resolveDisplayArtworkFrame } from "../../../lib/resolveDisplayArtworkFr
 type Props = CurrentShopOffersComponentProps
 
 const SHOP_TAB_ID = `${ITEM_SHOPS_PLUGIN_NAME}:${ITEM_SHOPS_TAB_ID}`
+
+/** Initial rows and each "Show more" batch for large `"all"` shelves (ADR 0267). */
+const SHOP_OFFER_WINDOW = 24
 
 /** Human-readable percentage (rate is a multiplier on base coin value). */
 function formatBuybackPercent(rate: number): string {
@@ -55,6 +59,10 @@ export function CurrentShopOffersTemplateComponent(_props: Props) {
       : null
   const instance: ShoppingSessionInstance | null = bag?.currentShopInstance ?? null
   const definitions = gameState?.itemDefinitions ?? []
+  const shopKey = instance ? `${instance.shopId}:${instance.openedAt}` : null
+  const [offerWindow, setOfferWindow] = useState<{ key: string; count: number } | null>(null)
+  const visibleCount =
+    shopKey != null && offerWindow?.key === shopKey ? offerWindow.count : SHOP_OFFER_WINDOW
 
   if (!pluginName || !instance) {
     return (
@@ -68,6 +76,8 @@ export function CurrentShopOffersTemplateComponent(_props: Props) {
   const listedRate = instance.listedBuybackRate
   const unlistedRate = instance.unlistedBuybackRate
   const showBuybackMeta = listedRate != null && unlistedRate != null
+  const visibleOffers = instance.offers.slice(0, visibleCount)
+  const remaining = instance.offers.length - visibleOffers.length
 
   return (
     <Box w="full">
@@ -86,7 +96,7 @@ export function CurrentShopOffersTemplateComponent(_props: Props) {
         </Text>
       ) : null}
       <Stack gap={2}>
-        {instance.offers.map((row, index) => {
+        {visibleOffers.map((row, index) => {
           const cannotAfford = gameState == null || gameState.getAttribute("coin") < row.price
           const outOfStock = !row.available
           const offerId = row.offerId ?? index
@@ -165,6 +175,18 @@ export function CurrentShopOffersTemplateComponent(_props: Props) {
           )
         })}
       </Stack>
+      {remaining > 0 && shopKey ? (
+        <Button
+          mt={3}
+          size="sm"
+          variant="outline"
+          onClick={() =>
+            setOfferWindow({ key: shopKey, count: visibleCount + SHOP_OFFER_WINDOW })
+          }
+        >
+          Show more ({remaining} left)
+        </Button>
+      ) : null}
     </Box>
   )
 }

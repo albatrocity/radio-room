@@ -45,7 +45,8 @@ export type OpenRoomShopRequest = {
   offers?: RoomShopOffer[]
   /**
    * The record bin: designer picks plus, with `library`, matching derived
-   * records. Each traveler sees 3 distinct records, re-matched for late joiners.
+   * records. Each traveler sees `count` distinct records (1–8 or `"all"`;
+   * omitted draws 3), re-matched for late joiners (ADR 0267).
    */
   physicalMedia?: PhysicalMediaStock
   /** Buyback fraction (0–1) for listed offers and anything else. Default 0. */

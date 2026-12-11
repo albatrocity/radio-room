@@ -1,6 +1,7 @@
 import { z } from "zod"
 import {
   ITEM_SLOT_POOLS,
+  MAX_PHYSICAL_MEDIA_OFFER_COUNT,
   MAX_RECORD_PICKS,
   PHYSICAL_MEDIA_FORMATS,
   PICKABLE_RECORD_SOURCES,
@@ -71,8 +72,15 @@ export const physicalMediaPickSchema = z.object({
   lore: z.string().trim().min(1).max(2000).optional(),
 })
 
-/** Zod shape of `PhysicalMediaStock` (ADR 0224). */
+/** Zod shape of a per-traveler record draw size (ADR 0267). */
+export const physicalMediaOfferCountSchema = z.union([
+  z.number().int().min(1).max(MAX_PHYSICAL_MEDIA_OFFER_COUNT),
+  z.literal("all"),
+])
+
+/** Zod shape of `PhysicalMediaStock` (ADR 0224, 0267). */
 export const physicalMediaStockSchema = z.object({
   library: physicalMediaCarrySchema.optional(),
   picks: z.array(physicalMediaPickSchema).max(MAX_RECORD_PICKS).optional(),
+  count: physicalMediaOfferCountSchema.optional(),
 })

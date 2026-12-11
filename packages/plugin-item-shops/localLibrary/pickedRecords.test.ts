@@ -126,6 +126,16 @@ describe("physicalMediaStockSchema", () => {
         .success,
     ).toBe(false)
   })
+
+  it("accepts a per-traveler count of 1–8 or all, and rejects other values", () => {
+    expect(physicalMediaStockSchema.safeParse({ library: {}, count: 1 }).success).toBe(true)
+    expect(physicalMediaStockSchema.safeParse({ library: {}, count: 8 }).success).toBe(true)
+    expect(physicalMediaStockSchema.safeParse({ library: {}, count: "all" }).success).toBe(true)
+    expect(physicalMediaStockSchema.safeParse({ library: {} }).success).toBe(true)
+    expect(physicalMediaStockSchema.safeParse({ library: {}, count: 0 }).success).toBe(false)
+    expect(physicalMediaStockSchema.safeParse({ library: {}, count: 9 }).success).toBe(false)
+    expect(physicalMediaStockSchema.safeParse({ library: {}, count: "some" }).success).toBe(false)
+  })
 })
 
 describe("validateRoomShopRequest with picks", () => {

@@ -26,6 +26,7 @@ import {
   type TripOutcome,
   type TripSite,
 } from "@repo/road-trip-map"
+import { DEFAULT_PHYSICAL_MEDIA_OFFER_COUNT } from "@repo/types"
 import { trackLayout, type TrackRow } from "./branchesDraft"
 import { boardEntriesForLane, rejoinMileForRow, segmentHeightPx } from "./tripBoardModel"
 import {
@@ -917,6 +918,13 @@ function renderSiteCard(
           .join("")
         recLines.push(`<li><strong>Record picks:</strong><ul>${pickItems}</ul></li>`)
       }
+      const recordCount = "count" in pm ? pm.count : undefined
+      const sample = recordCount ?? DEFAULT_PHYSICAL_MEDIA_OFFER_COUNT
+      const countLabel =
+        recordCount === "all"
+          ? "every record in the bin"
+          : `${sample} distinct pick${sample === 1 ? "" : "s"} per traveler`
+      recLines.push(`<li><strong>Record sample:</strong> ${esc(countLabel)}</li>`)
       if (recLines.length > 0) {
         shopParts.push(`<ul>${recLines.join("")}</ul>`)
       }

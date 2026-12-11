@@ -10,7 +10,12 @@ import type {
   ShopOffer,
   User,
 } from "@repo/types"
-import { ITEM_SHOPS_SESSION_STORAGE_KEYS, resolveSlotPool, slotPoolFullMessage } from "@repo/types"
+import {
+  DEFAULT_PHYSICAL_MEDIA_OFFER_COUNT,
+  ITEM_SHOPS_SESSION_STORAGE_KEYS,
+  resolveSlotPool,
+  slotPoolFullMessage,
+} from "@repo/types"
 import type { ShopTransactionResult } from "./ShopHelper"
 import {
   DEFAULT_RARITY_WEIGHTS,
@@ -37,6 +42,17 @@ const KEYS = ITEM_SHOPS_SESSION_STORAGE_KEYS
 
 /** Shop id prefix for a composed room shop: custom offers and/or a record bin (ADR 0222). */
 export const ROOM_SHOP_ID_PREFIX = "room-shop:"
+
+/**
+ * How many catalog items to put on a visit from `availableItems` (ADR 0267).
+ * Physical-media stock may set a sample size or `"all"`; omitted stays 3.
+ */
+function resolveCatalogOfferCount(shop: ShopCatalogEntry): number | "all" {
+  const count = shop.physicalMedia?.count
+  if (count === "all") return "all"
+  if (typeof count === "number") return count
+  return DEFAULT_PHYSICAL_MEDIA_OFFER_COUNT
+}
 
 /**
  * Per-user ephemeral shopping rounds + weighted offers.
@@ -160,14 +176,32 @@ export class ShoppingSessionHelper {
     await this.context.storage.del(KEYS.INSTANCES)
     await this.setActive(true)
     const now = Date.now()
+    const pool = this.resolveAssignmentPool(eligibleShops)
+    // One full shelf for everyone (ADR 0267): build the catalog half once, clone
+    // per user so purchases stay independent (ADR 0049).
+    const sharedShop =
+      pool.length === 1 && resolveCatalogOfferCount(pool[0]!) === "all" ? pool[0]! : null
+    const sharedCatalog = sharedShop
+      ? await this.buildCatalogInstance(sharedShop, now)
+      : null
     for (const u of users) {
-      await this.assignInstanceForUserId(u.userId, now, eligibleShops, extraOffers, sample)
+      if (sharedShop && sharedCatalog) {
+        await this.finishAssignFromCatalogTemplate(
+          u.userId,
+          sharedShop,
+          sharedCatalog,
+          extraOffers,
+          sample,
+        )
+      } else {
+        await this.assignInstanceForUserId(u.userId, now, eligibleShops, extraOffers, sample)
+      }
     }
   }
 
   /**
-   * Picks a rarity-weighted shop, 3 weighted offers (duplicates allowed), appends
-   * any `extraOffers`, persists, DMs the user.
+   * Picks a rarity-weighted shop, samples catalog offers, appends any
+   * `extraOffers`, persists, DMs the user.
    *
    * @param eligibleShops - Same semantics as {@link startSession}.
    */
@@ -186,7 +220,43 @@ export class ShoppingSessionHelper {
     if (!shop) {
       throw new Error(`[${this.pluginName}] No shops defined.`)
     }
-    const shortIds = this.sampleOfferShortIds(shop, 3)
+    const catalog = await this.buildCatalogInstance(shop, openedAt)
+    await this.finishAssignFromCatalogTemplate(userId, shop, catalog, extraOffers, sample)
+  }
+
+  /** Catalog half of a visit: sampled or full-shelf offers, before custom extras. */
+  private async buildCatalogInstance(
+    shop: ShopCatalogEntry,
+    openedAt: number,
+  ): Promise<ShoppingSessionInstance> {
+    const shortIds = this.sampleOfferShortIds(shop, resolveCatalogOfferCount(shop))
+    const session = await this.context.game.getActiveSession()
+    const instance = buildShoppingInstance(
+      shop,
+      shortIds,
+      this.catalogMap,
+      openedAt,
+      this.hooks,
+      session?.config?.economy,
+    )
+    const displayMessage = (
+      shop.openingMessage ?? "{{shopName}} is now open for business!"
+    ).replace(/\{\{shopName\}\}/g, shop.name)
+    instance.openingMessage = displayMessage
+    return instance
+  }
+
+  /**
+   * Clone a catalog template, append extras, persist, and DM. Cloning keeps
+   * per-user sold-out flags when several travelers share one `"all"` shelf.
+   */
+  private async finishAssignFromCatalogTemplate(
+    userId: string,
+    shop: ShopCatalogEntry,
+    catalogTemplate: ShoppingSessionInstance,
+    extraOffers: readonly ShoppingExtraOffer[],
+    sample?: RoomShopSample,
+  ): Promise<void> {
     const session = await this.context.game.getActiveSession()
     const room = await this.context.getRoom()
     const offerOpts = {
@@ -197,14 +267,7 @@ export class ShoppingSessionHelper {
       ...(sample ? { sample } : {}),
     }
     const instance = appendExtraOffers(
-      buildShoppingInstance(
-        shop,
-        shortIds,
-        this.catalogMap,
-        openedAt,
-        this.hooks,
-        session?.config?.economy,
-      ),
+      structuredClone(catalogTemplate),
       extraOffers,
       session?.config?.economy,
       offerOpts,
@@ -216,10 +279,7 @@ export class ShoppingSessionHelper {
       for (const extra of listed) overrides[extra.definition.shortId] = extra.basePrice
       if (Object.keys(overrides).length > 0) instance.listedPriceOverrides = overrides
     }
-    const displayMessage = (
-      shop.openingMessage ?? "{{shopName}} is now open for business!"
-    ).replace(/\{\{shopName\}\}/g, shop.name)
-    instance.openingMessage = displayMessage
+    const displayMessage = instance.openingMessage ?? shop.name
     await this.persistInstance(userId, instance)
     if (shop.postOpeningMessage === false) return
     await this.context.api.sendUserSystemMessage(
@@ -249,7 +309,10 @@ export class ShoppingSessionHelper {
     return this.shopCatalog
   }
 
-  private sampleOfferShortIds(shop: ShopCatalogEntry, count: number): string[] {
+  private sampleOfferShortIds(
+    shop: ShopCatalogEntry,
+    count: number | "all",
+  ): string[] {
     const candidates: WeightedCandidate[] = shop.availableItems.map((ai) => {
       const entry = this.catalogMap.get(ai.shortId)
       if (!entry) {
@@ -261,6 +324,10 @@ export class ShoppingSessionHelper {
     })
     if (candidates.length === 0) {
       return []
+    }
+    // Full shelf, authored order — every traveler sees the same list (ADR 0267).
+    if (count === "all") {
+      return candidates.map((c) => c.shortId)
     }
     if (shop.distinctOffers) {
       return pickWeightedDistinctShortIds(candidates, count)

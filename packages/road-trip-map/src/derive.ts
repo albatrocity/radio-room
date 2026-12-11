@@ -68,13 +68,16 @@ export type SiteShopRequest = { offers?: SiteShopOffer[]; physicalMedia?: Physic
 
 /**
  * A site's bin as authored: the stock shape, or a pre-picks top-level library
- * filter (lifted on parse). Studio drafts can hold either.
+ * filter (lifted on parse). Studio drafts can hold either. `count` alone is
+ * still stock (ADR 0267), not a library filter.
  */
 export function physicalMediaStockOf(
   value: PhysicalMediaStock | PhysicalMediaCarry | undefined,
 ): PhysicalMediaStock | undefined {
   if (!value) return undefined
-  if ("library" in value || "picks" in value) return value as PhysicalMediaStock
+  if ("library" in value || "picks" in value || "count" in value) {
+    return value as PhysicalMediaStock
+  }
   return { library: value as PhysicalMediaCarry }
 }
 

@@ -522,6 +522,108 @@ describe("ShoppingSessionHelper custom offers", () => {
   })
 })
 
+describe("ShoppingSessionHelper physical media offer count (ADR 0267)", () => {
+  const R1: ItemCatalogEntry = {
+    definition: { ...PM.definition, shortId: "pm-a", name: "LP: A", coinValue: 10 },
+  }
+  const R2: ItemCatalogEntry = {
+    definition: { ...PM.definition, shortId: "pm-b", name: "LP: B", coinValue: 10 },
+  }
+  const R3: ItemCatalogEntry = {
+    definition: { ...PM.definition, shortId: "pm-c", name: "LP: C", coinValue: 10 },
+  }
+  const R4: ItemCatalogEntry = {
+    definition: { ...PM.definition, shortId: "pm-d", name: "LP: D", coinValue: 10 },
+  }
+  const catalog = [R1, R2, R3, R4]
+  const availableItems = catalog.map((e) => ({
+    shortId: e.definition.shortId,
+    coinValue: e.definition.coinValue ?? 10,
+  }))
+
+  async function assignedShortIds(shop: ShopCatalogEntry): Promise<string[]> {
+    const { context } = makeContext()
+    const helper = new ShoppingSessionHelper("item-shops", context, catalog, [shop])
+    await helper.assignInstanceForUserId("u1")
+    const raw = (context.storage.hset as ReturnType<typeof vi.fn>).mock.calls[0]![2] as string
+    return (JSON.parse(raw) as { offers: ShopOffer[] }).offers.map((o) => o.shortId)
+  }
+
+  it("draws one record when physicalMedia.count is 1", async () => {
+    const shop: ShopCatalogEntry = {
+      ...SHOP,
+      availableItems,
+      distinctOffers: true,
+      physicalMedia: { library: {}, count: 1 },
+    }
+    expect(await assignedShortIds(shop)).toHaveLength(1)
+  })
+
+  it("still draws three when count is omitted", async () => {
+    const shop: ShopCatalogEntry = {
+      ...SHOP,
+      availableItems,
+      distinctOffers: true,
+      physicalMedia: { library: {} },
+    }
+    expect(await assignedShortIds(shop)).toHaveLength(3)
+  })
+
+  it("lists every available record in shelf order when count is all", async () => {
+    const shop: ShopCatalogEntry = {
+      ...SHOP,
+      availableItems,
+      distinctOffers: true,
+      physicalMedia: { library: {}, count: "all" },
+    }
+    expect(await assignedShortIds(shop)).toEqual(["pm-a", "pm-b", "pm-c", "pm-d"])
+  })
+
+  it("builds an all-shelf once for the round and keeps purchases per user", async () => {
+    const decorateOffer = vi.fn((entry: ItemCatalogEntry, basePrice: number) => ({
+      price: basePrice,
+      condition: "mint" as const,
+    }))
+    const shop: ShopCatalogEntry = {
+      ...SHOP,
+      availableItems,
+      distinctOffers: true,
+      physicalMedia: { library: {}, count: "all" },
+      postOpeningMessage: false,
+    }
+    const { context } = makeContext()
+    const helper = new ShoppingSessionHelper("item-shops", context, catalog, [shop], {
+      hooks: { decorateOffer },
+    })
+    await helper.startSession([{ userId: "u1" }, { userId: "u2" }], [shop])
+    // One catalog build → decorate once per shelf row, not once per user.
+    expect(decorateOffer).toHaveBeenCalledTimes(4)
+    expect((context.storage.hset as ReturnType<typeof vi.fn>).mock.calls).toHaveLength(2)
+
+    const rawByUser = Object.fromEntries(
+      (context.storage.hset as ReturnType<typeof vi.fn>).mock.calls.map(
+        ([, userId, raw]) => [userId as string, raw as string],
+      ),
+    )
+    context.storage.hget = vi.fn(async (_key: string, userId: string) => rawByUser[userId] ?? null)
+
+    const buy = await helper.purchase({ userId: "u1", username: "U" }, 0)
+    expect(buy.success).toBe(true)
+    // Persist after purchase updates u1's field.
+    const last = (context.storage.hset as ReturnType<typeof vi.fn>).mock.calls.at(-1) as [
+      string,
+      string,
+      string,
+    ]
+    rawByUser[last[1]] = last[2]
+
+    const u1 = JSON.parse(rawByUser.u1!) as { offers: ShopOffer[] }
+    const u2 = JSON.parse(rawByUser.u2!) as { offers: ShopOffer[] }
+    expect(u1.offers[0]?.available).toBe(false)
+    expect(u2.offers[0]?.available).toBe(true)
+  })
+})
+
 describe("ShoppingSessionHelper opening DMs", () => {
   it("forwards openingMessageMeta on the private system message", async () => {
     const { context } = makeContext()

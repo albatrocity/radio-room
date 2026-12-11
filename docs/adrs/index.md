@@ -227,9 +227,9 @@ This directory contains Architectural Decision Records (ADRs) for the Listening 
 | [0219](0219-trip-timeline-room-export.md) | Trip timeline in the room export | Accepted |
 | [0220](0220-site-narrative-chat.md) | Site narrative is chat prose, not a road sign | Accepted (arrival order amendment 2026-10-19). Amended by [0238](0238-site-system-message.md) (arrival and departure render as `site` messages) |
 | [0221](0221-game-studio-trip-simulator.md) | Game Studio trip simulator steps the pure trip runtime (`TripSim.stepNext`, `@repo/plugin-road-trip/sim`, `POST /trip-sim`) | Accepted (shop rounds amendment 2026-10-19) |
-| [0222](0222-physical-media-carry.md) | Physical media carry (`{ formats?, genres? }`) on trip site services and shop entries; record genres from Navidrome; trips stop naming catalog shops (partially supersedes 0214, 0215) | Accepted (amended by [0224](0224-record-picks.md): the carry moves under `library`) |
+| [0222](0222-physical-media-carry.md) | Physical media carry (`{ formats?, genres? }`) on trip site services and shop entries; record genres from Navidrome; trips stop naming catalog shops (partially supersedes 0214, 0215) | Accepted (amended by [0224](0224-record-picks.md): the carry moves under `library`; amended by [0267](0267-physical-media-offer-count.md): optional `count`) |
 | [0223](0223-van-shared-playback-formats.md) | The van shares playback formats while a trip map is loaded (`tuning.vanPlayback`, `shopAccess.setSharedPlayback`; amends 0160) | Accepted |
-| [0224](0224-record-picks.md) | Record picks: designer-chosen albums from any source (`PhysicalMediaPick`, `PhysicalMediaStock` = `library` carry + `picks`), track-scoped `grantMetadataSourceAccess` (`trackId`), `getAlbumTrackIds` (amends 0088, 0222) | Accepted. Decision 10 partially superseded by [0230](0230-studio-navidrome-snapshot.md) |
+| [0224](0224-record-picks.md) | Record picks: designer-chosen albums from any source (`PhysicalMediaPick`, `PhysicalMediaStock` = `library` carry + `picks`), track-scoped `grantMetadataSourceAccess` (`trackId`), `getAlbumTrackIds` (amends 0088, 0222) | Accepted. Decision 10 partially superseded by [0230](0230-studio-navidrome-snapshot.md). Amended by [0267](0267-physical-media-offer-count.md) (`count`) |
 | [0225](0225-pull-off-sign-hold.md) | Pulling off holds signs and skip polls for sites within 3 mi past the stop until the van leaves (`pullOffHold`; amends 0213) | Accepted |
 | [0226](0226-system-message-actions-and-theme-icons.md) | System message `meta.action` button (game modal tab target via `navigateToTarget`), Lucide names in `meta.icon`, poll theme `optionIcon` (amends 0216) | Accepted |
 | [0227](0227-road-trip-van-motion-and-refill-window.md) | Room-scoped `roadTripVanMotionMachine` for van flourishes; `TripStore.fuel.refill` window animates the gauge during refuels | Accepted |
@@ -272,6 +272,7 @@ This directory contains Architectural Decision Records (ADRs) for the Listening 
 | [0264](0264-browser-navidrome-sqlite.md) | Hosted maps open a designer-picked navidrome.db in-browser via sql.js; shared `@repo/navidrome-db` queries (amends 0230 / 0263) | Accepted |
 | [0265](0265-trip-character-cap.md) | Trip character roster cap is 24 (`TRIP_CHARACTERS_MAX`; amends [0254](0254-site-dialogue.md) decision 1) | Accepted |
 | [0266](0266-show-segment-trip-map.md) | Show-segment hosted Trip Map attachment (`trip_map_id` on placement; activation calls `loadMap`; amends [0263](0263-hosted-trip-maps.md) paste-only handoff) | Accepted |
+| [0267](0267-physical-media-offer-count.md) | Per-stop physical media offer count (`count` 1–8 or `"all"` on stock; omitted draws 3) | Accepted |
 
 ## Creating a New ADR
 

@@ -174,9 +174,10 @@ export const siteServicesSchema = z.object({
   /** A Mechanic: Engine Failure tows here (M4). */
   mechanic: z.literal(true).optional(),
   /**
-   * The record bin (ADR 0222, 0224): designer `picks` plus, with `library`,
-   * derived records matching its formats and genres (`library: {}` = every
-   * record). Each traveler sees 3, beside the site's `shop.offers`.
+   * The record bin (ADR 0222, 0224, 0267): designer `picks` plus, with
+   * `library`, derived records matching its formats and genres
+   * (`library: {}` = every record). Optional `count` (1–8 or `"all"`) is how
+   * many each traveler sees; omitted draws 3. Beside the site's `shop.offers`.
    */
   physicalMedia: z
     .union([

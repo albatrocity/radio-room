@@ -14,11 +14,14 @@ import {
 } from "@chakra-ui/react"
 import { physicalMediaStockOf } from "@repo/road-trip-map"
 import {
+  DEFAULT_PHYSICAL_MEDIA_OFFER_COUNT,
+  MAX_PHYSICAL_MEDIA_OFFER_COUNT,
   MAX_RECORD_PICKS,
   normalizeGenres,
   PHYSICAL_MEDIA_FORMATS,
   type PhysicalMediaCarry,
   type PhysicalMediaFormat,
+  type PhysicalMediaOfferCount,
   type PhysicalMediaPick,
   type PhysicalMediaStock,
 } from "@repo/types"
@@ -49,18 +52,23 @@ const SEARCH_DEBOUNCE_MS = 300
 const SPOTIFY_ALBUM_LINK = /(open\.spotify\.com\/(?:intl-[a-z-]+\/)?album\/|spotify:album:)/i
 
 /**
- * "Sells physical media" under a site's Services (ADR 0222, 0224): records from
- * the room's library, narrowed by format and genre, plus picked albums.
+ * "Sells physical media" under a site's Services (ADR 0222, 0224, 0267): records
+ * from the room's library, narrowed by format and genre, plus picked albums.
+ * Optional `count` sets how many each traveler sees (sample or the full bin).
  */
 export function TripPhysicalMediaService({ stock: authored, onChange }: Props) {
   const stock = physicalMediaStockOf(authored)
   const library = stock?.library
   const picks = stock?.picks ?? []
+  const count = stock?.count
 
   const update = (next: PhysicalMediaStock) =>
     onChange({
       ...(next.library ? { library: next.library } : {}),
       ...(next.picks?.length ? { picks: next.picks } : {}),
+      ...(next.count !== undefined && next.count !== DEFAULT_PHYSICAL_MEDIA_OFFER_COUNT
+        ? { count: next.count }
+        : {}),
     })
 
   return (
@@ -80,21 +88,108 @@ export function TripPhysicalMediaService({ stock: authored, onChange }: Props) {
         <Stack gap="3" ps="6">
           <LibraryBin
             library={library}
-            onChange={(next) => update({ picks, ...(next ? { library: next } : {}) })}
+            onChange={(next) =>
+              update({ picks, count, ...(next ? { library: next } : {}) })
+            }
           />
-          <PickedAlbums picks={picks} onChange={(next) => update({ library, picks: next })} />
+          <PickedAlbums
+            picks={picks}
+            onChange={(next) => update({ library, picks: next, count })}
+          />
+          <OfferCountControl
+            count={count}
+            onChange={(next) => update({ library, picks, ...(next !== undefined ? { count: next } : {}) })}
+          />
           {!library && picks.length === 0 ? (
             <Text fontSize="xs" color="orange.fg">
               Sells nothing yet: sell from the library or pick some albums.
             </Text>
           ) : (
-            <Text fontSize="xs" color="fg.muted">
-              Each traveler sees 3 records drawn from both. Other goods go under Shop.
+            <Text
+              fontSize="xs"
+              color={
+                count === "all" &&
+                library &&
+                (library.formats?.length ?? 0) === 0 &&
+                (library.genres?.length ?? 0) === 0
+                  ? "orange.fg"
+                  : "fg.muted"
+              }
+            >
+              {count === "all"
+                ? library &&
+                  (library.formats?.length ?? 0) === 0 &&
+                  (library.genres?.length ?? 0) === 0
+                  ? "Each traveler sees every record in the room's library. Narrow formats or genres if that shelf should stay small. Other goods go under Shop."
+                  : "Each traveler sees every record in the bin. Other goods go under Shop."
+                : `Each traveler sees ${count ?? DEFAULT_PHYSICAL_MEDIA_OFFER_COUNT} record${
+                    (count ?? DEFAULT_PHYSICAL_MEDIA_OFFER_COUNT) === 1 ? "" : "s"
+                  } drawn from both. Other goods go under Shop.`}
             </Text>
           )}
         </Stack>
       ) : null}
     </Stack>
+  )
+}
+
+function OfferCountControl({
+  count,
+  onChange,
+}: {
+  count: PhysicalMediaOfferCount | undefined
+  onChange: (count: PhysicalMediaOfferCount | undefined) => void
+}) {
+  const mode = count === "all" ? "all" : "sample"
+  const sample =
+    typeof count === "number" ? count : DEFAULT_PHYSICAL_MEDIA_OFFER_COUNT
+
+  return (
+    <HStack gap="3" align="end" flexWrap="wrap">
+      <Field.Root maxW="160px">
+        <Field.Label fontSize="xs">Records each traveler sees</Field.Label>
+        <NativeSelect.Root size="xs">
+          <NativeSelect.Field
+            aria-label="Record offer mode"
+            value={mode}
+            onChange={(e) => {
+              if (e.target.value === "all") {
+                onChange("all")
+                return
+              }
+              onChange(
+                sample === DEFAULT_PHYSICAL_MEDIA_OFFER_COUNT ? undefined : sample,
+              )
+            }}
+          >
+            <option value="sample">Sample</option>
+            <option value="all">Every record</option>
+          </NativeSelect.Field>
+          <NativeSelect.Indicator />
+        </NativeSelect.Root>
+      </Field.Root>
+      {mode === "sample" ? (
+        <Field.Root maxW="90px">
+          <Field.Label fontSize="xs">Picks</Field.Label>
+          <Input
+            size="xs"
+            type="number"
+            min={1}
+            max={MAX_PHYSICAL_MEDIA_OFFER_COUNT}
+            value={sample}
+            onChange={(e) => {
+              const n = Number(e.target.value)
+              if (!Number.isFinite(n)) return
+              const next = Math.min(
+                MAX_PHYSICAL_MEDIA_OFFER_COUNT,
+                Math.max(1, Math.round(n)),
+              )
+              onChange(next === DEFAULT_PHYSICAL_MEDIA_OFFER_COUNT ? undefined : next)
+            }}
+          />
+        </Field.Root>
+      ) : null}
+    </HStack>
   )
 }
 

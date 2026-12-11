@@ -151,9 +151,10 @@ export type ShopCatalogEntry = {
    */
   distinctOffers?: boolean
   /**
-   * The record bin this shop stocks beside `availableItems` (ADR 0222, 0224):
-   * designer picks plus, with `library`, matching derived records
-   * (`library: {}` = every record). Omitted = none.
+   * The record bin this shop stocks beside `availableItems` (ADR 0222, 0224,
+   * 0267): designer picks plus, with `library`, matching derived records
+   * (`library: {}` = every record). Optional `count` (1–8 or `"all"`) is how
+   * many each traveler sees; omitted draws 3. Omitted stock = none.
    */
   physicalMedia?: PhysicalMediaStock
   /** Called after a successful purchase. Use for shop-specific follow-up behaviors. */

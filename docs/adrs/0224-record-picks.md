@@ -1,7 +1,7 @@
 # 0224. Record picks: designer-chosen albums from any source as Physical Media
 
 **Date:** 2026-10-19
-**Status:** Accepted. Decision 10 partially superseded by [0230](0230-studio-navidrome-snapshot.md) (live or `navidrome.db` for Game Studio local lookups).
+**Status:** Accepted. Decision 10 partially superseded by [0230](0230-studio-navidrome-snapshot.md) (live or `navidrome.db` for Game Studio local lookups). Amended by [0267](0267-physical-media-offer-count.md): optional `count` on stock (1–8 or `"all"`) replaces the fixed 3-record draw in decision 3.
 
 ## Context
 
@@ -18,7 +18,7 @@ This matters most in bridge rooms where Spotify is `restricted` ([0088](0088-met
    - `library` is the unchanged 0222 filter; `library: {}` sells every derived record.
    - The stock replaces the bare carry everywhere: `ShopCatalogEntry.physicalMedia`, site `services.physicalMedia`, `OpenRoomShopRequest`, `ValidateShopRequest` and `RoomShopScope`.
    - The trip map parser lifts a legacy top-level `{ formats, genres }` into `library`. Trips haven't shipped, so there's no `schemaVersion` bump.
-3. **Picks pool with library records.** `withPhysicalMediaStock` appends the matched library records and the stockable picks into one pool with `distinctOffers`, so each traveler sees 3 distinct records from both halves.
+3. **Picks pool with library records.** `withPhysicalMediaStock` appends the matched library records and the stockable picks into one pool with `distinctOffers`. Each traveler sees `count` distinct records from both halves (1–8 or `"all"`; omitted draws 3 — [0267](0267-physical-media-offer-count.md)).
    - A pick stocks only when its source is in the room's `listMetadataSources` and it resolved.
    - Code-defined shops in `packages/plugin-item-shops/shops` can declare `physicalMedia` with picks the same way. Their picks register at `register` and after each library refresh.
 4. **Resolution.** `resolvePick` handles each source differently:

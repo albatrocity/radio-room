@@ -28,6 +28,7 @@ import {
   type TripMapIssue,
   type TripSite,
 } from "@repo/road-trip-map"
+import { DEFAULT_PHYSICAL_MEDIA_OFFER_COUNT } from "@repo/types"
 import {
   buildTripStore,
   conditionFacts,
@@ -609,6 +610,13 @@ function ShopSidebar({ room }: { room: TripSimRoom }) {
           {request?.physicalMedia ? (() => {
             const picks =
               physicalMedia && "picks" in physicalMedia ? physicalMedia.picks : undefined
+            const recordCount =
+              physicalMedia && "count" in physicalMedia ? physicalMedia.count : undefined
+            const sample = recordCount ?? DEFAULT_PHYSICAL_MEDIA_OFFER_COUNT
+            const countLabel =
+              recordCount === "all"
+                ? "every record"
+                : `${sample} record${sample === 1 ? "" : "s"} each`
             return (
               <Stack gap="1">
                 <Text fontSize="xs" color="fg.muted">
@@ -617,6 +625,7 @@ function ShopSidebar({ room }: { room: TripSimRoom }) {
                   {picks?.length
                     ? `${physicalMedia?.library ? " +" : ""} ${picks.length} pick${picks.length === 1 ? "" : "s"}`
                     : ""}
+                  {` · ${countLabel}`}
                   {shopScale !== 1 ? " (prices follow the stay scale)" : ""}
                 </Text>
                 {picks && picks.length > 0 ? <RecordPicksList picks={picks} /> : null}

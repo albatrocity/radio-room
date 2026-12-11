@@ -109,6 +109,24 @@ export type PickableRecordSource = (typeof PICKABLE_RECORD_SOURCES)[number]
 export const MAX_RECORD_PICKS = 24
 
 /**
+ * How many distinct records each traveler sees from a bin when `count` is
+ * omitted (ADR 0267).
+ */
+export const DEFAULT_PHYSICAL_MEDIA_OFFER_COUNT = 3
+
+/** Most records a per-traveler sample can draw from a bin (ADR 0267). */
+export const MAX_PHYSICAL_MEDIA_OFFER_COUNT = 8
+
+/**
+ * How many records each traveler is offered from a bin (ADR 0267): a sample
+ * size, or `"all"` for the whole shelf. Omitted means
+ * {@link DEFAULT_PHYSICAL_MEDIA_OFFER_COUNT}.
+ */
+export type PhysicalMediaOfferCount =
+  | number
+  | "all"
+
+/**
  * One designer-chosen album, snapshotted when picked (ADR 0224). The same shape
  * for every source: `source` is a metadata source id and `id` is the album id
  * there. A `local` pick re-resolves against the room's library by id, then by
@@ -129,12 +147,16 @@ export type PhysicalMediaPick = {
 }
 
 /**
- * What a shop or trip site's record bin holds (ADR 0224): designer picks plus,
- * when `library` is set, the derived records that carry matches (`{}` = all).
+ * What a shop or trip site's record bin holds (ADR 0224, 0267): designer picks
+ * plus, when `library` is set, the derived records that carry matches
+ * (`{}` = all). Optional `count` is how many distinct records each traveler
+ * sees (1–8 or `"all"`); omitted draws {@link DEFAULT_PHYSICAL_MEDIA_OFFER_COUNT}.
  */
 export type PhysicalMediaStock = {
   library?: PhysicalMediaCarry
   picks?: PhysicalMediaPick[]
+  /** Per-traveler record draw size, or the full bin (ADR 0267). */
+  count?: PhysicalMediaOfferCount
 }
 
 /** A source-tagged album, e.g. `{ sourceId: "spotify", albumId }`. */

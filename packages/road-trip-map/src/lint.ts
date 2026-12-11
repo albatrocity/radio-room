@@ -276,6 +276,15 @@ export function lintTripMap(map: TripMap, deps: LintTripMapDeps = {}): TripMapIs
         })
       }
     }
+    if (unboundedAllRecordShelf(site.services?.physicalMedia)) {
+      issues.push({
+        severity: "warning",
+        code: "all-records-unbounded",
+        message: `${site.name} lists every record in the room's library for each traveler; narrow the library filter or use picks if that shelf should stay small.`,
+        path: `sites.${index}.services.physicalMedia.count`,
+        siteId: site.id,
+      })
+    }
     if (site.shop?.sample && offers.length === 0) {
       issues.push({
         severity: "error",
@@ -1045,4 +1054,14 @@ function soldFormats(stock: PhysicalMediaStock | undefined): PhysicalMediaFormat
     if (pick.format) sold.add(pick.format)
   }
   return PHYSICAL_MEDIA_FORMATS.filter((format) => sold.has(format))
+}
+
+/**
+ * `count: "all"` with a library filter that matches every derived record
+ * (no formats or genres). Authors can still ship it; warn about shelf size
+ * (ADR 0267).
+ */
+function unboundedAllRecordShelf(stock: PhysicalMediaStock | undefined): boolean {
+  if (!stock || stock.count !== "all" || !stock.library) return false
+  return (stock.library.formats?.length ?? 0) === 0 && (stock.library.genres?.length ?? 0) === 0
 }
