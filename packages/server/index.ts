@@ -63,6 +63,11 @@ import {
 import { getTrackStatsHandler } from "./controllers/trackStatsController"
 import { getPublicReadyShowById, getPublicReadyShows } from "./routes/publicSchedulingRoutes"
 import { createSchedulingRouter, getSchedulingShowByIdHandler } from "./routes/schedulingRouter"
+import { createMapsRouter } from "./routes/mapsRouter"
+import {
+  mapAssetStatusHandler,
+  publishMapAssetHandler,
+} from "./controllers/mapAssetsController"
 import {
   confirmNewsletterHandler,
   confirmNewsletterPageHandler,
@@ -190,6 +195,7 @@ export class RadioRoomServer {
                   .filter(Boolean)
               : []),
             ...(process.env.SCHEDULER_URL ? [process.env.SCHEDULER_URL] : []),
+            ...(process.env.MAPS_URL ? [process.env.MAPS_URL] : []),
             ...LOCAL_REMOTE_CORS_ORIGINS,
           ],
           credentials: true,
@@ -209,10 +215,19 @@ export class RadioRoomServer {
     )
 
     this.app
-      .use(express.json())
       .use(cookieParser())
       .use(this.sessionMiddleware)
       .use(createContextMiddleware(this.context))
+      // Map art publish needs a raw body before express.json (ADR 0263).
+      .get("/api/maps/assets", requireAdmin ?? noopMiddleware, mapAssetStatusHandler)
+      .post(
+        "/api/maps/assets",
+        requireAdmin ?? noopMiddleware,
+        express.raw({ type: "*/*", limit: "20mb" }),
+        publishMapAssetHandler,
+      )
+      // 1 MB so an 800 KB trip map JSON body is accepted (ADR 0215 / 0263).
+      .use(express.json({ limit: "1mb" }))
       .get("/me", me)
       .get("/rooms/", requireAdmin ?? noopMiddleware, findRooms)
       .get("/rooms/all", findAllRooms)
@@ -318,6 +333,8 @@ export class RadioRoomServer {
       .get("/api/scheduling/shows/:id", schedulingShowReadAuth, getSchedulingShowByIdHandler)
       // Scheduling API (admin-only)
       .use("/api/scheduling", requireAdmin ?? noopMiddleware, createSchedulingRouter())
+      // Hosted trip maps (admin-only, ADR 0263)
+      .use("/api/maps", requireAdmin ?? noopMiddleware, createMapsRouter())
       // Newsletter public routes
       .get("/api/newsletter/form-token", newsletterFormTokenHandler)
       .post("/api/newsletter/subscribe", subscribeNewsletterHandler)

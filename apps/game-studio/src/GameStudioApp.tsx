@@ -9,23 +9,27 @@ import { TripSimPage } from "./components/tripSim/TripSimPage"
 import { useStudioBootstrap } from "./hooks/useStudioBootstrap"
 import { useStudioPage } from "./hooks/useStudioPage"
 import { connectStudioBridge, connectStudioBridgeControl } from "./studio/bridgeClient"
+import { isMapsMode } from "./studio/studioMode"
 import { startModifierTicker, stopModifierTicker } from "./studio/studioEnvironment"
 
 /**
- * Studio shell. The sandbox, bridge sync, and modifier ticker live here so the
- * Room UI preview stays connected while another page is open.
+ * Studio shell. Locally, the sandbox, bridge sync, and modifier ticker keep the
+ * Room UI preview connected. Hosted maps mode (ADR 0263) only shows the editor
+ * and trip sim.
  */
 export function GameStudioApp() {
   const boot = useStudioBootstrap()
   const page = useStudioPage()
+  const mapsMode = isMapsMode()
 
   useEffect(() => {
+    if (mapsMode) return
     startModifierTicker()
     return () => stopModifierTicker()
-  }, [])
+  }, [mapsMode])
 
   useEffect(() => {
-    if (!boot) return
+    if (mapsMode || !boot) return
     const url = import.meta.env.VITE_STUDIO_BRIDGE_URL ?? "http://127.0.0.1:3099"
     const sync = connectStudioBridge(boot.room, url)
     // Re-send the sandbox whenever the bridge (re)connects, e.g. after `tsx watch` restarts it.
@@ -36,7 +40,7 @@ export function GameStudioApp() {
       sync.stop()
       unsubControl()
     }
-  }, [boot])
+  }, [boot, mapsMode])
 
   return (
     <Box minH="100dvh" py="6">
@@ -47,6 +51,8 @@ export function GameStudioApp() {
             <TripMapEditor />
           ) : page === "trip-sim" ? (
             <TripSimPage />
+          ) : mapsMode ? (
+            <TripMapEditor />
           ) : (
             <SandboxPage boot={boot} />
           )}

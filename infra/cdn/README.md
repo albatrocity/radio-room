@@ -71,7 +71,7 @@ Reuse the same `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` from the SES sender
 1. **PUTs** via presigned URLs (newsletter images, music uploads), and/or
 2. **GETs** CDN assets that the web app decodes in-browser (`fetch` / Web Audio — see [ADR 0173](../../docs/adrs/0173-asset-cdn-cors-for-browser-decoded-media.md)). Plugin sound effects play through an `HTMLAudioElement` and do not need CORS to be heard.
 
-Defaults include local web app (`http://127.0.0.1:8000`, `http://localhost:8000`), local scheduler (`http://127.0.0.1:8001`, `http://localhost:8001`), and production (`https://listeningroom.club`, `https://scheduler.listeningroom.club`). A missing origin makes the browser OPTIONS preflight return **403** (upload) or omit `Access-Control-Allow-Origin` on CDN GETs (Web Audio decode fails).
+Defaults include local web app (`http://127.0.0.1:8000`, `http://localhost:8000`), local scheduler (`http://127.0.0.1:8001`, `http://localhost:8001`), local Game Studio (`:8005`), and production (`https://listeningroom.club`, `https://scheduler.listeningroom.club`, `https://maps.listeningroom.club`). A missing origin makes the browser OPTIONS preflight return **403** (upload) or omit `Access-Control-Allow-Origin` on CDN GETs (Web Audio decode fails).
 
 ## Private music uploads (`uploads/`)
 

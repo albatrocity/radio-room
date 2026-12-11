@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react"
+import { isMapsMode } from "../studio/studioMode"
 
 export type StudioPage = "sandbox" | "trip-maps" | "trip-sim"
 
@@ -15,6 +16,10 @@ export function studioPageHref(page: StudioPage): string {
 function pageFromHash(hash: string): StudioPage {
   if (hash === PAGE_HASHES["trip-maps"]) return "trip-maps"
   if (hash === PAGE_HASHES["trip-sim"]) return "trip-sim"
+  if (isMapsMode()) {
+    // Hosted app has no sandbox; empty or unknown hashes land on the editor.
+    return "trip-maps"
+  }
   return "sandbox"
 }
 

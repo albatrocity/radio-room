@@ -7,8 +7,10 @@
   "dependencies": {
     "@chakra-ui/react": "^3.36.1",
     "@emotion/react": "^11.14.0",
+    "@repo/auth": "*",
     "@repo/factories": "*",
     "@repo/game-logic": "*",
+    "@repo/map-site-assets": "*",
     "@repo/model-viewer": "*",
     "@repo/plugin-base": "*",
     "@repo/plugin-item-shops": "*",

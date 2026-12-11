@@ -26,6 +26,7 @@ cors_allowed_origins = [
   "http://localhost:8005",
   "https://listeningroom.club",
   "https://scheduler.listeningroom.club",
+  "https://maps.listeningroom.club",
 ]
 
 # Netlify personal access token (or export NETLIFY_API_TOKEN / TF_VAR_netlify_api_token)

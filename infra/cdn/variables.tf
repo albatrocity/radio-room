@@ -45,6 +45,7 @@ variable "cors_allowed_origins" {
     "https://listeningroom.club",
     "https://www.listeningroom.club",
     "https://scheduler.listeningroom.club",
+    "https://maps.listeningroom.club",
   ]
 }
 

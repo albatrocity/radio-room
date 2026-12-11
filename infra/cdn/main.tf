@@ -306,6 +306,13 @@ resource "aws_iam_user_policy" "sender_s3_put" {
         Resource = "${aws_s3_bucket.assets.arn}/*"
       },
       {
+        # HeadObject for content-addressed map art uploads from the API (ADR 0263).
+        Sid      = "GetMapSiteArt"
+        Effect   = "Allow"
+        Action   = ["s3:GetObject"]
+        Resource = "${aws_s3_bucket.assets.arn}/assets/maps/*"
+      },
+      {
         Sid      = "GetMediaObjects"
         Effect   = "Allow"
         Action   = ["s3:GetObject"]

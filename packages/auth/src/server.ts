@@ -45,6 +45,7 @@ export const auth = betterAuth({
     ...(process.env.APP_URL ? [trimOrigin(process.env.APP_URL)] : []),
     ...(process.env.API_URL ? [trimOrigin(process.env.API_URL)] : []),
     ...(process.env.SCHEDULER_URL ? [trimOrigin(process.env.SCHEDULER_URL)] : []),
+    ...(process.env.MAPS_URL ? [trimOrigin(process.env.MAPS_URL)] : []),
   ],
   emailAndPassword: { enabled: true },
   socialProviders: {

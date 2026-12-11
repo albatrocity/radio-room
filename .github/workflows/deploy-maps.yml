@@ -1,0 +1,79 @@
+name: Deploy maps site
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apps/game-studio/**"
+      - "packages/plugin-item-shops/**"
+      - "packages/plugin-road-trip/**"
+      - "packages/road-trip-map/**"
+      - "packages/game-logic/**"
+      - "packages/model-viewer/**"
+      - "packages/plugin-base/**"
+      - "packages/types/**"
+      - "packages/auth/**"
+      - "packages/map-site-assets/**"
+      - "packages/utils/**"
+      - ".github/workflows/deploy-maps.yml"
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: maps
+    env:
+      NODE_VERSION: "22.16.0"
+      AWS_REGION: ${{ vars.AWS_REGION || 'us-east-1' }}
+      VITE_STUDIO_MODE: maps
+      VITE_API_URL: https://api.listeningroom.club
+      VITE_ASSET_CDN_BASE_URL: https://cdn.listeningroom.club
+      VITE_AUTH_COOKIE_DOMAIN: .listeningroom.club
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - name: Install
+        run: npm ci --include=optional
+
+      - name: Build Game Studio (maps mode)
+        run: npm run build -w game-studio
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.MAPS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Sync hashed assets (long cache)
+        run: |
+          aws s3 sync apps/game-studio/dist "s3://${{ secrets.MAPS_S3_BUCKET }}" \
+            --delete \
+            --cache-control "public,max-age=31536000,immutable" \
+            --exclude "index.html" \
+            --exclude "*.html"
+
+      - name: Sync HTML (no cache)
+        run: |
+          aws s3 sync apps/game-studio/dist "s3://${{ secrets.MAPS_S3_BUCKET }}" \
+            --exclude "*" \
+            --include "*.html" \
+            --cache-control "public,max-age=0,must-revalidate" \
+            --content-type "text/html"
+
+      - name: Invalidate CloudFront index
+        run: |
+          aws cloudfront create-invalidation \
+            --distribution-id "${{ secrets.MAPS_CLOUDFRONT_DISTRIBUTION_ID }}" \
+            --paths "/index.html"

@@ -36,7 +36,7 @@ listening-room/
 ├── apps/
 │   ├── api/              # Express + Socket.IO server entry point
 │   ├── web/              # React frontend (Vite, XState v5, Chakra UI v3)
-│   ├── game-studio/      # Plugin/game sandbox (pairs with studio-bridge for Room UI preview)
+│   ├── game-studio/      # Plugin/game sandbox + trip editor (hosted maps mode at maps.listeningroom.club)
 │   ├── studio-bridge/    # Local stub API + Socket.IO for Game Studio → web preview (`make game-studio`)
 │   ├── scheduler/        # Show scheduling admin (Vite + React)
 │   ├── load-tester/      # Load testing CLI tool
@@ -60,12 +60,17 @@ listening-room/
 │   ├── plugin-base/       # Base class for plugins
 │   ├── plugin-config-ui/  # Shared schema-driven config forms (web + scheduler)
 │   ├── road-trip-map/     # Trip Map schema, lint, store types, van parts, trip events (incident presets + compiler), paths (maps laid flat along the van's route) + flow outline
+│   ├── map-site-assets/   # Shared sharp/GLB/sound processing for Game Studio + admin map art publish
 │   ├── model-viewer/      # GLB viewer for web + Game Studio; the only `three` importer
 │   ├── factories/         # Test factories
 │   ├── utils/             # Shared utilities
 │   ├── spotify-catalog/   # Client-credentials catalog search for the scheduler
 │   ├── eslint-config/
 │   └── typescript-config/
+│
+├── infra/
+│   ├── cdn/               # Asset CDN (S3 + CloudFront); CORS includes maps.listeningroom.club
+│   └── maps/              # Hosted trip maps static site (S3 + CloudFront + Netlify DNS)
 │
 └── docs/             # Detailed documentation
 ```

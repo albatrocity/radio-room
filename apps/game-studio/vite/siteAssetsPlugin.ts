@@ -1,17 +1,9 @@
-import { createHash } from "node:crypto"
 import type { IncomingMessage, ServerResponse } from "node:http"
 import type { Plugin } from "vite"
-import { checkSound } from "./soundAsset"
 import { rejectStudioRequest } from "./studioRequestGuard"
 
 const ROUTE = "/__studio/assets"
-const SITE_KEY_PREFIX = "assets/maps/sites/"
-const SOUND_KEY_PREFIX = "assets/maps/sounds/"
 const MAX_INPUT_BYTES = 20 * 1024 * 1024
-const MAX_MODEL_BYTES = 2 * 1024 * 1024
-const IMAGE_MAX_EDGE = 1600
-const IMAGE_QUALITY = 82
-const GLB_MAGIC = 0x46546c67
 const SETUP_HINT =
   "Uploads need AWS credentials with the map-designer policy: set AWS_PROFILE (e.g. in apps/game-studio/.env.local) and run `aws sso login`."
 
@@ -23,7 +15,7 @@ export type SiteAssetsOptions = {
   profile?: string
 }
 
-type AssetKind = "image" | "model" | "sound"
+type MapAssetKind = "image" | "model" | "sound"
 
 class HttpError extends Error {
   constructor(
@@ -32,53 +24,6 @@ class HttpError extends Error {
   ) {
     super(message)
   }
-}
-
-async function readBody(req: IncomingMessage, max: number): Promise<Buffer> {
-  const chunks: Buffer[] = []
-  let size = 0
-  for await (const chunk of req) {
-    size += (chunk as Buffer).length
-    if (size > max) throw new HttpError(413, `Uploads are limited to ${max / 1024 / 1024} MB.`)
-    chunks.push(chunk as Buffer)
-  }
-  return Buffer.concat(chunks)
-}
-
-/** Resize to fit, apply EXIF rotation, and re-encode as WebP (sharp drops metadata by default). */
-async function processImage(input: Buffer): Promise<Buffer> {
-  const { default: sharp } = await import("sharp")
-  try {
-    return await sharp(input)
-      .rotate()
-      .resize({
-        width: IMAGE_MAX_EDGE,
-        height: IMAGE_MAX_EDGE,
-        fit: "inside",
-        withoutEnlargement: true,
-      })
-      .webp({ quality: IMAGE_QUALITY })
-      .toBuffer()
-  } catch {
-    throw new HttpError(400, "That file isn't an image sharp can read (PNG, JPEG, WebP, AVIF, GIF).")
-  }
-}
-
-/** GLB header: magic `glTF`, container version 2, declared length matching the file. */
-function checkGlb(input: Buffer): Buffer {
-  if (input.length > MAX_MODEL_BYTES) {
-    throw new HttpError(413, "3D models are limited to 2 MB; decimate or compress the GLB.")
-  }
-  if (input.length < 12 || input.readUInt32LE(0) !== GLB_MAGIC) {
-    throw new HttpError(400, "That file isn't a binary glTF (.glb).")
-  }
-  if (input.readUInt32LE(4) !== 2) {
-    throw new HttpError(400, "Only glTF 2.0 models are supported.")
-  }
-  if (input.readUInt32LE(8) !== input.length) {
-    throw new HttpError(400, "The GLB header length doesn't match the file; it may be truncated.")
-  }
-  return input
 }
 
 function isCredentialError(error: unknown): boolean {
@@ -93,6 +38,17 @@ function isCredentialError(error: unknown): boolean {
   )
 }
 
+async function readBody(req: IncomingMessage, max: number): Promise<Buffer> {
+  const chunks: Buffer[] = []
+  let size = 0
+  for await (const chunk of req) {
+    size += (chunk as Buffer).length
+    if (size > max) throw new HttpError(413, `Uploads are limited to ${max / 1024 / 1024} MB.`)
+    chunks.push(chunk as Buffer)
+  }
+  return Buffer.concat(chunks)
+}
+
 function sendJson(res: ServerResponse, status: number, body: unknown) {
   res.statusCode = status
   res.setHeader("Content-Type", "application/json")
@@ -101,12 +57,9 @@ function sendJson(res: ServerResponse, status: number, body: unknown) {
 
 /**
  * Dev-only middleware that publishes Trip Map site art and narrative sounds to
- * the asset CDN with the designer's own AWS credentials, so no keys ever reach
- * the browser (ADR 0218, 0240). Keys are content-addressed, so identical bytes
- * are a no-op and objects can be cached forever without invalidation.
- *
- * - `GET  /__studio/assets` → `{ configured, cdnBaseUrl, message? }`
- * - `POST /__studio/assets?kind=image|model|sound` (raw body) → `{ url, key, bytes, reused }`
+ * the asset CDN with the designer's own AWS credentials (ADR 0218, 0240, 0263).
+ * Processing is shared with the admin API via `@repo/map-site-assets` (loaded
+ * lazily so Vite's config can start without resolving that package's .ts).
  */
 export function siteAssetsPlugin(options: SiteAssetsOptions): Plugin {
   const cdnBase = options.cdnBaseUrl.replace(/\/+$/, "")
@@ -132,51 +85,37 @@ export function siteAssetsPlugin(options: SiteAssetsOptions): Plugin {
     }
   }
 
-  const publish = async (kind: AssetKind, input: Buffer) => {
-    let body: Buffer
-    let ext: string
-    let contentType: string
-    let keyPrefix: string
-    if (kind === "image") {
-      body = await processImage(input)
-      ext = "webp"
-      contentType = "image/webp"
-      keyPrefix = SITE_KEY_PREFIX
-    } else if (kind === "model") {
-      body = checkGlb(input)
-      ext = "glb"
-      contentType = "model/gltf-binary"
-      keyPrefix = SITE_KEY_PREFIX
-    } else {
-      const sound = checkSound(input)
-      if (!sound.ok) throw new HttpError(sound.status, sound.message)
-      body = sound.body
-      ext = sound.format.ext
-      contentType = sound.format.contentType
-      keyPrefix = SOUND_KEY_PREFIX
+  const publish = async (kind: MapAssetKind, input: Buffer) => {
+    const { prepareMapAsset, MapAssetError } = await import("@repo/map-site-assets")
+    let prepared: Awaited<ReturnType<typeof prepareMapAsset>>
+    try {
+      prepared = await prepareMapAsset(kind, input)
+    } catch (error) {
+      if (error instanceof MapAssetError) {
+        throw new HttpError(error.status, error.message)
+      }
+      throw error
     }
-    const key = `${keyPrefix}${createHash("sha256").update(body).digest("hex")}.${ext}`
-    const url = `${cdnBase}/${key}`
+    const url = `${cdnBase}/${prepared.key}`
     const { HeadObjectCommand, PutObjectCommand } = await import("@aws-sdk/client-s3")
     const s3 = await client()
     try {
-      await s3.send(new HeadObjectCommand({ Bucket: options.bucket, Key: key }))
-      return { url, key, bytes: body.length, reused: true }
+      await s3.send(new HeadObjectCommand({ Bucket: options.bucket, Key: prepared.key }))
+      return { url, key: prepared.key, bytes: prepared.bytes, reused: true }
     } catch (error) {
-      // Without s3:ListBucket, S3 reports a missing key as 403; re-putting identical bytes is harmless.
       const code = (error as { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode
       if (code !== 404 && code !== 403) throw error
     }
     await s3.send(
       new PutObjectCommand({
         Bucket: options.bucket,
-        Key: key,
-        Body: body,
-        ContentType: contentType,
+        Key: prepared.key,
+        Body: prepared.body,
+        ContentType: prepared.contentType,
         CacheControl: "public, max-age=31536000, immutable",
       }),
     )
-    return { url, key, bytes: body.length, reused: false }
+    return { url, key: prepared.key, bytes: prepared.bytes, reused: false }
   }
 
   return {
@@ -186,7 +125,6 @@ export function siteAssetsPlugin(options: SiteAssetsOptions): Plugin {
       server.middlewares.use(ROUTE, (req, res) => {
         void (async () => {
           try {
-            // Publishes to the production CDN with the designer's credentials: this machine only.
             const rejected = rejectStudioRequest(req)
             if (rejected) throw new HttpError(rejected.status, rejected.message)
             if (req.method === "GET") {
@@ -203,16 +141,17 @@ export function siteAssetsPlugin(options: SiteAssetsOptions): Plugin {
               throw new HttpError(400, "kind must be image, model, or sound.")
             }
             const input = await readBody(req, MAX_INPUT_BYTES)
-            if (input.length === 0) throw new HttpError(400, "The upload was empty.")
             sendJson(res, 200, await publish(kind, input))
           } catch (error) {
             if (error instanceof HttpError) {
               sendJson(res, error.status, { message: error.message })
             } else if (isCredentialError(error)) {
               sendJson(res, 503, { message: SETUP_HINT })
-            } else if (/^(ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT)$/.test(
-              String((error as NodeJS.ErrnoException).code),
-            )) {
+            } else if (
+              /^(ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT)$/.test(
+                String((error as NodeJS.ErrnoException).code),
+              )
+            ) {
               sendJson(res, 502, {
                 message: `Couldn't reach S3 (${(error as NodeJS.ErrnoException).code}); check your connection and try again.`,
               })

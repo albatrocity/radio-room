@@ -72,3 +72,4 @@ Optional fields, ignored by maps that omit them:
 ## See also
 
 - [0220. Site narrative is chat prose, not a road sign](0220-site-narrative-chat.md) — optional `site.narrative`, posted when the van stops
+- [0263. Hosted trip maps](0263-hosted-trip-maps.md) — studio copies of maps live in Postgres at maps.listeningroom.club; a room still loads pasted JSON

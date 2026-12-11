@@ -44,4 +44,5 @@ Alternatives considered:
 
 - [0199](0199-item-models-and-lore.md) — item models and lore; the viewer this extracts
 - [0215](0215-trip-maps-portable-json.md) — Trip Map format and lint
+- [0263](0263-hosted-trip-maps.md) — hosted publish is the admin API; this Vite plugin remains the local path; WebP settings, content-addressed keys, and no delete are unchanged
 - [infra/cdn/README.md](../../infra/cdn/README.md#trip-map-site-art-assetsmaps)

@@ -2,6 +2,8 @@
 
 Game Studio is a local sandbox for testing in-game items, shopping sessions, coins, modifiers, and road-trip maps. It does **not** need Docker, Redis, or the main API—only Node.js and this repository.
 
+**Hosted trip maps:** designers without a local clone can author and simulate maps at [maps.listeningroom.club](https://maps.listeningroom.club) (platform-admin login, same as the scheduler). See [ADR 0263](../../docs/adrs/0263-hosted-trip-maps.md) and [infra/maps/README.md](../../infra/maps/README.md). This README is the local engineer loop (`make game-studio`), including the Room UI preview and Navidrome library.
+
 `make game-studio` starts the sandbox and a preview of the real room page side by side. You edit in Game Studio. The room page is what listeners see.
 
 ## What you will edit

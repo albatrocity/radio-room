@@ -137,7 +137,7 @@
       "description": "A barn-sheltered record store focusing on country and folk music",
       "icon": "🚜",
       "mile": 10.7,
-      "lore": "A charming coffee and records shop sporting one of the worst websites of all time.",
+      "lore": "Built during the Great Depression, the barn that Record Barn operates out of has changed hands only one time throughout its history. The current owner doesn't give a rip about it, and leases it out to a small group of record store co-owners.",
       "services": {
         "physicalMedia": {
           "picks": [
@@ -553,19 +553,49 @@
         }
       },
       "shop": {
-        "title": "Gas 'n' Go counter",
+        "title": "Stinker's Convenience",
         "offers": [
           {
-            "definitionId": "road-trip:fix-a-flat"
+            "definitionId": "item-shops:cold-beer"
           },
           {
-            "definitionId": "road-trip:aaa-card"
+            "definitionId": "item-shops:coffee"
+          },
+          {
+            "definitionId": "item-shops:matcha-latte"
+          },
+          {
+            "definitionId": "item-shops:beef-jerky"
+          },
+          {
+            "definitionId": "item-shops:potato-chips"
+          },
+          {
+            "definitionId": "item-shops:pizza-slice"
+          },
+          {
+            "definitionId": "item-shops:antacid"
           }
         ]
       },
       "id": "gas-n-go-3",
-      "mile": 109,
-      "presetId": "gas-station"
+      "mile": 111.2,
+      "presetId": "gas-station",
+      "beats": [
+        {
+          "at": "arrival",
+          "speaker": "character-16",
+          "narrative": "Pump 9 is out of order, but you probably already saw that. "
+        },
+        {
+          "at": 2,
+          "speaker": "character-16",
+          "when": {
+            "has": "key-item-2"
+          },
+          "narrative": "Crazy smell coming from your van. Y'all been hitting up the dispensaries or..."
+        }
+      ]
     },
     {
       "name": "Love Lagoon",
@@ -1737,7 +1767,7 @@
       "name": "We Love You-calyptus",
       "description": "A mom and pop dispensary that moves at their own pace",
       "icon": "🌳",
-      "mile": 114.5,
+      "mile": 115.9,
       "layer": "local-tips-2",
       "shop": {
         "offers": [
@@ -2500,6 +2530,185 @@
         }
       ],
       "parkMinutes": 2
+    },
+    {
+      "id": "queen-s-pawn",
+      "name": "Queen's Pawn",
+      "description": "A pawn shop trying to be clever",
+      "icon": "♟️",
+      "mile": 106.7,
+      "shop": {
+        "offers": [
+          {
+            "definitionId": "item-shops:tube-overdrive"
+          },
+          {
+            "definitionId": "item-shops:compressor-pedal"
+          },
+          {
+            "definitionId": "item-shops:buffer-pedal"
+          },
+          {
+            "definitionId": "item-shops:road-case"
+          },
+          {
+            "definitionId": "item-shops:tour-laminate"
+          },
+          {
+            "definitionId": "item-shops:disguise"
+          },
+          {
+            "definitionId": "item-shops:black-bag"
+          },
+          {
+            "definitionId": "item-shops:x-ray"
+          },
+          {
+            "definitionId": "item-shops:lock-pick"
+          },
+          {
+            "definitionId": "item-shops:oscilloscope"
+          },
+          {
+            "definitionId": "item-shops:vu-meter"
+          },
+          {
+            "definitionId": "item-shops:hifi-tape-deck"
+          },
+          {
+            "definitionId": "item-shops:boombox"
+          },
+          {
+            "definitionId": "item-shops:analog-delay-pedal"
+          },
+          {
+            "definitionId": "item-shops:fuzz-pedal"
+          },
+          {
+            "definitionId": "item-shops:boost-pedal"
+          },
+          {
+            "definitionId": "item-shops:merch-cash-box"
+          }
+        ],
+        "buybackRate": 0.8,
+        "sample": {
+          "count": 3,
+          "weights": "rarity"
+        }
+      },
+      "beats": [
+        {
+          "at": 0.5,
+          "narrativeVariant": "site",
+          "when": {
+            "has": "key-item-3"
+          },
+          "narrative": "👕👀 Hoo-hoooooo that's a classic piece of memorabilia right there. You lookin' to sell?",
+          "outcomes": [
+            {
+              "kind": "poll",
+              "id": "shirt-sell",
+              "question": "Pawn the Soggy Toast shirt?",
+              "options": [
+                {
+                  "id": "yes",
+                  "label": "Yes"
+                },
+                {
+                  "id": "no",
+                  "label": "No"
+                }
+              ],
+              "default": "no",
+              "minutes": 1,
+              "when": {
+                "has": "key-item"
+              }
+            }
+          ]
+        },
+        {
+          "at": 1,
+          "when": {
+            "chose": "shirt-sell",
+            "option": "yes"
+          },
+          "narrative": "Pleasure. People love this sort of kitsch.",
+          "speaker": "character-15",
+          "outcomes": [
+            {
+              "kind": "take-key",
+              "key": "key-item-3"
+            },
+            {
+              "kind": "give-coin",
+              "amount": 100,
+              "to": "everyone"
+            }
+          ]
+        },
+        {
+          "at": "arrival",
+          "narrativeVariant": "site",
+          "narrative": "We walk into to Queen's Pawn. Despite the chess-themed name, there's no evidence that the owner has an affinity for the game. There's a lot packed in here, but for some reason only specific things bring up a contextual menu when you stand in front of them."
+        },
+        {
+          "at": 3.5,
+          "when": {
+            "has": "key-item-4"
+          },
+          "speaker": "character-15",
+          "narrative": "\"Snacks\", huh? Nah, I don't concern myself with that stuff. Too risky."
+        },
+        {
+          "at": 2,
+          "when": {
+            "has": "key-item"
+          },
+          "speaker": "character-15",
+          "narrative": "💽 Not really sure who'll buy this but I can take it off your hands for you if you want.",
+          "outcomes": [
+            {
+              "kind": "poll",
+              "id": "sell-cd",
+              "question": "Sell Encrypted CD?",
+              "options": [
+                {
+                  "id": "yes",
+                  "label": "Yes"
+                },
+                {
+                  "id": "no",
+                  "label": "No"
+                }
+              ],
+              "default": "no",
+              "minutes": 1
+            }
+          ]
+        },
+        {
+          "at": 3,
+          "when": {
+            "chose": "sell-cd",
+            "option": "yes"
+          },
+          "speaker": "character-15",
+          "narrative": "Okay cool.",
+          "outcomes": [
+            {
+              "kind": "take-key",
+              "key": "key-item"
+            },
+            {
+              "kind": "give-coin",
+              "amount": 15,
+              "to": "everyone"
+            }
+          ]
+        }
+      ]
     }
   ],
   "events": [
@@ -2554,7 +2763,7 @@
       "beats": [
         {
           "at": "arrival",
-          "narrative": "Seems like there's some construction up ahead that's taking things down to two lanes instead of three. Seems manageable.",
+          "narrative": "Looks like there's some construction up ahead that's taking things down to two lanes instead of three. Seems manageable.",
           "narrativeVariant": "warning"
         },
         {
@@ -2853,6 +3062,18 @@
       "name": "Consuela",
       "icon": "🐙",
       "homeSiteId": "record-shop"
+    },
+    {
+      "id": "character-15",
+      "name": "Garrison",
+      "icon": "🦉",
+      "homeSiteId": "queen-s-pawn"
+    },
+    {
+      "id": "character-16",
+      "name": "Sandy",
+      "icon": "🪲",
+      "homeSiteId": "gas-n-go-3"
     }
   ]
 }

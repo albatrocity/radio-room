@@ -1,0 +1,26 @@
+# Copy to terraform.tfvars and fill in values (terraform.tfvars is gitignored).
+
+aws_region  = "us-east-1"
+aws_profile = "lr-prod"
+
+# Root domain hosted on Netlify DNS
+domain = "listeningroom.club"
+
+# Creates maps.listeningroom.club → CloudFront
+maps_subdomain = "maps"
+
+# Must be globally unique across AWS
+bucket_name = "listening-room-maps"
+
+# GitHub org/repo that may assume the deploy role
+github_repository = "your-org/radio-room"
+
+# If the account already has a GitHub Actions OIDC provider, set its ARN and
+# skip creating a second one:
+# github_oidc_provider_arn = "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com"
+
+# Netlify personal access token (or export NETLIFY_API_TOKEN / TF_VAR_netlify_api_token)
+# netlify_api_token = "nfp_..."
+
+# Optional: set if data source lookup by domain name does not work
+# netlify_dns_zone_id = "6600abcdef1234567890abcd"

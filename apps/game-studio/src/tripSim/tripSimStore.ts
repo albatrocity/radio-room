@@ -11,6 +11,7 @@ import type { OpenRoomShopRequest, ShopAccessCapability } from "@repo/types"
 import { STUDIO_ROOM_ID } from "../studio/constants"
 import { getStudio } from "../studio/studioEnvironment"
 import { startStudioGameSession } from "../studio/studioActions"
+import { isMapsMode } from "../studio/studioMode"
 import { postTripSim } from "./tripSimBridge"
 
 export const AUTO_PACES = [1, 1.5, 2, 4, 8] as const
@@ -18,7 +19,7 @@ const AUTO_TICK_MS = 250
 
 /**
  * The loaded trip simulation, kept outside React so it survives switching
- * studio pages. Every committed change is published to studio-bridge.
+ * studio pages. Locally, every committed change is published to studio-bridge.
  */
 let room: TripSimRoom | null = null
 let checkpoints: TripSimRoomCheckpoint[] = []
@@ -41,6 +42,7 @@ function notifyLocal(): void {
 
 function notify(): void {
   notifyLocal()
+  if (isMapsMode()) return
   void postTripSim(bridgeUrl(), STUDIO_ROOM_ID, room ? room.snapshot() : null)
 }
 

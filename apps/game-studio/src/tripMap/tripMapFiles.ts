@@ -1,12 +1,24 @@
-/** Client for the dev-server trip map middleware (`vite.config.ts`, `maps/<id>.json`). */
-const BASE = "/__studio/trip-maps"
+import { isMapsMode, mapsApiBaseUrl } from "../studio/studioMode"
 
-/** Required on writes by the dev middleware's guard (`vite/studioRequestGuard.ts`). */
+/** Client for local Vite middleware or the hosted `/api/maps` store (ADR 0263). */
+const LOCAL_BASE = "/__studio/trip-maps"
+
+/** Required on writes by the local Vite middleware's guard. */
 const STUDIO_HEADERS = { "X-Studio-Request": "1" }
+
+function mapsBase(): string {
+  return `${mapsApiBaseUrl()}/api/maps`
+}
 
 export async function listSavedTripMaps(): Promise<string[]> {
   try {
-    const res = await fetch(BASE)
+    if (isMapsMode()) {
+      const res = await fetch(mapsBase(), { credentials: "include" })
+      if (!res.ok) return []
+      const body = (await res.json()) as { ids?: string[] }
+      return body.ids ?? []
+    }
+    const res = await fetch(LOCAL_BASE)
     if (!res.ok) return []
     const body = (await res.json()) as { ids?: string[] }
     return body.ids ?? []
@@ -17,7 +29,16 @@ export async function listSavedTripMaps(): Promise<string[]> {
 
 export async function loadSavedTripMap(id: string): Promise<string | null> {
   try {
-    const res = await fetch(`${BASE}/${encodeURIComponent(id)}`)
+    if (isMapsMode()) {
+      const res = await fetch(`${mapsBase()}/${encodeURIComponent(id)}`, {
+        credentials: "include",
+      })
+      if (!res.ok) return null
+      const body = (await res.json()) as { document?: unknown }
+      if (!body.document) return null
+      return JSON.stringify(body.document, null, 2)
+    }
+    const res = await fetch(`${LOCAL_BASE}/${encodeURIComponent(id)}`)
     return res.ok ? await res.text() : null
   } catch {
     return null
@@ -29,7 +50,24 @@ export async function saveTripMapFile(
   json: string,
 ): Promise<{ ok: true } | { ok: false; message: string }> {
   try {
-    const res = await fetch(`${BASE}/${encodeURIComponent(id)}`, {
+    if (isMapsMode()) {
+      let document: unknown
+      try {
+        document = JSON.parse(json)
+      } catch {
+        return { ok: false, message: "Not valid JSON." }
+      }
+      const res = await fetch(`${mapsBase()}/${encodeURIComponent(id)}`, {
+        method: "PUT",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ document }),
+      })
+      if (res.ok) return { ok: true }
+      const body = (await res.json().catch(() => ({}))) as { error?: string }
+      return { ok: false, message: body.error || `HTTP ${res.status}` }
+    }
+    const res = await fetch(`${LOCAL_BASE}/${encodeURIComponent(id)}`, {
       method: "PUT",
       headers: { "Content-Type": "application/json", ...STUDIO_HEADERS },
       body: json,

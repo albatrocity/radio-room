@@ -26,6 +26,7 @@ import {
   type StudioBridgeCommand,
   type StudioBridgeCommandResult,
 } from "./studioBridgeCommands"
+import { isMapsMode, mapsApiBaseUrl } from "./studioMode"
 
 /**
  * Must stay aligned with `apps/studio-bridge/src/types.ts` `BridgeSnapshot`.
@@ -244,11 +245,22 @@ function absoluteCover(root: string, coverUrl: string | undefined): string | und
   return coverUrl.startsWith("/") ? `${root}${coverUrl}` : coverUrl
 }
 
-/** Search Spotify and the designer's Navidrome through studio-bridge. */
+/** Search Spotify (and locally, Navidrome) for the record picker. */
 export async function searchStudioRecords(
   baseUrl: string,
   query: string,
 ): Promise<StudioRecordSearch> {
+  if (isMapsMode()) {
+    const root = mapsApiBaseUrl()
+    const res = await fetch(
+      `${root}/api/maps/records/search?q=${encodeURIComponent(query)}`,
+      { credentials: "include" },
+    ).catch(() => {
+      throw new Error("Maps API isn't reachable.")
+    })
+    if (!res.ok) throw new Error(`Record search failed (${res.status})`)
+    return (await res.json()) as StudioRecordSearch
+  }
   const root = baseUrl.replace(/\/$/, "")
   const res = await fetch(`${root}/records/search?q=${encodeURIComponent(query)}`).catch(() => {
     throw new Error("studio-bridge isn't reachable. Run `make game-studio`.")
@@ -267,6 +279,21 @@ export async function fetchStudioRecordPick(
   source: PickableRecordSource,
   id: string,
 ): Promise<PhysicalMediaPick> {
+  if (isMapsMode()) {
+    if (source !== "spotify") {
+      throw new Error("Only Spotify albums are available on the hosted maps app.")
+    }
+    const root = mapsApiBaseUrl()
+    const res = await fetch(`${root}/api/maps/records/spotify/${encodeURIComponent(id)}`, {
+      credentials: "include",
+    })
+    const body = (await res.json().catch(() => ({}))) as {
+      pick?: PhysicalMediaPick
+      error?: string
+    }
+    if (!res.ok || !body.pick) throw new Error(body.error ?? `Album lookup failed (${res.status})`)
+    return body.pick
+  }
   const root = baseUrl.replace(/\/$/, "")
   const res = await fetch(`${root}/records/${source}/${encodeURIComponent(id)}`)
   const body = (await res.json().catch(() => ({}))) as { pick?: PhysicalMediaPick; error?: string }

@@ -1,9 +1,10 @@
 import type { TripMapInput, TripMapIssue } from "@repo/road-trip-map"
+import { isMapsMode, mapsApiBaseUrl } from "../studio/studioMode"
 
-/** Client for the dev-server site asset middleware (`vite/siteAssetsPlugin.ts`, ADR 0218). */
-const BASE = "/__studio/assets"
+/** Client for the local Vite middleware or hosted `/api/maps/assets` (ADR 0218 / 0263). */
+const LOCAL_BASE = "/__studio/assets"
 
-/** Required by the dev middleware's guard (`vite/studioRequestGuard.ts`). */
+/** Required by the local Vite middleware's guard. */
 const STUDIO_HEADERS = { "X-Studio-Request": "1" }
 
 export type SiteAssetKind = "image" | "model"
@@ -46,15 +47,29 @@ export const ASSET_ACCEPT: Record<SiteAssetKind, string> = {
   model: ".glb,model/gltf-binary",
 }
 
-export const SOUND_ACCEPT = "audio/mpeg,audio/mp3,audio/wav,audio/wave,audio/x-wav,audio/ogg,.mp3,.wav,.ogg"
+export const SOUND_ACCEPT =
+  "audio/mpeg,audio/mp3,audio/wav,audio/wave,audio/x-wav,audio/ogg,.mp3,.wav,.ogg"
+
+function assetsUrl(kind?: StudioAssetKind): string {
+  if (isMapsMode()) {
+    const base = `${mapsApiBaseUrl()}/api/maps/assets`
+    return kind ? `${base}?kind=${kind}` : base
+  }
+  return kind ? `${LOCAL_BASE}?kind=${kind}` : LOCAL_BASE
+}
 
 export async function fetchSiteAssetStatus(): Promise<SiteAssetStatus> {
   try {
-    const res = await fetch(BASE, { headers: STUDIO_HEADERS })
+    const res = await fetch(assetsUrl(), {
+      headers: isMapsMode() ? undefined : STUDIO_HEADERS,
+      credentials: isMapsMode() ? "include" : "same-origin",
+    })
     if (!res.ok) {
-      // e.g. the guard's "only answers requests from this machine" when opened from another device.
       const body = (await res.json().catch(() => ({}))) as { message?: string }
-      return { configured: false, message: body.message ?? `Asset middleware returned HTTP ${res.status}.` }
+      return {
+        configured: false,
+        message: body.message ?? `Asset middleware returned HTTP ${res.status}.`,
+      }
     }
     return (await res.json()) as SiteAssetStatus
   } catch (error) {
@@ -67,9 +82,13 @@ export async function uploadSiteAsset(
   file: Blob,
 ): Promise<{ ok: true; url: string; reused: boolean } | { ok: false; message: string }> {
   try {
-    const res = await fetch(`${BASE}?kind=${kind}`, {
+    const res = await fetch(assetsUrl(kind), {
       method: "POST",
-      headers: { "Content-Type": "application/octet-stream", ...STUDIO_HEADERS },
+      headers: {
+        "Content-Type": "application/octet-stream",
+        ...(isMapsMode() ? {} : STUDIO_HEADERS),
+      },
+      credentials: isMapsMode() ? "include" : "same-origin",
       body: file,
     })
     const body = (await res.json().catch(() => ({}))) as {
@@ -94,16 +113,18 @@ export function pendingAssetIssues(
     if (index < 0) return []
     const name = draft.sites[index]?.name || asset.siteId
     const what = asset.kind === "image" ? "image" : "3D model"
-    return [{
-      severity: "error",
-      code: asset.status === "uploading" ? "asset-uploading" : "asset-upload-failed",
-      message:
-        asset.status === "uploading"
-          ? `${name}'s ${what} is still uploading.`
-          : `${name}'s ${what} didn't publish: ${asset.message ?? "unknown error"}`,
-      path: `sites.${index}.${asset.kind === "image" ? "imageUrl" : "model.url"}`,
-      siteId: asset.siteId,
-    }]
+    return [
+      {
+        severity: "error",
+        code: asset.status === "uploading" ? "asset-uploading" : "asset-upload-failed",
+        message:
+          asset.status === "uploading"
+            ? `${name}'s ${what} is still uploading.`
+            : `${name}'s ${what} didn't publish: ${asset.message ?? "unknown error"}`,
+        path: `sites.${index}.${asset.kind === "image" ? "imageUrl" : "model.url"}`,
+        siteId: asset.siteId,
+      },
+    ]
   })
 }
 

@@ -2,11 +2,13 @@
 
 import { Button, Heading, HStack, IconButton } from "@chakra-ui/react"
 import { Map as MapIcon, Moon, Route, Sparkles, Sun, Users } from "lucide-react"
+import { authClient } from "@repo/auth/client"
 import { studioPageHref, type StudioPage } from "../../hooks/useStudioPage"
+import { isMapsMode } from "../../studio/studioMode"
 import { useColorMode } from "../ui/color-mode"
 import { RecordLibrarySourceControl } from "./RecordLibrarySourceControl"
 
-const PAGES: { page: StudioPage; label: string; icon: typeof Users }[] = [
+const ALL_PAGES: { page: StudioPage; label: string; icon: typeof Users }[] = [
   { page: "sandbox", label: "Sandbox", icon: Users },
   { page: "trip-maps", label: "Trip maps", icon: MapIcon },
   { page: "trip-sim", label: "Trip sim", icon: Route },
@@ -14,16 +16,20 @@ const PAGES: { page: StudioPage; label: string; icon: typeof Users }[] = [
 
 export function StudioHeader({ page }: { page: StudioPage }) {
   const { colorMode, toggleColorMode } = useColorMode()
+  const mapsMode = isMapsMode()
+  const pages = mapsMode
+    ? ALL_PAGES.filter((p) => p.page === "trip-maps" || p.page === "trip-sim")
+    : ALL_PAGES
 
   return (
     <HStack justify="space-between" gap="3" wrap="wrap" align="flex-start">
       <HStack gap="4" wrap="wrap">
         <HStack gap="3">
           <Sparkles size={22} />
-          <Heading size="lg">Game Studio</Heading>
+          <Heading size="lg">{mapsMode ? "Trip Maps" : "Game Studio"}</Heading>
         </HStack>
         <HStack as="nav" gap="1" aria-label="Studio pages">
-          {PAGES.map(({ page: target, label, icon: Icon }) => (
+          {pages.map(({ page: target, label, icon: Icon }) => (
             <Button
               key={target}
               asChild
@@ -39,7 +45,16 @@ export function StudioHeader({ page }: { page: StudioPage }) {
         </HStack>
       </HStack>
       <HStack gap="3" align="flex-start" wrap="wrap" justify="flex-end">
-        <RecordLibrarySourceControl />
+        {mapsMode ? null : <RecordLibrarySourceControl />}
+        {mapsMode ? (
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => void authClient.signOut()}
+          >
+            Sign out
+          </Button>
+        ) : null}
         <IconButton
           variant="ghost"
           aria-label="Toggle color mode"

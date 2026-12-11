@@ -77,9 +77,7 @@ export const PICK_SOURCE_LABEL: Record<PickableRecordSource, string> = {
 export { pickKey }
 
 /** studio-bridge base URL (`VITE_STUDIO_BRIDGE_URL`). */
-export function studioBridgeUrl(): string {
-  return import.meta.env.VITE_STUDIO_BRIDGE_URL ?? "http://127.0.0.1:3099"
-}
+export { studioBridgeUrl } from "../studio/studioMode"
 
 export function loadDraft(): TripMapInput {
   try {
