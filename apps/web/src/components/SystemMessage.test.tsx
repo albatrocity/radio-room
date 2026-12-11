@@ -60,6 +60,27 @@ describe("SystemMessage prose", () => {
     expect(html).not.toContain("data-road-sign")
   })
 
+  it("stacks blank lines in a warning narrative instead of a row of columns", () => {
+    harness.peek = false
+    const html = render(
+      <SystemMessage
+        {...prose(
+          { type: "prose", status: "warning" },
+          {
+            content:
+              'A bloodhound approaches. "Do you know why I pulled you over?"\n\nHe sniffs the air.\n\nYou wait.',
+          },
+        )}
+      />,
+    )
+    expect(html).toContain('data-chat-markdown=""')
+    expect(html.match(/<p[\s>]/g)).toHaveLength(3)
+    expect(html).toContain("flex-direction:column")
+    const markdownAt = html.indexOf('data-chat-markdown=""')
+    expect(html.indexOf("He sniffs the air.")).toBeGreaterThan(markdownAt)
+    expect(html.indexOf("You wait.")).toBeGreaterThan(html.indexOf("He sniffs the air."))
+  })
+
   it("shows the pierce icon and the real name only while X-Ray is on", () => {
     harness.username = "ada"
     harness.peek = true

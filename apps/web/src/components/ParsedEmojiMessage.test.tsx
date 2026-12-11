@@ -25,6 +25,28 @@ describe("ParsedEmojiMessage", () => {
     expect(html).not.toContain("**bold**")
   })
 
+  it("stacks a blank line as its own paragraph", () => {
+    const html = renderChatMarkdown(
+      <ParsedEmojiMessage content={"He sniffs the air.\n\nYou wait."} />,
+    )
+    const wrapperAt = html.indexOf('data-chat-markdown=""')
+    const first = html.indexOf("He sniffs the air.")
+    const second = html.indexOf("You wait.")
+    expect(wrapperAt).toBeGreaterThan(-1)
+    expect(first).toBeGreaterThan(wrapperAt)
+    expect(second).toBeGreaterThan(first)
+    expect(html.match(/<p[\s>]/g)).toHaveLength(2)
+    expect(html).toContain("flex-direction:column")
+  })
+
+  it("keeps a single newline as a line break inside one paragraph", () => {
+    const html = renderChatMarkdown(<ParsedEmojiMessage content={"One.\nTwo."} />)
+    expect(html).toContain("<br")
+    expect(html.match(/<p[\s>]/g)).toHaveLength(1)
+    expect(html).toContain("One.")
+    expect(html).toContain("Two.")
+  })
+
   it("nests em and strong for ***both***", () => {
     const html = renderChatMarkdown(<ParsedEmojiMessage content="***both***" />)
     // GFM commonly emits em>strong (or strong>em); accept either nesting.

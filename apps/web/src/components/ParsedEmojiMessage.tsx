@@ -1,4 +1,4 @@
-import { Em, Image, Link, Strong, Text } from "@chakra-ui/react"
+import { Em, Image, Link, Stack, Strong, Text } from "@chakra-ui/react"
 import ReactMarkdown from "react-markdown"
 import remarkGfm from "remark-gfm"
 import remarkBreaks from "remark-breaks"
@@ -9,7 +9,7 @@ function buildMarkdownTheme(inlineParagraphs: boolean) {
   return {
     p: ({ children }) => {
       return (
-        <Text as={inlineParagraphs ? "span" : undefined} display={inlineDisplay}>
+        <Text as={inlineParagraphs ? "span" : "p"} display={inlineDisplay} m={0}>
           {children}
         </Text>
       )
@@ -50,13 +50,22 @@ const ParsedEmojiMessage = ({
   content: string
   inlineParagraphs?: boolean
 }) => {
-  return (
+  const markdown = (
     <ReactMarkdown
       remarkPlugins={[remarkGemoji, remarkBreaks, remarkGfm]}
       components={inlineParagraphs ? buildMarkdownTheme(true) : markdownTheme}
-      children={content}
       skipHtml
-    />
+    >
+      {content}
+    </ReactMarkdown>
+  )
+  // ReactMarkdown returns a fragment. A flex row (alert, site, chat body) would
+  // lay each paragraph out as its own column, so block markdown stacks here.
+  if (inlineParagraphs) return markdown
+  return (
+    <Stack minW={0} flex="1" w="full" data-chat-markdown="">
+      {markdown}
+    </Stack>
   )
 }
 

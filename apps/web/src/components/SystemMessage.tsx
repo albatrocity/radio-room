@@ -162,7 +162,7 @@ const SystemMessage = ({ content, timestamp, meta = {}, mentions = [] }: ChatMes
         >
           <Alert.Indicator />
           <Alert.Description flex="1" minW={0}>
-            <HStack gap={1.5} align="center">
+            <HStack gap={1.5} align="start" w="full">
               {showPierce ? <Icon as={PierceIcon} boxSize={3.5} flexShrink={0} /> : null}
               <ParsedEmojiMessage content={displayContent} />
             </HStack>
@@ -223,7 +223,7 @@ const SystemMessage = ({ content, timestamp, meta = {}, mentions = [] }: ChatMes
       >
         <SiteGlyph icon={meta.icon} />
         <Alert.Description flex="1" minW={0}>
-          <HStack gap={1.5} align="start">
+          <HStack gap={1.5} align="start" w="full">
             {showPierce ? <Icon as={PierceIcon} boxSize={3.5} flexShrink={0} /> : null}
             <ParsedEmojiMessage content={displayContent} />
           </HStack>
@@ -266,8 +266,8 @@ const SystemMessage = ({ content, timestamp, meta = {}, mentions = [] }: ChatMes
     >
       <Alert.Indicator />
       {title && <Alert.Title>{title}</Alert.Title>}
-      <Alert.Description>
-        <HStack gap={1.5} align="center">
+      <Alert.Description flex="1" minW={0}>
+        <HStack gap={1.5} align="start" w="full">
           {showPierce ? <Icon as={PierceIcon} boxSize={3.5} flexShrink={0} /> : null}
           <ParsedEmojiMessage content={displayContent} />
         </HStack>
