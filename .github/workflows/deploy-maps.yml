@@ -14,6 +14,7 @@ on:
       - "packages/types/**"
       - "packages/auth/**"
       - "packages/map-site-assets/**"
+      - "packages/navidrome-db/**"
       - "packages/utils/**"
       - ".github/workflows/deploy-maps.yml"
   workflow_dispatch:

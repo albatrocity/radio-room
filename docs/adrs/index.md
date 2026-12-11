@@ -269,6 +269,7 @@ This directory contains Architectural Decision Records (ADRs) for the Listening 
 | [0261](0261-beat-condition-moment.md) | When an elapsed beat's condition is checked (`whenAt`: arrival snapshot vs live keys at the minute; amends [0245](0245-story-beats.md)) | Accepted |
 | [0262](0262-story-beat-shop-price.md) | Adjust shop prices from a story beat (`adjust-price`: stay-scoped round scale; mark up, mark down, or free) | Accepted |
 | [0263](0263-hosted-trip-maps.md) | Hosted trip maps at maps.listeningroom.club (S3 + CloudFront, admin auth like scheduler, Postgres studio copies, API art publish) | Accepted |
+| [0264](0264-browser-navidrome-sqlite.md) | Hosted maps open a designer-picked navidrome.db in-browser via sql.js; shared `@repo/navidrome-db` queries (amends 0230 / 0263) | Accepted |
 
 ## Creating a New ADR
 

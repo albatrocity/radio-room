@@ -26,6 +26,11 @@ import {
   type StudioBridgeCommand,
   type StudioBridgeCommandResult,
 } from "./studioBridgeCommands"
+import {
+  fetchBrowserNavidromePick,
+  getBrowserNavidromeQueries,
+  searchBrowserNavidromeAlbums,
+} from "./browserNavidromeLibrary"
 import { isMapsMode, mapsApiBaseUrl } from "./studioMode"
 
 /**
@@ -259,7 +264,28 @@ export async function searchStudioRecords(
       throw new Error("Maps API isn't reachable.")
     })
     if (!res.ok) throw new Error(`Record search failed (${res.status})`)
-    return (await res.json()) as StudioRecordSearch
+    const body = (await res.json()) as StudioRecordSearch
+    if (!getBrowserNavidromeQueries()) {
+      return {
+        results: body.results,
+        unavailable: [
+          ...body.unavailable.filter((u) => u.source !== "local"),
+          { source: "local", reason: "Load a navidrome.db in the header." },
+        ],
+      }
+    }
+    const localHits: StudioRecordHit[] = searchBrowserNavidromeAlbums(query).map((album) => ({
+      source: "local" as const,
+      id: album.id,
+      title: album.name,
+      artist: album.artist,
+      ...(album.year ? { year: album.year } : {}),
+      trackCount: Math.max(1, album.songCount),
+    }))
+    return {
+      results: [...localHits, ...body.results.filter((r) => r.source !== "local")],
+      unavailable: body.unavailable.filter((u) => u.source !== "local"),
+    }
   }
   const root = baseUrl.replace(/\/$/, "")
   const res = await fetch(`${root}/records/search?q=${encodeURIComponent(query)}`).catch(() => {
@@ -280,8 +306,13 @@ export async function fetchStudioRecordPick(
   id: string,
 ): Promise<PhysicalMediaPick> {
   if (isMapsMode()) {
+    if (source === "local") {
+      const pick = fetchBrowserNavidromePick(id)
+      if (!pick) throw new Error("Album not found in the loaded navidrome.db")
+      return pick
+    }
     if (source !== "spotify") {
-      throw new Error("Only Spotify albums are available on the hosted maps app.")
+      throw new Error("Only Spotify and local albums are available on the hosted maps app.")
     }
     const root = mapsApiBaseUrl()
     const res = await fetch(`${root}/api/maps/records/spotify/${encodeURIComponent(id)}`, {
@@ -301,10 +332,11 @@ export async function fetchStudioRecordPick(
   return body.pick
 }
 
-/** A local pick's cover through studio-bridge; Spotify picks carry their own. */
+/** A local pick's cover through studio-bridge; Spotify picks carry their own. File snapshots have none. */
 export function studioRecordCover(baseUrl: string, pick: PhysicalMediaPick): string | undefined {
   if (pick.imageUrl) return pick.imageUrl
   if (pick.source !== "local") return undefined
+  if (isMapsMode()) return undefined
   return `${baseUrl.replace(/\/$/, "")}/records/local/${encodeURIComponent(pick.id)}/cover`
 }
 

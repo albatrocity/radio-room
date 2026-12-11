@@ -33,3 +33,4 @@ Game Studio's record picker and trip-sim library bins talk to the designer's Nav
 - [0221. Game Studio trip simulator](0221-game-studio-trip-simulator.md)
 - [0222. Physical media carry](0222-physical-media-carry.md)
 - [0243. Game Studio saved Navidrome login](0243-studio-navidrome-login.md)
+- [0264. Browser Navidrome SQLite for hosted maps](0264-browser-navidrome-sqlite.md) — hosted origin loads a checkpointed `.db` with sql.js; shared `@repo/navidrome-db`

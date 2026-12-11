@@ -25,7 +25,7 @@ Alternatives considered:
 
 5. **Hosted art publish is the admin API.** `POST /api/maps/assets?kind=image|model|sound` accepts a raw body (registered before `express.json()`), runs the same `sharp` / GLB / sound checks as the Vite middleware, and writes content-addressed keys under `assets/maps/` with the API's bucket credentials. WebP settings, content-addressed keys, immutable cache, and no delete are unchanged from [0218](0218-shared-model-viewer-and-studio-site-assets.md). The Vite plugin remains the local path for `make game-studio`. Processing lives in a shared helper both hosts import.
 
-6. **Hosted Spotify album search only.** `GET /api/maps/records/search` and `GET /api/maps/records/spotify/:id` use the existing client-credentials album helpers. Navidrome is unavailable on the hosted origin. Trip sim runs `TripSim` in the browser and does not call studio-bridge.
+6. **Hosted Spotify album search, plus an optional in-browser Navidrome snapshot.** `GET /api/maps/records/search` and `GET /api/maps/records/spotify/:id` use the existing client-credentials album helpers. Live Subsonic is unavailable on the hosted origin; designers may load a checkpointed `navidrome.db` into the tab via sql.js ([0264](0264-browser-navidrome-sqlite.md)). Trip sim runs `TripSim` in the browser and does not call studio-bridge.
 
 7. **CDN CORS.** `https://maps.listeningroom.club` joins the asset CDN CORS allowlist so the model viewer and sounds can fetch published art. The API sender IAM user gains `s3:GetObject` on `assets/maps/*` so content-addressed `HeadObject` stays a no-op.
 

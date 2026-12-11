@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "id": "holly-jollys",
-  "title": "The Holly Jolly's Concert",
+  "id": "myrrh-live",
+  "title": "The journey to see Myhrr live in Concert",
   "revision": 1,
   "route": {
     "driveMinutes": 120,
@@ -24,18 +24,15 @@
       "windowMinutes": 3
     },
     "vanPlayback": {
-      "formats": [
-        "CD",
-        "TAPE"
-      ]
+      "formats": ["CD", "TAPE"]
     }
   },
   "sites": [
     {
       "id": "concert",
       "presetId": "destination-venue",
-      "name": "The Concert",
-      "description": "Some stupid thing happens here",
+      "name": "The Manger",
+      "description": "We've finally made it!",
       "icon": "🎸",
       "mile": 120,
       "role": "destination"
@@ -1061,10 +1058,7 @@
       "services": {
         "physicalMedia": {
           "library": {
-            "formats": [
-              "CD",
-              "TAPE"
-            ]
+            "formats": ["CD", "TAPE"]
           }
         }
       },
@@ -2201,7 +2195,7 @@
     {
       "id": "curveball-music-more",
       "name": "Curveball Music & More",
-      "description": "A stop along the route.",
+      "description": "A confusing concept for a store",
       "icon": "⚾️",
       "mile": 23.1,
       "shop": {
@@ -2305,7 +2299,7 @@
     {
       "id": "catalino-s-auto",
       "name": "Catalino's Auto",
-      "description": "A stop along the route.",
+      "description": "A small auto shop offering basic repairs",
       "icon": "🔧",
       "mile": 30.5,
       "services": {
@@ -2909,17 +2903,13 @@
       "id": "local-tips",
       "name": "Decrypted GPS Coordinates",
       "icon": "💽",
-      "unlockItems": [
-        "local-map"
-      ]
+      "unlockItems": ["local-map"]
     },
     {
       "id": "local-tips-2",
       "name": "Dispensaries",
       "icon": "🌳",
-      "maps": [
-        "local-map"
-      ]
+      "maps": ["local-map"]
     },
     {
       "id": "local-tips-3",
@@ -2930,9 +2920,7 @@
       "id": "local-tips-4",
       "name": "Dive Bars",
       "icon": "🍺🍸",
-      "maps": [
-        "local-map-2"
-      ]
+      "maps": ["local-map-2"]
     }
   ],
   "keyItems": [

@@ -27,6 +27,8 @@ import type { StudioRoom } from "./studioRoom"
 import { isoNow } from "./constants"
 import { studioSystemMessage } from "./chatHelpers"
 import { checkQueueDefenseStudio } from "./studioDefense"
+import { isMapsMode } from "./studioMode"
+import { listBrowserNavidromeAlbums } from "./browserNavidromeLibrary"
 
 type StudioSchedule = {
   id: string
@@ -643,11 +645,13 @@ export class MockStudioPluginApi implements PluginAPI {
   }
 
   /**
-   * The designer's Navidrome albums through studio-bridge, so site shops'
-   * library bins and local picks stock like a bridge room's (ADR 0224).
-   * Empty when the bridge or Navidrome is unavailable.
+   * The designer's Navidrome albums: studio-bridge locally, or an in-browser
+   * navidrome.db on the hosted maps origin (ADR 0224 / 0264).
    */
   async listLibraryAlbums(_roomId: string): Promise<LibraryAlbumRow[]> {
+    if (isMapsMode()) {
+      return listBrowserNavidromeAlbums()
+    }
     try {
       const res = await fetch(`${studioBridgeBaseUrl()}/records/library`)
       if (!res.ok) return []
@@ -658,11 +662,12 @@ export class MockStudioPluginApi implements PluginAPI {
     }
   }
 
-  /** Covers proxied by studio-bridge from the designer's Navidrome. */
+  /** Covers proxied by studio-bridge from live Navidrome; file snapshots have none. */
   async getLocalAlbumArtwork(
     _roomId: string,
     albumIds: string[],
   ): Promise<Record<string, LocalPlaylistArtwork>> {
+    if (isMapsMode()) return {}
     const root = studioBridgeBaseUrl()
     return Object.fromEntries(
       albumIds.map((id) => [id, { imageUrl: `${root}/records/local/${encodeURIComponent(id)}/cover` }]),

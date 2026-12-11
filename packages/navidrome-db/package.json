@@ -1,0 +1,28 @@
+{
+  "name": "@repo/navidrome-db",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Read-only Navidrome library queries from a navidrome.db snapshot (ADR 0230 / 0264)",
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./node": "./src/node.ts"
+  },
+  "scripts": {
+    "test": "vitest run --reporter=dot",
+    "check-types": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@repo/types": "*",
+    "@repo/utils": "*"
+  },
+  "devDependencies": {
+    "@repo/typescript-config": "*",
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.3",
+    "vitest": "^4.1.10"
+  },
+  "license": "ISC"
+}

@@ -12,6 +12,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@repo/navidrome-db": "*",
     "@repo/plugin-item-shops": "*",
     "@repo/plugin-road-trip": "*",
     "@repo/road-trip-map": "*",

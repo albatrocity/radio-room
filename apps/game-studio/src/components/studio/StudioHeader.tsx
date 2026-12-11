@@ -6,6 +6,7 @@ import { authClient } from "@repo/auth/client"
 import { studioPageHref, type StudioPage } from "../../hooks/useStudioPage"
 import { isMapsMode } from "../../studio/studioMode"
 import { useColorMode } from "../ui/color-mode"
+import { BrowserNavidromeControl } from "./BrowserNavidromeControl"
 import { RecordLibrarySourceControl } from "./RecordLibrarySourceControl"
 
 const ALL_PAGES: { page: StudioPage; label: string; icon: typeof Users }[] = [
@@ -45,7 +46,7 @@ export function StudioHeader({ page }: { page: StudioPage }) {
         </HStack>
       </HStack>
       <HStack gap="3" align="flex-start" wrap="wrap" justify="flex-end">
-        {mapsMode ? null : <RecordLibrarySourceControl />}
+        {mapsMode ? <BrowserNavidromeControl /> : <RecordLibrarySourceControl />}
         {mapsMode ? (
           <Button
             size="sm"
