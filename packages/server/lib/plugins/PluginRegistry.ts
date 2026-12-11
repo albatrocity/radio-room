@@ -93,7 +93,9 @@ function normalizeResolvedPhysicalMedia(
         ? (result as { albumId: string }).albumId.trim()
         : ""
     if (!albumId) return null
-    return { kind: "album", albumId, item }
+    const sourceIdRaw = (result as { sourceId?: unknown }).sourceId
+    const sourceId = typeof sourceIdRaw === "string" ? sourceIdRaw.trim() : ""
+    return { kind: "album", albumId, ...(sourceId ? { sourceId } : {}), item }
   }
 
   const playlistId =
