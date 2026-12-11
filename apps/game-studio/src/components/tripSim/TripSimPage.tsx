@@ -642,6 +642,62 @@ function ShopSidebar({ room }: { room: TripSimRoom }) {
   )
 }
 
+/**
+ * Spoken narrate rows match overview + room chat (ADR 0254): portrait, name,
+ * speech bubble. Narrator prose stays a plain line with the variant chip.
+ */
+function TimelineNarrate({
+  text,
+  variant,
+  speaker,
+}: {
+  text: string
+  variant?: string
+  speaker?: Extract<SimTimelineRow, { kind: "narrate" }>["speaker"]
+}) {
+  if (speaker) {
+    return (
+      <HStack align="flex-start" gap="3" flex="1" minW={0} data-trip-speech="">
+        <Box
+          boxSize="36px"
+          borderRadius="full"
+          overflow="hidden"
+          flexShrink={0}
+          bg="bg.muted"
+          display="flex"
+          alignItems="center"
+          justifyContent="center"
+          aria-hidden
+        >
+          {speaker.imageUrl ? (
+            <Image src={speaker.imageUrl} alt="" boxSize="36px" objectFit="cover" />
+          ) : speaker.icon ? (
+            <Text as="span" fontSize="lg" lineHeight={1}>
+              {speaker.icon}
+            </Text>
+          ) : null}
+        </Box>
+        <Stack gap="1" flex="1" minW={0}>
+          <Text fontSize="xs" fontWeight="semibold">
+            {speaker.name}
+          </Text>
+          <Box bg="bg.muted" borderRadius="lg" px="3" py="2" fontSize="sm" maxW="full">
+            {text}
+          </Box>
+        </Stack>
+      </HStack>
+    )
+  }
+  return (
+    <Text>
+      <Text as="span" color="fg.muted">
+        📝{variant ? ` ${variant}` : ""} ·{" "}
+      </Text>
+      {text}
+    </Text>
+  )
+}
+
 function TimelineRow({
   row,
   departedAt,
@@ -660,12 +716,7 @@ function TimelineRow({
       {row.kind === "log" ? (
         <Text>{row.text}</Text>
       ) : row.kind === "narrate" ? (
-        <Text>
-          <Text as="span" color="fg.muted">
-            📝{row.variant ? ` ${row.variant}` : ""} ·{" "}
-          </Text>
-          {row.text}
-        </Text>
+        <TimelineNarrate text={row.text} variant={row.variant} speaker={row.speaker} />
       ) : (
         <Text>
           <Text as="span" color="fg.muted">

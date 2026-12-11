@@ -103,7 +103,7 @@ describe("buildSimTimeline", () => {
     ])
   })
 
-  it("labels spoken narrate effects as dialogue", () => {
+  it("keeps spoken narrate effects as a speaker snapshot for the bubble UI", () => {
     expect(
       buildSimTimeline(
         [],
@@ -122,8 +122,9 @@ describe("buildSimTimeline", () => {
       {
         kind: "narrate",
         at: 1_000,
-        text: "Record Clerk: Try the jazz crate.",
+        text: "Try the jazz crate.",
         variant: "dialogue",
+        speaker: { name: "Record Clerk", icon: "🎧" },
       },
     ])
   })

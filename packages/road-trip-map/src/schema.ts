@@ -932,7 +932,8 @@ export type TripKeyItem = z.infer<typeof tripKeyItemSchema>
  * (`imageUrl`) or the `icon`; no 3D model. `homeSiteId` is editor grouping only.
  */
 export const TRIP_CHARACTER_DEFAULT_ICON = "🗣️"
-export const TRIP_CHARACTERS_MAX = 16
+/** Roster cap (ADR 0265). Key items and trip maps stay at 16. */
+export const TRIP_CHARACTERS_MAX = 24
 
 export const tripCharacterSchema = z.object({
   id: siteIdSchema,

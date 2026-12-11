@@ -49,6 +49,7 @@ import type { IncidentId, SitePreset } from "@repo/road-trip-map"
 import {
   GENERIC_SITE_PRESETS,
   MAIN_ROUTE_ID,
+  TRIP_CHARACTERS_MAX,
   describeTripFlow,
   eventTrigger,
   type TripMapInput,
@@ -1099,7 +1100,7 @@ export function TripMapEditor() {
                 </Menu.Item>
                 <Menu.Item
                   value="character"
-                  disabled={(draft.characters?.length ?? 0) >= 16}
+                  disabled={(draft.characters?.length ?? 0) >= TRIP_CHARACTERS_MAX}
                   onClick={() => {
                     const next = addCharacter(draft)
                     setDraft(next.draft)
@@ -1417,7 +1418,7 @@ export function TripMapEditor() {
               <Button
                 size="2xs"
                 variant="ghost"
-                disabled={(draft.characters?.length ?? 0) >= 16}
+                disabled={(draft.characters?.length ?? 0) >= TRIP_CHARACTERS_MAX}
                 onClick={() => {
                   const next = addCharacter(draft)
                   setDraft(next.draft)

@@ -259,7 +259,7 @@ This directory contains Architectural Decision Records (ADRs) for the Listening 
 | [0251](0251-story-beat-van-effects.md) | Timed van effects from story beats (`van-effect`: speed, economy, immunity, headway, waive-fee; `TripState.grants` + `factor` threshold) | Accepted |
 | [0252](0252-story-beat-polls.md) | Story beat polls (`poll` outcome, `{ chose, option }` condition, stop-local `BeatRun.decisions`, deferred arming) | Accepted |
 | [0253](0253-story-beat-depart.md) | Leave a site from a story beat (`depart` outcome; rejected on departure beats; an open gas fund still holds the van) | Accepted |
-| [0254](0254-site-dialogue.md) | Site dialogue: trip-map `characters` roster and beat `speaker`; posts as system `meta.type: "dialogue"` speech bubbles (amends 0220 / 0238 for person-voice) | Partially superseded by [0256](0256-trip-history-dialogue.md) (Trip tab portraits); the rest stands |
+| [0254](0254-site-dialogue.md) | Site dialogue: trip-map `characters` roster and beat `speaker`; posts as system `meta.type: "dialogue"` speech bubbles (amends 0220 / 0238 for person-voice) | Partially superseded by [0256](0256-trip-history-dialogue.md) (Trip tab portraits) and [0265](0265-trip-character-cap.md) (roster cap); the rest stands |
 | [0255](0255-story-beat-give-coin.md) | Give coins from a story beat (`give-coin` outcome: amount to everyone or one random online traveler) | Accepted |
 | [0256](0256-trip-history-dialogue.md) | Trip tab history shows a character portrait bubble beside each spoken line (`narrativeLines`; amends 0254 decision 6) | Accepted |
 | [0257](0257-host-layer-and-key-controls.md) | Host controls for layers and key items (admin-socket `hostBoard` roster; `setLayer` / `setKeyItem` reuse host flow events; spoiler-safe store) | Accepted |
@@ -270,6 +270,7 @@ This directory contains Architectural Decision Records (ADRs) for the Listening 
 | [0262](0262-story-beat-shop-price.md) | Adjust shop prices from a story beat (`adjust-price`: stay-scoped round scale; mark up, mark down, or free) | Accepted |
 | [0263](0263-hosted-trip-maps.md) | Hosted trip maps at maps.listeningroom.club (S3 + CloudFront, admin auth like scheduler, Postgres studio copies, API art publish) | Accepted |
 | [0264](0264-browser-navidrome-sqlite.md) | Hosted maps open a designer-picked navidrome.db in-browser via sql.js; shared `@repo/navidrome-db` queries (amends 0230 / 0263) | Accepted |
+| [0265](0265-trip-character-cap.md) | Trip character roster cap is 24 (`TRIP_CHARACTERS_MAX`; amends [0254](0254-site-dialogue.md) decision 1) | Accepted |
 
 ## Creating a New ADR
 

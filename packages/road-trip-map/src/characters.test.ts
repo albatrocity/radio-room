@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { lintTripMap } from "./lint"
 import { SAMPLE_BRANCH_MAP } from "./sampleBranchMap"
-import { tripMapSchema, type TripMapInput } from "./schema"
+import { TRIP_CHARACTERS_MAX, tripMapSchema, type TripMapInput } from "./schema"
 
 function withCharacters(patch: Partial<TripMapInput> = {}): TripMapInput {
   const input = structuredClone(SAMPLE_BRANCH_MAP)
@@ -76,6 +76,18 @@ describe("trip characters (ADR 0254)", () => {
       severity: "error",
       path: expect.stringMatching(/\.beats\.\d+\.speaker$/),
     })
+  })
+
+  it("accepts 24 characters and rejects 25 (ADR 0265)", () => {
+    const characters = (n: number) =>
+      Array.from({ length: n }, (_, i) => ({ id: `c${i}`, name: `C${i}` }))
+    expect(TRIP_CHARACTERS_MAX).toBe(24)
+    expect(
+      tripMapSchema.safeParse(withCharacters({ characters: characters(24) })).success,
+    ).toBe(true)
+    expect(
+      tripMapSchema.safeParse(withCharacters({ characters: characters(25) })).success,
+    ).toBe(false)
   })
 
   it("accepts a known speaker on a site beat", () => {

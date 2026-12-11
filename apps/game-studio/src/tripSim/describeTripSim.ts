@@ -224,10 +224,23 @@ export function formatElapsed(ms: number): string {
   return `${h > 0 ? `${h}:` : ""}${mm}:${String(s).padStart(2, "0")}`
 }
 
+/** Baked character on a spoken narrate row (ADR 0254); same shape as chat dialogue. */
+export type SimTimelineSpeaker = {
+  name: string
+  icon?: string
+  imageUrl?: string
+}
+
 /** A row in the Trip Sim timeline: log, narrative prose, or a sound effect. */
 export type SimTimelineRow =
   | { kind: "log"; at: number; mile: number; text: string }
-  | { kind: "narrate"; at: number; text: string; variant?: string }
+  | {
+      kind: "narrate"
+      at: number
+      text: string
+      variant?: string
+      speaker?: SimTimelineSpeaker
+    }
   | { kind: "sound"; at: number; url: string; label: string }
 
 /** Last path segment of a sound URL, for the timeline. */
@@ -265,9 +278,9 @@ export function buildSimTimeline(
       rows.push({
         kind: "narrate",
         at,
-        text: effect.speaker ? `${effect.speaker.name}: ${effect.body}` : effect.body,
+        text: effect.body,
         ...(effect.speaker
-          ? { variant: "dialogue" }
+          ? { speaker: effect.speaker, variant: "dialogue" }
           : effect.variant
             ? { variant: effect.variant }
             : effect.icon

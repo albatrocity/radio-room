@@ -1,7 +1,7 @@
 # 0254. Site dialogue
 
 **Date:** 2026-12-07
-**Status:** Partially superseded by [0256](0256-trip-history-dialogue.md) (decision 6, Trip tab presentation). The rest stands.
+**Status:** Partially superseded by [0256](0256-trip-history-dialogue.md) (decision 6, Trip tab presentation) and [0265](0265-trip-character-cap.md) (roster cap). The rest stands.
 
 ## Context
 
