@@ -1,8 +1,4 @@
-import {
-  INTERFACE_BLUR_FLAG,
-  INTERFACE_GROOVE_FLAG,
-  INTERFACE_SATURATE_FLAG,
-} from "@repo/plugin-base"
+import { INTERFACE_GROOVE_FLAG, INTERFACE_SATURATE_FLAG } from "@repo/plugin-base"
 import { timedModifierEffect } from "../shared/behaviorHelpers"
 import { createItem } from "../shared/types"
 
@@ -42,13 +38,6 @@ export const caviarJoint = createItem({
         type: "flag",
         name: INTERFACE_SATURATE_FLAG,
         value: true,
-        durationMs: CAVIAR_JOINT_DURATION_MS,
-      },
-      {
-        type: "flag",
-        name: INTERFACE_BLUR_FLAG,
-        value: true,
-        intent: "negative",
         durationMs: CAVIAR_JOINT_DURATION_MS,
       },
       {
