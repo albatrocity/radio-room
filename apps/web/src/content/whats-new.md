@@ -11,13 +11,15 @@ Recap of what’s new since the November show.
 
 ### New
 
-- Config to allow users to skip songs that they have queued.
+- Road trips!
+- Option to award points/coins on adding a song to the queue.
+- Option to allow users to skip songs that they have queued.
 - Record voicemails anonymously straight from the homepage, without a phone call.
 
 ### Fixed
 
-- Issue where the playlist would track multiple instances of the same track, making it really hard to read
-- A pause/resume bug that often skipped tracks unintentionally
+- Issue where the playlist would track multiple instances of the same track, making it really hard to read.
+- A pause/resume bug that often skipped tracks unintentionally.
 
 ## November 2026
 
