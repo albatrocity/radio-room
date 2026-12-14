@@ -64,15 +64,18 @@ const Chat = () => {
     >
       <GridItem height="100%" width="100%" area={"chat"} overflowX="visible" minHeight={0}>
         <Box h="100%" w="100%" className="messages-container" display="flex" flexDirection="column">
-          <PluginArea area="aboveChat" direction="column" />
-          <PollCard />
-          <PresentedIdentityControl />
+          <Box className="chat-above" flexShrink={0}>
+            <PluginArea area="aboveChat" direction="column" />
+            <PollCard />
+            <PresentedIdentityControl />
+          </Box>
           <Box flex={1} minH={0} overflow="hidden">
             {messages.length > 0 && <ChatWindow />}
           </Box>
         </Box>
       </GridItem>
       <GridItem
+        className="chat-input"
         px={2}
         pt={2}
         area={"input"}

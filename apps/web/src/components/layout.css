@@ -107,6 +107,19 @@ button,
   display: none;
 }
 
+/*
+ * Stacked room layout (below md). While the chat composer is focused, the
+ * message list takes the space above the input. The player and the trip
+ * strip otherwise fill a keyboard-shortened viewport, and the input ends up
+ * covering the strip with no messages left on screen.
+ */
+@media (max-width: 47.99em) {
+  .room:not(.room--splitter):has(.chat-input:focus-within) .room-header,
+  .room:not(.room--splitter):has(.chat-input:focus-within) .chat-above {
+    display: none;
+  }
+}
+
 @keyframes interface-groove-scale {
   0%,
   100% {

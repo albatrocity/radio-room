@@ -57,6 +57,7 @@ function RoomMobileGrid({
         <RoomError />
       </GridItem>
       <GridItem
+        className="room-header"
         area="header"
         height={["auto", "100%"]}
         minH={0}
