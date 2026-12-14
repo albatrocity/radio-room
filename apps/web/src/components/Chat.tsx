@@ -84,7 +84,7 @@ const Chat = () => {
           paddingBottom: "max(var(--chakra-spacing-2), var(--safe-area-bottom))",
         }}
       >
-        <Stack gap={2}>
+        <Stack gap={{ base: 1, sm: 2 }}>
           <Box px={2} zIndex={1}>
             <TypingIndicator currentUserId={currentUserId} />
           </Box>

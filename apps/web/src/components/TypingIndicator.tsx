@@ -40,7 +40,9 @@ const TypingIndicator = ({ currentUserId }: Props) => {
       transform="translateY(100%)"
       transition="opacity 0.1s, transform 0.1s"
       pl="40px"
-      pb={1}
+      pb={{ base: 0, sm: 1 }}
+      h={{ base: "14px", sm: "auto" }}
+      overflow="hidden"
       data-active={isActive || undefined}
       css={{
         "&[data-active]": {
@@ -49,7 +51,12 @@ const TypingIndicator = ({ currentUserId }: Props) => {
         },
       }}
     >
-      <Text fontSize="xs">
+      <Text
+        fontSize="xs"
+        lineHeight={{ base: "14px", sm: "short" }}
+        whiteSpace={{ base: "nowrap", sm: "normal" }}
+        textOverflow={{ base: "ellipsis", sm: "clip" }}
+      >
         {formattedNames} {typingUsers.length === 1 || typingUsers.length === 0 ? "is" : "are"}{" "}
         typing...
       </Text>

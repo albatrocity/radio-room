@@ -24,6 +24,7 @@ Recap of what’s new since the November show.
 - A pause/resume bug that often skipped tracks unintentionally.
 - Now Playing on a phone takes less vertical space.
 - On a phone, chat stays visible while the keyboard is open.
+- The “is typing” line above the chat field takes less space on a phone.
 - Selected text in the chat box is visible against the input background.
 
 ## November 2026
