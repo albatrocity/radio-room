@@ -269,14 +269,12 @@ export function NowPlayingTrack({ meta, room }: NowPlayingTrackProps) {
                     </Text>
                   )}
 
-                  <Box display={{ base: "none", sm: "block" }}>
-                    <AddedByInfo
-                      dj={djUser}
-                      djUsername={djUsername}
-                      PierceIcon={PierceIcon}
-                      addedAt={addedAt}
-                    />
-                  </Box>
+                  <AddedByInfo
+                    dj={djUser}
+                    djUsername={djUsername}
+                    PierceIcon={PierceIcon}
+                    addedAt={addedAt}
+                  />
 
                   {showBeatDetector && (
                     <Suspense fallback={null}>
@@ -297,18 +295,6 @@ export function NowPlayingTrack({ meta, room }: NowPlayingTrackProps) {
                 </VStack>
               </Stack>
             </LinkBox>
-
-            {djUser && (
-              <Box display={{ base: "block", sm: "none" }} w="100%">
-                <AddedByInfo
-                  dj={djUser}
-                  djUsername={djUsername}
-                  PierceIcon={PierceIcon}
-                  addedAt={addedAt}
-                  mt={0}
-                />
-              </Box>
-            )}
 
             <NowPlayingTransport room={room} />
           </VStack>
@@ -622,19 +608,34 @@ interface AddedByInfoProps {
   djUsername: string
   PierceIcon?: React.ComponentType
   addedAt: string
-  mt?: number
 }
 
-function AddedByInfo({ dj, djUsername, PierceIcon, addedAt, mt = 4 }: AddedByInfoProps) {
+function AddedByInfo({ dj, djUsername, PierceIcon, addedAt }: AddedByInfoProps) {
   if (!dj) return null
 
   return (
-    <HStack mt={mt} gap={2}>
-      <Icon color="primary.contrast" boxSize={3} as={LuUser} />
+    <HStack
+      mt={{ base: 0, sm: 4 }}
+      gap={1}
+      w="100%"
+      minW={0}
+      h={{ base: "16px", sm: "auto" }}
+      overflow="hidden"
+    >
+      <Icon color="primary.contrast" boxSize={3} as={LuUser} flexShrink={0} />
       {PierceIcon ? (
-        <Icon color="primary.contrast" boxSize={3} as={PierceIcon} />
+        <Icon color="primary.contrast" boxSize={3} as={PierceIcon} flexShrink={0} />
       ) : null}
-      <Text as="i" color="primary.contrast" fontSize="xs">
+      <Text
+        as="i"
+        color="primary.contrast"
+        fontSize="xs"
+        lineHeight={{ base: "16px", sm: "short" }}
+        whiteSpace="nowrap"
+        overflow="hidden"
+        textOverflow="ellipsis"
+        minW={0}
+      >
         Added by {djUsername} at {format(new Date(addedAt), "p")}
       </Text>
     </HStack>
