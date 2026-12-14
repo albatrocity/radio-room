@@ -4,7 +4,6 @@ import type {
   ItemDefinition,
   ItemShopsUserGameState,
   MediaCondition,
-  MetadataSourceTrack,
 } from "@repo/types"
 import {
   isPhysicalMediaDefinition,
@@ -28,6 +27,7 @@ import { useCanAddToQueue, useIsAdmin } from "../../../hooks/useActors"
 import { useSocketMachine } from "../../../hooks/useSocketMachine"
 import { useTrackRoomPresence } from "../../../hooks/useTrackRoomPresence"
 import { artistsLabel, releaseYear } from "../../../lib/albumHeaderFields"
+import { mediaItemQueueTrack } from "../../../lib/mediaItemQueueTrack"
 import {
   MEDIA_ITEM_TRACKS_EVENT_TYPES,
   mediaItemTracksMachine,
@@ -176,7 +176,7 @@ export default function GameStateItemDetail({ frame, definition, fillHeight = fa
       title: name,
       artists: definition?.artist?.trim() || artistsLabel(firstTrack?.artists),
       year: releaseYear(firstTrack?.album?.releaseDate),
-      sourceId: "local",
+      sourceId: firstTrack?.source ?? "local",
       imageUrl: definition?.imageUrl,
       imageUrlLarge: definition?.imageUrlLarge,
       artworkFrame,
@@ -208,17 +208,17 @@ export default function GameStateItemDetail({ frame, definition, fillHeight = fa
         error={error}
         fillHeight={fillHeight}
         maxH={fillHeight ? undefined : "min(60vh, 28rem)"}
-        defaultSourceId="local"
-        canPreviewTrack={() => true}
+        defaultSourceId={firstTrack?.source ?? "local"}
+        canPreviewTrack={(track) => (track.source ?? "local") === "local"}
         onPreview={(track, previewKey) =>
           toggleTrackPreview({
             trackKey: previewKey,
             trackId: track.id,
             mediaKey,
-            source: "local",
+            source: track.source ?? "local",
           })
         }
-        onAddToQueue={(track) => addToQueue({ ...track, source: "local" } as MetadataSourceTrack)}
+        onAddToQueue={(track) => addToQueue(mediaItemQueueTrack(track))}
         showAddToQueue={canAdd}
         getTrackPresence={getTrackPresence}
         beforeTracks={<ItemDetailPrimaryActions frame={frame} definition={definition} padded />}
