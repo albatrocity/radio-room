@@ -88,8 +88,9 @@ const Chat = () => {
           <Box px={2} zIndex={1}>
             <TypingIndicator currentUserId={currentUserId} />
           </Box>
-          {/* Image previews will be portaled here from ChatInput */}
-          <Box ref={imagePreviewRef} />
+          {/* Image previews will be portaled here from ChatInput. An empty box still
+              takes a stack gap, so hide it until a preview is portaled in. */}
+          <Box ref={imagePreviewRef} css={{ "&:empty": { display: "none" } }} />
           <Box
             zIndex={2}
             w="100%"

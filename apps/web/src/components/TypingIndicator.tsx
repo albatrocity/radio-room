@@ -1,4 +1,4 @@
-import React, { useMemo } from "react"
+import { useMemo } from "react"
 import { take, map, get, reject, last } from "lodash/fp"
 import { Box, Text } from "@chakra-ui/react"
 

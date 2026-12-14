@@ -555,6 +555,17 @@ const ChatInput = ({ onTypingStart, onTypingStop, onSend, imagePreviewContainer 
               borderColor={borderColor}
               borderRadius="4px"
               bg={{ base: "colorPalette.contrast", _dark: "colorPalette.muted" }}
+              // Dark field fill is colorPalette.muted (shade 800). Chakra's
+              // ::selection uses colorPalette.emphasized, which is also 800 in
+              // dark mode, so the highlight matches the input background.
+              _selection={{
+                background: "colorPalette.emphasized",
+                color: "colorPalette.fg",
+                _dark: {
+                  background: "colorPalette.fg",
+                  color: "colorPalette.muted",
+                },
+              }}
               css={{
                 fieldSizing: "content",
               }}
