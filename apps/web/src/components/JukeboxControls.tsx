@@ -20,7 +20,7 @@ export default function JukeboxControls({ trackId, hasPlaylist, onShowPlaylist }
   const isAdmin = useIsAdmin()
   return (
     <Box>
-      <Box background="actionBg" layerStyle="themeTransition">
+      <Box background="actionBg" layerStyle="themeTransition" data-mobile-track-reactions>
         <Box py={1} h={10} overflowX="auto">
           <Box px={4} flexDir="row">
             <HStack alignItems="flex-start">

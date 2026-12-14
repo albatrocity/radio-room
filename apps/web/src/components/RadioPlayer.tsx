@@ -122,7 +122,7 @@ const RadioPlayer = ({
 
   return (
     <Box>
-      <Box hideFrom="sm" background="actionBg" layerStyle="themeTransition">
+      <Box hideFrom="sm" background="actionBg" layerStyle="themeTransition" data-mobile-track-reactions>
         <Box py={1} h={10} overflowX="auto">
           <Box px={4} flexDir="row">
             <HStack alignItems="flex-start">

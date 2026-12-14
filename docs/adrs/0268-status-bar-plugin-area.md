@@ -1,7 +1,7 @@
 # 0268. Status bar plugin area
 
 **Date:** 2026-12-14
-**Status:** Accepted
+**Status:** Partially superseded by [0269](0269-status-bar-in-reactions-row.md) (phone slot); the rest stands
 
 ## Context
 
@@ -14,7 +14,7 @@ A first pass portaled the strip from inside `RoadTripStrip` into a hard-coded el
 1. **New component area `statusBar`.** A full-width row for a slim status line. It is not `playerControls`.
 
 2. **The host places it, once.** `StatusBarArea` is the only mount.
-   - Below the `sm` breakpoint (30em), it portals into `#status-bar-slot` at the bottom of `PlayerUi`. The slot uses `actionBgLite`, `hideFrom="sm"`, and collapses when empty. It lives in `.room-header`, so the chat-focus rule that hides the header hides this row too.
+   - Below the `sm` breakpoint (30em), it portals into `#status-bar-slot`. Amended by [0269](0269-status-bar-in-reactions-row.md): that slot is the track-reactions row, not a row under the transport.
    - From `sm` up, the same mount renders at the top of `.chat-above`, before `aboveChat`.
    - The media query is `(max-width: 29.99em)`, the same cutoff as `hideFrom="sm"`. The move happens in `useLayoutEffect`, so the strip does not paint in the chat and then jump.
 

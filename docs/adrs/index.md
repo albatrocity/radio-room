@@ -273,7 +273,8 @@ This directory contains Architectural Decision Records (ADRs) for the Listening 
 | [0265](0265-trip-character-cap.md) | Trip character roster cap is 24 (`TRIP_CHARACTERS_MAX`; amends [0254](0254-site-dialogue.md) decision 1) | Accepted |
 | [0266](0266-show-segment-trip-map.md) | Show-segment hosted Trip Map attachment (`trip_map_id` on placement; activation calls `loadMap`; amends [0263](0263-hosted-trip-maps.md) paste-only handoff) | Accepted |
 | [0267](0267-physical-media-offer-count.md) | Per-stop physical media offer count (`count` 1–8 or `"all"` on stock; omitted draws 3) | Accepted |
-| [0268](0268-status-bar-plugin-area.md) | Status bar plugin area (under the controls below `sm`, above the chat from `sm` up; amends [0213](0213-road-trips-v1.md) strip area) | Accepted |
+| [0268](0268-status-bar-plugin-area.md) | Status bar plugin area (above the chat from `sm` up; amends [0213](0213-road-trips-v1.md) strip area) | Partially superseded by [0269](0269-status-bar-in-reactions-row.md) (phone slot); the rest stands |
+| [0269](0269-status-bar-in-reactions-row.md) | Status bar takes the phone reactions row (heart and smile stay; chips open from the smile) | Accepted |
 
 ## Creating a New ADR
 

@@ -97,7 +97,7 @@ getComponentSchema(): PluginComponentSchema {
 | `nowPlayingBadge` | Badge area near title                | No                     |
 | `nowPlayingArt`   | Overlay on album art                 | No                     |
 | `playerControls`  | Player controls bar, after playlist / play / volume (desktop and mobile) | No |
-| `statusBar`       | Slim status row under the playback controls below `sm`, and above the chat from `sm` up ([ADR 0268](../adrs/0268-status-bar-plugin-area.md)) | No |
+| `statusBar`       | Slim status row in the track-reactions bar below `sm` ([ADR 0269](../adrs/0269-status-bar-in-reactions-row.md)), and above the chat from `sm` up ([ADR 0268](../adrs/0268-status-bar-plugin-area.md)) | No |
 | `playlistItem`    | Per-track in playlist                | Yes (track data)       |
 | `userList`        | User list section                    | No                     |
 | `userListItem`    | Per-user in list                     | Yes (user data)        |

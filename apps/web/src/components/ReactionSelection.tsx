@@ -37,6 +37,8 @@ export type ReactionSelectionProps = {
   disabled?: boolean
   showAddButton?: boolean
   scrollHorizontal?: boolean
+  /** Hide inline chips. They open from the smile, which shows a count. */
+  embedCounts?: boolean
   user: User
   isOpen?: boolean
   darkBg?: boolean
@@ -55,6 +57,7 @@ const ReactionSelection = memo(function ReactionSelection({
   onClose,
   onToggle,
   showAddButton,
+  embedCounts = false,
 }: ReactionSelectionProps) {
   const pickerRef: RefObject<HTMLDivElement | null> = useRef<HTMLDivElement | null>(null)
   const autoFocus = useBreakpointValue(
@@ -83,25 +86,32 @@ const ReactionSelection = memo(function ReactionSelection({
     () => Object.keys(reactions).filter((x) => !!reactions[x].length),
     [reactions],
   )
+  const total = useMemo(
+    () => reactionKeys.reduce((sum, key) => sum + reactions[key].length, 0),
+    [reactionKeys, reactions],
+  )
+
+  const chips = (onDarkBg: boolean) =>
+    reactionKeys.map((x) => (
+      <Box key={x} justifyContent="center" alignItems="center">
+        <ReactionCounterItem
+          count={reactions[x].length}
+          users={reactions[x].map(({ user }: Reaction) => user)}
+          currentUserId={user.userId}
+          colorScheme={buttonColorScheme}
+          onReactionClick={onSelect}
+          variant={reactionVariant}
+          buttonColorScheme={buttonColorScheme ?? "action"}
+          emoji={x}
+          darkBg={onDarkBg}
+        />
+      </Box>
+    ))
 
   return (
     <HStack>
       <Wrap flexShrink={scrollHorizontal ? 0 : 1}>
-        {reactionKeys.map((x) => (
-          <Box key={x} justifyContent="center" alignItems="center">
-            <ReactionCounterItem
-              count={reactions[x].length}
-              users={reactions[x].map(({ user }: Reaction) => user)}
-              currentUserId={user.userId}
-              colorScheme={buttonColorScheme}
-              onReactionClick={onSelect}
-              variant={reactionVariant}
-              buttonColorScheme={buttonColorScheme ?? "action"}
-              emoji={x}
-              darkBg={darkBg}
-            />
-          </Box>
-        ))}
+        {embedCounts ? null : chips(!!darkBg)}
         <Box>
           <Popover.Root
             lazyMount
@@ -124,7 +134,9 @@ const ReactionSelection = memo(function ReactionSelection({
                 }}
               >
                 <IconButton
-                  aria-label="Add reaction"
+                  aria-label={
+                    embedCounts && total > 0 ? `Reactions, ${total}. Add reaction` : "Add reaction"
+                  }
                   size="xs"
                   width="2.6rem"
                   variant={buttonVariant}
@@ -133,7 +145,13 @@ const ReactionSelection = memo(function ReactionSelection({
                   onClick={() => onToggle()}
                 >
                   <Icon as={LuSmile} />
-                  <Icon boxSize={3} as={LuPlus} />
+                  {embedCounts && total > 0 ? (
+                    <Box as="span" fontSize="2xs" fontWeight="bold" lineHeight="1">
+                      {total > 9 ? "9+" : total}
+                    </Box>
+                  ) : (
+                    <Icon boxSize={3} as={LuPlus} />
+                  )}
                 </IconButton>
               </Box>
             </Popover.Trigger>
@@ -161,6 +179,11 @@ const ReactionSelection = memo(function ReactionSelection({
                       },
                     }}
                   >
+                    {embedCounts && reactionKeys.length > 0 ? (
+                      <Wrap px={3} pb={2} gap={1}>
+                        {chips(false)}
+                      </Wrap>
+                    ) : null}
                     <Suspense fallback={null}>
                       <ReactionPicker onSelect={onSelect} ref={pickerRef} autoFocus={autoFocus} />
                     </Suspense>

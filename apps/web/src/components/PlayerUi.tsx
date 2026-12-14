@@ -60,6 +60,9 @@ const PlayerUi = ({ onShowPlaylist, hasPlaylist }: PlayerUiProps) => {
     <Flex
       css={{
         filter: isUnauthorized ? "blur(0.5rem)" : "none",
+        "&:has(#status-bar-slot:not(:empty)) [data-mobile-track-reactions]": {
+          display: "none",
+        },
       }}
       direction="column"
       height="100%"
@@ -69,6 +72,7 @@ const PlayerUi = ({ onShowPlaylist, hasPlaylist }: PlayerUiProps) => {
       layerStyle="themeTransition"
     >
       <NowPlaying meta={meta} />
+      <StatusBarSlot trackId={trackId} />
       {hasAudio ? (
         <>
           {showPlayer && (
@@ -123,7 +127,6 @@ const PlayerUi = ({ onShowPlaylist, hasPlaylist }: PlayerUiProps) => {
           hasPlaylist={hasPlaylist}
         />
       )}
-      <StatusBarSlot />
     </Flex>
   )
 }

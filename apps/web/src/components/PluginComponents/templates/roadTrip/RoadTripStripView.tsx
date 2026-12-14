@@ -70,7 +70,15 @@ export function RoadTripStripView({
         overflow="hidden"
         borderRadius="md"
         borderWidth="1px"
-        bg="bg"
+        bg={{ base: "appBg", sm: "bg" }}
+        css={{
+          "@media (max-width: 29.99em)": {
+            "& [data-road-trip-van] svg": {
+              background: "var(--chakra-colors-app-bg)",
+              boxShadow: "0 0 6px 4px var(--chakra-colors-app-bg)",
+            },
+          },
+        }}
         cursor={interactive ? "pointer" : undefined}
         role={interactive ? "button" : undefined}
         tabIndex={interactive ? 0 : undefined}

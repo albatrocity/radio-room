@@ -107,9 +107,9 @@ export function PluginArea({
       color={color}
       width={width}
       flexShrink={width === "auto" ? 0 : undefined}
-      px={isStatusBar ? { base: 2, sm: 6 } : isAboveChat ? 3 : undefined}
+      px={isStatusBar ? { base: 0, sm: 6 } : isAboveChat ? 3 : undefined}
       pt={isStatusBar ? { base: 0, sm: 3 } : undefined}
-      pb={isStatusBar ? { base: 1.5, sm: 2 } : undefined}
+      pb={isStatusBar ? { base: 0, sm: 2 } : undefined}
       py={isAboveChat ? 2 : undefined}
       align={
         isStatusBar ? "stretch" : isAboveChat || direction === "row" ? "center" : "stretch"
