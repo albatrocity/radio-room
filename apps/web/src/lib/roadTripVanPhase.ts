@@ -357,6 +357,76 @@ export type FuelView = {
   rangeMiles: number | null
 }
 
+/** A mark on the van icon: low fuel, or the incident the van is in. */
+export type VanAlert = {
+  id: string
+  label: string
+  glyph: string
+  tone: "warning" | "danger"
+}
+
+/**
+ * Conditions worth a mark on the van. An out-of-gas incident already says the
+ * tank is empty, so it does not also get a fuel mark.
+ */
+export function vanAlerts(trip: TripStore, gallons: number): VanAlert[] {
+  const alerts: VanAlert[] = []
+  const fuel = fuelView(trip, gallons)
+  const incident = trip.live?.kind === "incident" ? trip.live : null
+  const outOfGas = incident?.incident === "out-of-gas"
+  if (!outOfGas && (fuel.empty || fuel.low)) {
+    alerts.push({
+      id: "fuel",
+      label: fuel.empty ? "Out of gas" : "Low gas",
+      glyph: "⛽",
+      tone: fuel.empty ? "danger" : "warning",
+    })
+  }
+  if (incident) {
+    alerts.push({
+      id: "incident",
+      label: incident.eventName ?? incident.name,
+      glyph: incident.icon,
+      tone: "danger",
+    })
+  }
+  return alerts
+}
+
+/** A fixed window the strip can draw as a draining bar. */
+export type StripWindow = {
+  /** Changes when a new window starts, so the bar restarts. */
+  id: string
+  /** Set when the store publishes the window start (a refuel). */
+  startAt?: number
+  endAt: number
+  color: string
+}
+
+/**
+ * The timed hold on the strip: a refuel climb, or a parked stop, fund, or
+ * incident wait that has an end. Driving ETAs are not a fixed window.
+ */
+export function stripWindow(trip: TripStore, now: number): StripWindow | null {
+  const refill = trip.fuel.refill
+  if (refill && now >= refill.startedAt && now < refill.endsAt) {
+    return {
+      id: `refill:${refill.endsAt}`,
+      startAt: refill.startedAt,
+      endAt: refill.endsAt,
+      color: "orange.500",
+    }
+  }
+  const live = trip.live
+  if (!live || live.kind === "paused" || !("endsAt" in live) || live.endsAt === undefined) {
+    return null
+  }
+  if (now >= live.endsAt) return null
+  const color =
+    live.kind === "incident" ? "red.500" : live.kind === "fund" ? "orange.500" : "primary.solid"
+  return { id: `${live.kind}:${live.endsAt}`, endAt: live.endsAt, color }
+}
+
 export function fuelView(trip: TripStore, gallons: number): FuelView {
   const { tank, lowPct } = trip.fuel
   const fraction = tank > 0 ? Math.min(1, Math.max(0, gallons / tank)) : 0

@@ -218,7 +218,7 @@ This directory contains Architectural Decision Records (ADRs) for the Listening 
 | [0210](0210-skipper-own-track-skip.md) | Skipper own-track skip (`skipOwnTracks` without persona) | Accepted |
 | [0211](0211-user-pause-and-play-start-hold.md) | User pause and play-start hold for app-controlled advance | Accepted |
 | [0212](0212-show-voicemail.md) | Show voicemail (anonymous recorder, segment role, bridge URL sidechain) | Accepted |
-| [0213](0213-road-trips-v1.md) | Road trips v1: ledger of legs, trip mode as a loaded map, sites as timed stops, van parts and incidents (+ `schedulesIgnoreEnabled`, store-aware tab `showWhen`, Quick Access live status, plugin detail frame) | Partially superseded by [0220](0220-site-narrative-chat.md) (decision 9) and [0228](0228-trip-events.md) (decision 12's closed incident catalog); the rest stands |
+| [0213](0213-road-trips-v1.md) | Road trips v1: ledger of legs, trip mode as a loaded map, sites as timed stops, van parts and incidents (+ `schedulesIgnoreEnabled`, store-aware tab `showWhen`, Quick Access live status, plugin detail frame) | Partially superseded by [0220](0220-site-narrative-chat.md) (decision 9), [0228](0228-trip-events.md) (decision 12's closed incident catalog), and [0268](0268-status-bar-plugin-area.md) (strip area); the rest stands |
 | [0214](0214-declared-plugin-capabilities.md) | Declared plugin capabilities (`requestCapability`); Item Shops `shopAccess` with custom offers | Accepted (composed-offer amendment 2026-10-16). Partially superseded by [0222](0222-physical-media-carry.md) (`shopIds` removed) |
 | [0215](0215-trip-maps-portable-json.md) | Trip Maps as portable JSON (`@repo/road-trip-map`, `parseTripMap`, Game Studio editor) | Accepted (composed site shops amendment 2026-10-16). Partially superseded by [0222](0222-physical-media-carry.md) (catalog shop picker and per-shop presets removed) and [0228](0228-trip-events.md) (`scriptedEvents` replaced by `events`) |
 | [0216](0216-presentation-themes.md) | Presentation themes for system messages and plugin-authored polls | Accepted |
@@ -273,6 +273,7 @@ This directory contains Architectural Decision Records (ADRs) for the Listening 
 | [0265](0265-trip-character-cap.md) | Trip character roster cap is 24 (`TRIP_CHARACTERS_MAX`; amends [0254](0254-site-dialogue.md) decision 1) | Accepted |
 | [0266](0266-show-segment-trip-map.md) | Show-segment hosted Trip Map attachment (`trip_map_id` on placement; activation calls `loadMap`; amends [0263](0263-hosted-trip-maps.md) paste-only handoff) | Accepted |
 | [0267](0267-physical-media-offer-count.md) | Per-stop physical media offer count (`count` 1–8 or `"all"` on stock; omitted draws 3) | Accepted |
+| [0268](0268-status-bar-plugin-area.md) | Status bar plugin area (under the controls below `sm`, above the chat from `sm` up; amends [0213](0213-road-trips-v1.md) strip area) | Accepted |
 
 ## Creating a New ADR
 

@@ -96,6 +96,8 @@ export function PluginArea({
   }
 
   const isAboveChat = area === "aboveChat"
+  // Phone inset matches the player slot; from sm up it matches the old above-chat strip.
+  const isStatusBar = area === "statusBar"
 
   return (
     <Wrap
@@ -105,9 +107,14 @@ export function PluginArea({
       color={color}
       width={width}
       flexShrink={width === "auto" ? 0 : undefined}
-      px={isAboveChat ? 3 : undefined}
+      px={isStatusBar ? { base: 2, sm: 6 } : isAboveChat ? 3 : undefined}
+      pt={isStatusBar ? { base: 0, sm: 3 } : undefined}
+      pb={isStatusBar ? { base: 1.5, sm: 2 } : undefined}
       py={isAboveChat ? 2 : undefined}
-      align={isAboveChat || direction === "row" ? "center" : "stretch"}
+      align={
+        isStatusBar ? "stretch" : isAboveChat || direction === "row" ? "center" : "stretch"
+      }
+      data-plugin-area={area}
       css={{ "&:not(:has([data-plugin-component-id]))": { display: "none" } }}
     >
       {pluginsForArea.map((plugin) => (

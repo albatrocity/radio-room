@@ -8,6 +8,7 @@ import PopoverPreferences from "./PopoverPreferences"
 import ButtonGameState from "./ButtonGameState"
 import ChatWindow from "./ChatWindow"
 import PollCard from "./Poll/PollCard"
+import { StatusBarArea } from "./PluginComponents/StatusBarArea"
 import { PluginArea } from "./PluginComponents/PluginArea"
 import { PresentedIdentityControl } from "./PresentedIdentityControl"
 
@@ -65,6 +66,7 @@ const Chat = () => {
       <GridItem height="100%" width="100%" area={"chat"} overflowX="visible" minHeight={0}>
         <Box h="100%" w="100%" className="messages-container" display="flex" flexDirection="column">
           <Box className="chat-above" flexShrink={0}>
+            <StatusBarArea />
             <PluginArea area="aboveChat" direction="column" />
             <PollCard />
             <PresentedIdentityControl />

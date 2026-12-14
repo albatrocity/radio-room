@@ -17,6 +17,7 @@ import ButtonPlaylist from "./ButtonPlaylist"
 const RadioControls = lazy(() => import("./RadioControls"))
 const LivePlayer = lazy(() => import("./LivePlayer"))
 import { useHybridListeningTransport } from "../hooks/useHybridListeningTransport"
+import { StatusBarSlot } from "./PluginComponents/StatusBarArea"
 
 interface PlayerUiProps {
   onShowPlaylist: () => void
@@ -122,6 +123,7 @@ const PlayerUi = ({ onShowPlaylist, hasPlaylist }: PlayerUiProps) => {
           hasPlaylist={hasPlaylist}
         />
       )}
+      <StatusBarSlot />
     </Flex>
   )
 }

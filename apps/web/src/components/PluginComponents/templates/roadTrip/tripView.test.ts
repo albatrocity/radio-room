@@ -9,7 +9,9 @@ import {
   siteStateLabel,
   stripContext,
   stripReadout,
+  stripWindow,
   tripLog,
+  vanAlerts,
   vanPhase,
 } from "./tripView"
 
@@ -291,6 +293,89 @@ describe("refillingGallons", () => {
 
   it("shows the real level with no refill in view", () => {
     expect(refillingGallons(trip(), 3, NOW)).toBe(3)
+  })
+})
+
+describe("vanAlerts", () => {
+  it("marks a low tank and a flat", () => {
+    const low = trip({
+      fuel: {
+        anchorAt: NOW,
+        anchorGallons: 1,
+        gallonsPerMile: 0.05,
+        drivingGallonsPerMile: 0.05,
+        tank: 10,
+        lowPct: 0.2,
+      },
+    })
+    expect(vanAlerts(low, 1)).toEqual([
+      { id: "fuel", label: "Low gas", glyph: "⛽", tone: "warning" },
+    ])
+
+    const flat = trip({
+      live: {
+        kind: "incident",
+        label: "",
+        incident: "blown-tire",
+        name: "Blown tire",
+        icon: "🛞",
+      },
+    })
+    expect(vanAlerts(flat, 8)).toEqual([
+      { id: "incident", label: "Blown tire", glyph: "🛞", tone: "danger" },
+    ])
+  })
+
+  it("lets an out-of-gas incident stand in for the fuel mark", () => {
+    const dry = trip({
+      live: {
+        kind: "incident",
+        label: "",
+        incident: "out-of-gas",
+        name: "Out of gas",
+        icon: "⛽",
+      },
+    })
+    expect(vanAlerts(dry, 0).map((alert) => alert.id)).toEqual(["incident"])
+  })
+})
+
+describe("stripWindow", () => {
+  it("uses a refuel's published start", () => {
+    const refilling = trip({
+      fuel: {
+        anchorAt: NOW,
+        anchorGallons: 2,
+        gallonsPerMile: 0,
+        drivingGallonsPerMile: 0.05,
+        tank: 10,
+        lowPct: 0.2,
+        refill: { fromGallons: 2, startedAt: NOW, endsAt: NOW + 20_000 },
+      },
+    })
+    expect(stripWindow(refilling, NOW + 1_000)).toMatchObject({
+      startAt: NOW,
+      endAt: NOW + 20_000,
+    })
+  })
+
+  it("keeps a parked stop's end and leaves the start for the client to latch", () => {
+    const parked = trip({
+      live: {
+        kind: "parked",
+        label: "Diner",
+        siteId: "diner",
+        endsAt: NOW + 60_000,
+        shopOpen: true,
+      },
+    })
+    const window = stripWindow(parked, NOW)
+    expect(window?.endAt).toBe(NOW + 60_000)
+    expect(window?.startAt).toBeUndefined()
+  })
+
+  it("ignores a drive with no hold", () => {
+    expect(stripWindow(trip(), NOW)).toBeNull()
   })
 })
 

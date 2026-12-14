@@ -1,7 +1,7 @@
 # 0213. Road trips v1: a ledger of legs, trip mode as a loaded map, sites as timed stops
 
 **Date:** 2026-10-02
-**Status:** Partially superseded by [0220](0220-site-narrative-chat.md) (decision 9) and [0228](0228-trip-events.md) (decision 12's closed incident catalog and `scriptedEvents`); the rest stands
+**Status:** Partially superseded by [0220](0220-site-narrative-chat.md) (decision 9), [0228](0228-trip-events.md) (decision 12's closed incident catalog and `scriptedEvents`), and [0268](0268-status-bar-plugin-area.md) (decision 9 strip area); the rest stands
 
 ## Context
 

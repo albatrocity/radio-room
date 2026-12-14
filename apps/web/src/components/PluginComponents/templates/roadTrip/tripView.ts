@@ -23,11 +23,13 @@ export {
   sitePin,
   stripContext,
   stripReadout,
+  stripWindow,
+  vanAlerts,
   vanItemName,
   vanPhase,
   VAN_PHASE_LABEL,
 } from "../../../../lib/roadTripVanPhase"
-export type { FuelView, StripReadout, VanPhase } from "../../../../lib/roadTripVanPhase"
+export type { FuelView, StripReadout, StripWindow, VanAlert, VanPhase } from "../../../../lib/roadTripVanPhase"
 
 export const DEFAULT_TRIP_KEY = "trip"
 

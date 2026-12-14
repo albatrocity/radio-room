@@ -30,6 +30,7 @@ export type PluginComponentArea =
   | "nowPlayingBadge" // Badges/indicators next to the now playing title
   | "nowPlaying" // General now playing area
   | "playerControls" // Inline with the playlist / play / volume controls bar
+  | "statusBar" // Slim status row: under the controls below sm, above chat from sm up (ADR 0268)
   | "userListItem" // Next to each user in the user list
   | "userList" // Top/bottom of the user list
   | "gameStateTab" // Tab content in the user's game state modal
@@ -462,8 +463,8 @@ export interface PoolCardComponentProps {
 }
 
 /**
- * Props for the road-trip-strip (Road Trip, ADR 0213): one line in `aboveChat`
- * with the route, the van dot interpolated locally, and the next site.
+ * Props for the road-trip-strip (Road Trip, ADR 0213): the route line in
+ * `statusBar` (ADR 0268), with the van dot interpolated locally.
  */
 export interface RoadTripStripComponentProps {
   /** Store key holding the `TripStore`. Default `"trip"`. */

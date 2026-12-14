@@ -131,7 +131,7 @@ export function getComponentSchema(): PluginComponentSchema {
       {
         id: "road-trip-strip",
         type: "road-trip-strip",
-        area: "aboveChat",
+        area: "statusBar",
         showWhen: { field: "tripActive", value: true },
         tabId: ROAD_TRIP_TAB_ID,
       },

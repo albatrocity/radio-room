@@ -7,7 +7,7 @@ import { RoadTripStripView } from "./RoadTripStripView"
 import { DEFAULT_TRIP_KEY, useInterpolatedVanMile, useTripStore, vanPhase } from "./tripView"
 import { useRoadTripVanMotion } from "./useRoadTripVanMotion"
 
-/** Trip strip in `aboveChat` (M7): route line over a status row. Tap opens the Trip tab. */
+/** Trip strip in `statusBar` (ADR 0268). Tap opens the Trip tab. */
 export function RoadTripStripTemplateComponent({
   tripKey = DEFAULT_TRIP_KEY,
   tabId = "trip",
@@ -26,7 +26,7 @@ export function RoadTripStripTemplateComponent({
   }
 
   return (
-    <Box px={3} pt={1} width="full">
+    <Box width="full">
       <RoadTripStripView
         trip={trip}
         mile={mile}

@@ -7,6 +7,7 @@ import {
   junctionLabel,
   siteLabel,
   sitePin,
+  type VanAlert,
   type VanFlourish,
   type VanMotion,
 } from "../../../../lib/roadTripVanPhase"
@@ -18,6 +19,8 @@ type Props = {
   size?: "sm" | "md"
   motion?: VanMotion
   animationsEnabled?: boolean
+  /** Marks drawn on the van below `sm` (low gas, a breakdown). */
+  alerts?: VanAlert[]
 }
 
 // The wrapper centers the van on its mile. These only scale and rotate, so a
@@ -91,6 +94,7 @@ export function TripRouteLine({
   size = "sm",
   motion,
   animationsEnabled = true,
+  alerts = [],
 }: Props) {
   const pct = (value: number) =>
     trip.routeMiles > 0 ? Math.min(100, Math.max(0, (value / trip.routeMiles) * 100)) : 0
@@ -201,6 +205,35 @@ export function TripRouteLine({
                 color={{ base: "action.solid", _dark: "action.contrast" }}
                 data-van-gait={chugging ? "chug" : undefined}
               />
+              {alerts.length > 0 ? (
+                <Box
+                  hideFrom="sm"
+                  position="absolute"
+                  top="-3px"
+                  left="-2px"
+                  display="flex"
+                  flexDirection="column"
+                  gap="1px"
+                  pointerEvents="none"
+                  data-van-alerts
+                >
+                  {alerts.map((alert) => (
+                    <Box
+                      key={alert.id}
+                      title={alert.label}
+                      aria-hidden
+                      fontSize="11px"
+                      lineHeight="1"
+                      bg={alert.tone === "danger" ? "red.solid" : "orange.solid"}
+                      borderRadius="full"
+                      px="1px"
+                      data-van-alert={alert.id}
+                    >
+                      {alert.glyph}
+                    </Box>
+                  ))}
+                </Box>
+              ) : null}
             </Box>
           )
         }}
