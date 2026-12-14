@@ -544,6 +544,268 @@ describe("handleRoomNowPlayingData — bridge/shoutcast same-play dedup", () => 
     expect(emit).not.toHaveBeenCalledWith("r1", "TRACK_CHANGED", expect.anything())
   })
 
+  it("does not add an unattributed second row when a follow-up report uses a joined artist list", async () => {
+    m.findRoom.mockResolvedValue(
+      baseRoom({
+        fetchMeta: true,
+        type: "radio",
+        playbackControllerId: "bridge",
+        playbackMode: "app-controlled",
+      }),
+    )
+    let stored: unknown = null
+    m.getRoomCurrent.mockImplementation(async () => stored)
+    m.setRoomCurrent.mockImplementation(async ({ meta }: { meta: unknown }) => {
+      stored = meta
+    })
+    const queued = {
+      title: "Melt!",
+      track: {
+        id: "spotify-id",
+        title: "Melt!",
+        artists: [
+          { id: "a", title: "Modern Love Child", urls: [] },
+          { id: "b", title: "Guest Singer", urls: [] },
+        ],
+        album: {
+          id: "",
+          title: "Album",
+          urls: [],
+          artists: [],
+          releaseDate: "",
+          releaseDatePrecision: "year",
+          totalTracks: 0,
+          label: "",
+          images: [],
+        },
+        duration: 0,
+        trackNumber: 0,
+        discNumber: 0,
+        explicit: false,
+        popularity: 0,
+        urls: [],
+      },
+      mediaSource: { type: "spotify", trackId: "spotify-id" },
+      addedAt: 111,
+      addedBy: { userId: "u1", username: "dj" },
+    }
+    let queue = [queued]
+    m.getQueue.mockImplementation(async () => queue)
+    m.removeFromQueue.mockImplementation(async () => {
+      queue = []
+    })
+    let dispatched: typeof queued | null = queued
+    m.getDispatchedTrack.mockImplementation(async () => dispatched)
+    m.clearDispatchedTrack.mockImplementation(async () => {
+      dispatched = null
+    })
+
+    await handleRoomNowPlayingData({
+      context,
+      roomId: "r1",
+      submission: shoutcastSubmission,
+    })
+    await handleRoomNowPlayingData({
+      context,
+      roomId: "r1",
+      submission: {
+        trackId: "Modern Love Child, Guest Singer-Melt!-Album",
+        sourceType: "rtmp",
+        title: "Melt!",
+        artist: "Modern Love Child, Guest Singer",
+        album: "Album",
+      },
+    })
+
+    expect(m.addTrackToRoomPlaylist).toHaveBeenCalledTimes(1)
+    expect(m.addTrackToRoomPlaylist.mock.calls[0][0].item.addedBy).toEqual({
+      userId: "u1",
+      username: "dj",
+    })
+  })
+
+  it("does not add an unattributed second row when the device post arrives before ICY", async () => {
+    m.findRoom.mockResolvedValue(
+      baseRoom({
+        fetchMeta: true,
+        type: "radio",
+        playbackControllerId: "bridge",
+        playbackMode: "app-controlled",
+      }),
+    )
+    let stored: unknown = null
+    m.getRoomCurrent.mockImplementation(async () => stored)
+    m.setRoomCurrent.mockImplementation(async ({ meta }: { meta: unknown }) => {
+      stored = meta
+    })
+    const queued = {
+      title: "Melt!",
+      track: {
+        id: "spotify-id",
+        title: "Melt!",
+        artists: [
+          { id: "a", title: "Modern Love Child", urls: [] },
+          { id: "b", title: "Guest Singer", urls: [] },
+        ],
+        album: {
+          id: "",
+          title: "Album",
+          urls: [],
+          artists: [],
+          releaseDate: "",
+          releaseDatePrecision: "year",
+          totalTracks: 0,
+          label: "",
+          images: [],
+        },
+        duration: 0,
+        trackNumber: 0,
+        discNumber: 0,
+        explicit: false,
+        popularity: 0,
+        urls: [],
+      },
+      mediaSource: { type: "spotify", trackId: "spotify-id" },
+      addedAt: 111,
+      addedBy: { userId: "u1", username: "dj" },
+    }
+    let queue = [queued]
+    m.getQueue.mockImplementation(async () => queue)
+    m.removeFromQueue.mockImplementation(async () => {
+      queue = []
+    })
+    let dispatched: typeof queued | null = queued
+    m.getDispatchedTrack.mockImplementation(async () => dispatched)
+    m.clearDispatchedTrack.mockImplementation(async () => {
+      dispatched = null
+    })
+
+    await handleRoomNowPlayingData({
+      context,
+      roomId: "r1",
+      submission: {
+        trackId: "Modern Love Child, Guest Singer-Melt!-Album",
+        sourceType: "rtmp",
+        title: "Melt!",
+        artist: "Modern Love Child, Guest Singer",
+        album: "Album",
+      },
+    })
+    await handleRoomNowPlayingData({
+      context,
+      roomId: "r1",
+      submission: {
+        ...shoutcastSubmission,
+        artist: "Modern Love Child, Guest Singer",
+        stationMeta: {
+          title: "Melt! | Modern Love Child, Guest Singer | Album",
+          bitrate: "128",
+        },
+      },
+    })
+
+    expect(m.addTrackToRoomPlaylist).toHaveBeenCalledTimes(1)
+    expect(m.addTrackToRoomPlaylist.mock.calls[0][0].item.addedBy).toEqual({
+      userId: "u1",
+      username: "dj",
+    })
+  })
+
+  it("still records the next song when its title differs from the current play", async () => {
+    m.findRoom.mockResolvedValue(
+      baseRoom({
+        fetchMeta: true,
+        type: "radio",
+        playbackControllerId: "bridge",
+        playbackMode: "app-controlled",
+      }),
+    )
+    m.getRoomCurrent.mockResolvedValue({
+      stationMeta: { title: "Melt! | Modern Love Child | Album" },
+      nowPlaying: {
+        title: "Melt!",
+        track: {
+          id: "spotify-id",
+          title: "Melt!",
+          artists: [{ id: "a", title: "Modern Love Child", urls: [] }],
+          album: {
+            id: "",
+            title: "Album",
+            urls: [],
+            artists: [],
+            releaseDate: "",
+            releaseDatePrecision: "year",
+            totalTracks: 0,
+            label: "",
+            images: [],
+          },
+          duration: 0,
+          trackNumber: 0,
+          discNumber: 0,
+          explicit: false,
+          popularity: 0,
+          urls: [],
+        },
+        mediaSource: { type: "spotify", trackId: "spotify-id" },
+        addedAt: 111,
+        addedBy: { userId: "u1", username: "dj" },
+        playedAt: 222,
+      },
+    })
+    m.getQueue.mockResolvedValue([])
+    m.getDispatchedTrack.mockResolvedValue(null)
+    m.getRoomCurrent
+      .mockResolvedValueOnce({
+        stationMeta: { title: "Melt! | Modern Love Child | Album" },
+        nowPlaying: {
+          title: "Melt!",
+          track: {
+            id: "spotify-id",
+            title: "Melt!",
+            artists: [{ id: "a", title: "Modern Love Child", urls: [] }],
+            album: {
+              id: "",
+              title: "Album",
+              urls: [],
+              artists: [],
+              releaseDate: "",
+              releaseDatePrecision: "year",
+              totalTracks: 0,
+              label: "",
+              images: [],
+            },
+            duration: 0,
+            trackNumber: 0,
+            discNumber: 0,
+            explicit: false,
+            popularity: 0,
+            urls: [],
+          },
+          mediaSource: { type: "spotify", trackId: "spotify-id" },
+          addedAt: 111,
+          addedBy: { userId: "u1", username: "dj" },
+          playedAt: 222,
+        },
+      })
+      .mockResolvedValueOnce({ title: "Other Song" })
+
+    await handleRoomNowPlayingData({
+      context,
+      roomId: "r1",
+      submission: {
+        trackId: "other-hash",
+        sourceType: "shoutcast",
+        title: "Other Song",
+        artist: "Other Artist",
+        album: "Other Album",
+        stationMeta: { title: "Other Song | Other Artist | Other Album", bitrate: "128" },
+      },
+    })
+
+    expect(m.addTrackToRoomPlaylist).toHaveBeenCalledTimes(1)
+    expect(m.addTrackToRoomPlaylist.mock.calls[0][0].item.track.title).toBe("Other Song")
+  })
+
   it("does not add another row when the device post gains an album", async () => {
     m.findRoom.mockResolvedValue(baseRoom({ fetchMeta: true, type: "live" }))
     m.getRoomCurrent.mockResolvedValue({

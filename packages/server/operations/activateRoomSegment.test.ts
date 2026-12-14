@@ -20,13 +20,11 @@ const m = vi.hoisted(() => ({
   setPluginPrivateConfig: vi.fn(),
   deleteAllPluginConfigs: vi.fn(),
   getAllPluginConfigs: vi.fn(),
-  getBridgeRpcClient: vi.fn(),
-  playUrlOnBridge: vi.fn(),
+  playSegmentThemeAudio: vi.fn(),
 }))
 
-vi.mock("@repo/adapter-bridge", () => ({
-  getBridgeRpcClient: m.getBridgeRpcClient,
-  playUrlOnBridge: m.playUrlOnBridge,
+vi.mock("./playSegmentThemeAudio", () => ({
+  playSegmentThemeAudio: m.playSegmentThemeAudio,
 }))
 
 vi.mock("../services/SchedulingService", () => ({
@@ -960,15 +958,8 @@ describe("activateRoomSegment", () => {
     expect(startSession).not.toHaveBeenCalled()
   })
 
-  it("plays segment themeAudioUrl on the bridge ducked sidechain when set", async () => {
-    const fakeRpc = { call: vi.fn(), isPresent: vi.fn() }
-    m.getBridgeRpcClient.mockReset().mockReturnValue(fakeRpc)
-    m.playUrlOnBridge.mockReset().mockResolvedValue({
-      ok: true,
-      queued: true,
-      mode: "replace",
-      duck: true,
-    })
+  it("plays segment themeAudioUrl via playSegmentThemeAudio when set", async () => {
+    m.playSegmentThemeAudio.mockReset().mockResolvedValue(undefined)
 
     m.findShowById.mockReset().mockResolvedValueOnce({
       id: "show-1",
@@ -1012,23 +1003,16 @@ describe("activateRoomSegment", () => {
     })
 
     expect(r.ok).toBe(true)
-    expect(m.getBridgeRpcClient).toHaveBeenCalledWith("r1")
-    expect(m.playUrlOnBridge).toHaveBeenCalledWith({
-      rpc: fakeRpc,
-      url: "https://cdn.example.com/media/segments/audio/v1/abc.mp3",
-      mode: "replace",
-      duck: true,
+    expect(m.playSegmentThemeAudio).toHaveBeenCalledWith({
+      context,
+      roomId: "r1",
+      segmentId: "seg-1",
+      themeAudioUrl: "https://cdn.example.com/media/segments/audio/v1/abc.mp3",
     })
   })
 
-  it("still activates segment when playUrlOnBridge fails", async () => {
-    const fakeRpc = { call: vi.fn(), isPresent: vi.fn() }
-    m.getBridgeRpcClient.mockReset().mockReturnValue(fakeRpc)
-    m.playUrlOnBridge.mockReset().mockResolvedValue({
-      ok: false,
-      message: "Bridge daemon not connected",
-      presenceMissing: true,
-    })
+  it("still activates segment when playSegmentThemeAudio rejects", async () => {
+    m.playSegmentThemeAudio.mockReset().mockRejectedValue(new Error("bridge down"))
 
     m.findShowById.mockReset().mockResolvedValueOnce({
       id: "show-1",
@@ -1072,7 +1056,7 @@ describe("activateRoomSegment", () => {
     })
 
     expect(r.ok).toBe(true)
-    expect(m.playUrlOnBridge).toHaveBeenCalledOnce()
+    expect(m.playSegmentThemeAudio).toHaveBeenCalledOnce()
   })
 
   it("loads a hosted trip map via loadMap when the placement has tripMapId (ADR 0266)", async () => {

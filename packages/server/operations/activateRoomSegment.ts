@@ -1,6 +1,6 @@
 import { omit } from "remeda"
-import { getBridgeRpcClient, playUrlOnBridge } from "@repo/adapter-bridge"
 import type { AppContext } from "@repo/types"
+import { playSegmentThemeAudio } from "./playSegmentThemeAudio"
 import type { Room } from "@repo/types/Room"
 import type { SegmentDTO, SegmentRoomSettingsOverride } from "@repo/types"
 import { validatePreset } from "@repo/utils"
@@ -191,32 +191,20 @@ export async function activateRoomSegment(params: {
     })
   }
 
-  // Best-effort theme audio playback on the DJ Mac ducked sidechain (ADR 0242).
-  // Fire-and-forget so a slow or wedged bridge RPC (up to 8s timeout) cannot
-  // stall segment announcements, plugin presets, or the admin ack.
+  // Best-effort theme audio: pause programme, play ducked URL, resume when done
+  // (ADR 0242). Fire-and-forget so bridge latency cannot stall activation.
   if (segment.themeAudioUrl) {
-    const rpc = getBridgeRpcClient(roomId)
-    if (rpc) {
-      void playUrlOnBridge({
-        rpc,
-        url: segment.themeAudioUrl,
-        mode: "replace",
-        duck: true,
-      })
-        .then((playResult) => {
-          if (!playResult.ok) {
-            console.warn(
-              `[activateRoomSegment] Segment theme audio failed for room ${roomId} segment ${resolvedSegmentId}: ${playResult.message}`,
-            )
-          }
-        })
-        .catch((err) => {
-          console.warn(
-            `[activateRoomSegment] Segment theme audio threw for room ${roomId} segment ${resolvedSegmentId}:`,
-            err,
-          )
-        })
-    }
+    void playSegmentThemeAudio({
+      context,
+      roomId,
+      segmentId: resolvedSegmentId,
+      themeAudioUrl: segment.themeAudioUrl,
+    }).catch((err) => {
+      console.warn(
+        `[activateRoomSegment] Segment theme audio threw for room ${roomId} segment ${resolvedSegmentId}:`,
+        err,
+      )
+    })
   }
 
   if (room.announceActiveSegment === true) {

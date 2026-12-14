@@ -19,6 +19,7 @@ Recap of what’s new since the November show.
 ### Fixed
 
 - Issue where the playlist would track multiple instances of the same track, making it really hard to read.
+- A queued song no longer lands on the playlist twice, with the DJ name on only one of the copies.
 - A pause/resume bug that often skipped tracks unintentionally.
 - Now Playing on a phone takes less vertical space.
 - On a phone, chat stays visible while the keyboard is open.

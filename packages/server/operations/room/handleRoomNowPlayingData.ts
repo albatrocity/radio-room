@@ -386,6 +386,7 @@ function isSameTrack(
       current.nowPlaying.track?.artists?.[0]?.title,
       submission.title,
       submission.artist,
+      current.nowPlaying.track?.artists?.map((artist: { title?: string }) => artist.title),
     )
   }
 
@@ -406,6 +407,7 @@ function isSameTrack(
       current.nowPlaying.track?.artists?.[0]?.title,
       submission.title,
       submission.artist,
+      current.nowPlaying.track?.artists?.map((artist: { title?: string }) => artist.title),
     )
   }
 
@@ -423,20 +425,55 @@ function normalizePlayLabel(value: string | undefined | null): string {
     .trim()
 }
 
+function splitArtistNames(value: string): string[] {
+  return value
+    .split(/\s*(?:,|&|\/|\bfeat\.?\b|\bfeaturing\b|\bft\.?\b|\bx\b)\s*/i)
+    .map((part) => part.trim())
+    .filter(Boolean)
+}
+
+/**
+ * Device posts and macOS Now Playing often send the joined artist list
+ * ("A, B"), while the queued row and ICY usually name the first artist.
+ * Queue matching already treats those as the same song; same-play matching
+ * has to as well, or the follow-up is written again without the DJ.
+ */
+function artistsCompatible(
+  currentArtist: string | undefined,
+  nextArtist: string | undefined,
+  currentArtistNames: Array<string | undefined> = [],
+): boolean {
+  const artistA = normalizePlayLabel(currentArtist)
+  const artistB = normalizePlayLabel(nextArtist)
+  // One side has not filled the artist in yet (device post, then ICY).
+  if (!artistA || !artistB) return true
+  if (artistA === artistB) return true
+  if (artistA.includes(artistB) || artistB.includes(artistA)) return true
+
+  const namesA = new Set(
+    [artistA, ...currentArtistNames.map((name) => normalizePlayLabel(name))]
+      .filter(Boolean)
+      .flatMap((name) => [name, ...splitArtistNames(name)]),
+  )
+  const namesB = [artistB, ...splitArtistNames(artistB)]
+  return namesB.some(
+    (name) =>
+      namesA.has(name) ||
+      [...namesA].some((known) => known.includes(name) || name.includes(known)),
+  )
+}
+
 function sameTitleAndArtist(
   currentTitle: string | undefined,
   currentArtist: string | undefined,
   nextTitle: string | undefined,
   nextArtist: string | undefined,
+  currentArtistNames: Array<string | undefined> = [],
 ): boolean {
   const titleA = normalizePlayLabel(currentTitle)
   const titleB = normalizePlayLabel(nextTitle)
   if (!titleA || !titleB || titleA !== titleB) return false
-  const artistA = normalizePlayLabel(currentArtist)
-  const artistB = normalizePlayLabel(nextArtist)
-  // One side has not filled the artist in yet (device post, then ICY).
-  if (!artistA || !artistB) return true
-  return artistA === artistB
+  return artistsCompatible(currentArtist, nextArtist, currentArtistNames)
 }
 
 function parsedStationLabels(raw: string): { title: string; artist: string } {
