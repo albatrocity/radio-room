@@ -20,6 +20,7 @@ Recap of what’s new since the November show.
 
 - Issue where the playlist would track multiple instances of the same track, making it really hard to read.
 - A pause/resume bug that often skipped tracks unintentionally.
+- Now Playing on a phone takes less vertical space.
 
 ## November 2026
 

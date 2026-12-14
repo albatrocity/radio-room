@@ -113,7 +113,11 @@ function NowPlaying({ meta }: NowPlayingProps) {
           <NowPlayingTrack meta={meta} room={room} />
         )}
 
-        <Box flexShrink={0} w="100%">
+        <Box
+          flexShrink={0}
+          w="100%"
+          css={{ "&:not(:has([data-plugin-component-id]))": { display: "none" } }}
+        >
           <PluginArea area="nowPlaying" />
         </Box>
 

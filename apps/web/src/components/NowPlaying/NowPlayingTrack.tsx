@@ -1,5 +1,5 @@
-import { useMemo, lazy, Suspense } from "react"
-import { LuMusic, LuUser, LuWaves } from "react-icons/lu"
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, lazy, Suspense } from "react"
+import { LuUser } from "react-icons/lu"
 import {
   Heading,
   Text,
@@ -29,10 +29,11 @@ import { usePresentedAttribution } from "../../hooks/usePresentedAttribution"
 import FramedArtwork from "../artworkFrames/FramedArtwork"
 import { MetadataSourceType } from "../../types/Queue"
 import { guessTheTuneNowPlayingItemContext } from "../../lib/guessTheTunePluginItemContext"
-import { labelForMetadataSource, type PluginElementProps } from "@repo/types"
+import type { PluginElementProps } from "@repo/types"
 import { NowPlayingTransport } from "./NowPlayingTransport"
 import { getTrackExternalUrl } from "../../lib/getTrackExternalUrl"
 import { inventoryOwnsBeatDetector, inventoryOwnsVuMeter, inventoryOwnsChromaticTuner } from "../../lib/oscilloscopeOwnership"
+import { useAnimationsEnabled } from "../../hooks/useReducedMotion"
 
 const BeatDetector = lazy(() => import("./BeatDetector"))
 const VuMeter = lazy(() => import("./VuMeter"))
@@ -116,7 +117,7 @@ export function NowPlayingTrack({ meta, room }: NowPlayingTrackProps) {
     room?.type === "radio" && inventoryOwnsChromaticTuner(inventory)
 
   // Get track data based on user's preference
-  const { track: preferredTrack, metadataSource: activeMetadataSource } = useMemo(
+  const { track: preferredTrack } = useMemo(
     () => getPreferredTrackData(nowPlaying, preferredSource),
     [nowPlaying, preferredSource],
   )
@@ -172,13 +173,15 @@ export function NowPlayingTrack({ meta, room }: NowPlayingTrackProps) {
     <ScrollArea.Root flex="1 1 auto" minH={0} w="100%" size="sm" variant="hover">
       <ScrollArea.Viewport>
         <ScrollArea.Content>
-          <VStack align="start" gap={4} w="100%" data-screen-effect-target="nowPlaying">
+          <VStack align="start" gap={{ base: 2, sm: 4 }} w="100%" data-screen-effect-target="nowPlaying">
             <LinkBox width="100%">
               <Stack direction={["row", "column"]} gap={5} justify="center" align="start">
                 {(coverUrl || framedArt) && (
                   <Box
                     position="relative"
                     width={artworkSize}
+                    height={artworkSize}
+                    aspectRatio="1 / 1"
                     flexShrink={0}
                     alignSelf="start"
                     data-now-playing-artwork=""
@@ -188,6 +191,7 @@ export function NowPlayingTrack({ meta, room }: NowPlayingTrackProps) {
                       zIndex={0}
                       overflow={framedArt ? "visible" : "hidden"}
                       width="100%"
+                      height="100%"
                     >
                       {artworkElementProps.obscured ? (
                         <Image
@@ -265,12 +269,14 @@ export function NowPlayingTrack({ meta, room }: NowPlayingTrackProps) {
                     </Text>
                   )}
 
-                  <AddedByInfo
-                    dj={djUser}
-                    djUsername={djUsername}
-                    PierceIcon={PierceIcon}
-                    addedAt={addedAt}
-                  />
+                  <Box display={{ base: "none", sm: "block" }}>
+                    <AddedByInfo
+                      dj={djUser}
+                      djUsername={djUsername}
+                      PierceIcon={PierceIcon}
+                      addedAt={addedAt}
+                    />
+                  </Box>
 
                   {showBeatDetector && (
                     <Suspense fallback={null}>
@@ -288,11 +294,21 @@ export function NowPlayingTrack({ meta, room }: NowPlayingTrackProps) {
                     color="primary.contrast"
                     itemContext={nowPlayingInfoItemContext}
                   />
-
-                  <MetadataSourceInfo metadataSource={activeMetadataSource} />
                 </VStack>
               </Stack>
             </LinkBox>
+
+            {djUser && (
+              <Box display={{ base: "block", sm: "none" }} w="100%">
+                <AddedByInfo
+                  dj={djUser}
+                  djUsername={djUsername}
+                  PierceIcon={PierceIcon}
+                  addedAt={addedAt}
+                  mt={0}
+                />
+              </Box>
+            )}
 
             <NowPlayingTransport room={room} />
           </VStack>
@@ -322,6 +338,140 @@ const shimmerCss = {
   animation: "nowPlayingShimmer 2.2s ease-in-out infinite",
 }
 
+/** Matches Chakra `sm` (30em). Below this, metadata sits beside the artwork. */
+const MOBILE_LINE_MQ = "(max-width: 29.99em)"
+
+/** Reading pause at each end, then travel. Linear so the holds stay put. */
+const MARQUEE_HOLD_MS = 1600
+const MARQUEE_PX_PER_SEC = 36
+
+/**
+ * One line beside the artwork. When the text is wider than the column it
+ * scrolls back and forth. Reduced motion keeps a static ellipsis.
+ * The measured node is an inline-block, so its width is the full string and
+ * the clip box is the column — comparing the text to itself never overflows.
+ */
+function MobileMarqueeLine({
+  children,
+  pluginStyles,
+  heading,
+  album,
+}: {
+  children: string | null
+  pluginStyles?: React.CSSProperties
+  /** Title or artist. Album is the muted meta line. */
+  heading?: { as: "h3" | "h4"; size: "sm" | ["md", "2xl"] }
+  album?: boolean
+}) {
+  const animationsEnabled = useAnimationsEnabled()
+  const containerRef = useRef<HTMLDivElement>(null)
+  const textRef = useRef<HTMLSpanElement>(null)
+  const [shiftPx, setShiftPx] = useState(0)
+
+  useLayoutEffect(() => {
+    const container = containerRef.current
+    const text = textRef.current
+    if (!container || !text) return
+
+    const mq = window.matchMedia(MOBILE_LINE_MQ)
+    const measure = () => {
+      if (!mq.matches) {
+        setShiftPx(0)
+        return
+      }
+      const overflow = text.scrollWidth - container.clientWidth
+      const next = overflow > 4 ? Math.ceil(overflow) : 0
+      setShiftPx((prev) => (prev === next ? prev : next))
+    }
+
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(container)
+    ro.observe(text)
+    mq.addEventListener("change", measure)
+    const fontsReady = document.fonts?.ready.then(measure)
+
+    return () => {
+      ro.disconnect()
+      mq.removeEventListener("change", measure)
+      void fontsReady
+    }
+  }, [children])
+
+  useEffect(() => {
+    const text = textRef.current
+    if (!text || shiftPx <= 0 || !animationsEnabled) return
+
+    const travelMs = Math.max(1200, (shiftPx / MARQUEE_PX_PER_SEC) * 1000)
+    const total = MARQUEE_HOLD_MS * 2 + travelMs * 2
+    const at = (ms: number) => ms / total
+    const end = `translateX(-${shiftPx}px)`
+    const anim = text.animate(
+      [
+        { transform: "translateX(0px)", offset: 0 },
+        { transform: "translateX(0px)", offset: at(MARQUEE_HOLD_MS) },
+        { transform: end, offset: at(MARQUEE_HOLD_MS + travelMs) },
+        { transform: end, offset: at(MARQUEE_HOLD_MS * 2 + travelMs) },
+        { transform: "translateX(0px)", offset: 1 },
+      ],
+      { duration: total, iterations: Infinity, easing: "linear" },
+    )
+    return () => anim.cancel()
+  }, [shiftPx, animationsEnabled, children])
+
+  const ellipsis = shiftPx > 0 && !animationsEnabled
+  const line = (
+    <Box
+      as="span"
+      ref={textRef}
+      css={{
+        "@media (max-width: 29.99em)": ellipsis
+          ? {
+              display: "block",
+              whiteSpace: "nowrap",
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              maxWidth: "100%",
+            }
+          : {
+              display: "inline-block",
+              whiteSpace: "nowrap",
+            },
+      }}
+    >
+      {children}
+    </Box>
+  )
+
+  return (
+    <Box ref={containerRef} w="100%" minW={0} overflow="hidden">
+      {heading ? (
+        <Heading
+          color="primary.contrast"
+          margin="none"
+          as={heading.as}
+          size={heading.size}
+          css={pluginStyles}
+        >
+          {line}
+        </Heading>
+      ) : (
+        <Text
+          as="span"
+          display="block"
+          w="100%"
+          color={album ? "primary.contrast/50" : "primary.contrast"}
+          margin="none"
+          fontSize="xs"
+          css={pluginStyles}
+        >
+          {line}
+        </Text>
+      )}
+    </Box>
+  )
+}
+
 interface ObscuredTitleBlockProps {
   children: string | null
   obscured: boolean
@@ -339,17 +489,18 @@ function ObscuredTitleBlock({
   externalUrl,
   pluginStyles,
 }: ObscuredTitleBlockProps) {
-  const headingStyles = {
-    color: "primary.contrast",
-    margin: "none",
-    as: "h3" as const,
-    size: ["md", "2xl"] as any,
-  }
-
   if (obscured) {
     const label = placeholder ?? "???"
     return (
-      <Heading {...headingStyles} css={shimmerCss} userSelect="none" aria-hidden="true">
+      <Heading
+        color="primary.contrast"
+        margin="none"
+        as="h3"
+        size={["md", "2xl"]}
+        css={shimmerCss}
+        userSelect="none"
+        aria-hidden="true"
+      >
         {label}
       </Heading>
     )
@@ -362,13 +513,24 @@ function ObscuredTitleBlock({
       </Text>
     ) : null
 
+  const title = (
+    <MobileMarqueeLine pluginStyles={pluginStyles} heading={{ as: "h3", size: ["md", "2xl"] }}>
+      {children}
+    </MobileMarqueeLine>
+  )
+
   if (externalUrl && children) {
     return (
       <>
-        <LinkOverlay href={externalUrl} target="_blank" rel="noopener noreferrer">
-          <Heading {...headingStyles} style={pluginStyles}>
-            {children}
-          </Heading>
+        <LinkOverlay
+          href={externalUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          display="block"
+          w="100%"
+          minW={0}
+        >
+          {title}
         </LinkOverlay>
         {credit}
       </>
@@ -377,9 +539,7 @@ function ObscuredTitleBlock({
 
   return (
     <>
-      <Heading {...headingStyles} style={pluginStyles}>
-        {children}
-      </Heading>
+      {title}
       {credit}
     </>
   )
@@ -442,20 +602,16 @@ function ObscuredTextBlock({
 
   if (asHeading) {
     return (
-      <Box>
-        <Heading color="primary.contrast" margin="none" as="h4" size="sm">
-          {children}
-        </Heading>
+      <Box w="100%" minW={0}>
+        <MobileMarqueeLine heading={{ as: "h4", size: "sm" }}>{children}</MobileMarqueeLine>
         {credit}
       </Box>
     )
   }
 
   return (
-    <Box>
-      <Text as="span" color="primary.contrast/50" margin="none" fontSize="xs">
-        {children}
-      </Text>
+    <Box w="100%" minW={0}>
+      <MobileMarqueeLine album>{children}</MobileMarqueeLine>
       {credit}
     </Box>
   )
@@ -466,13 +622,14 @@ interface AddedByInfoProps {
   djUsername: string
   PierceIcon?: React.ComponentType
   addedAt: string
+  mt?: number
 }
 
-function AddedByInfo({ dj, djUsername, PierceIcon, addedAt }: AddedByInfoProps) {
+function AddedByInfo({ dj, djUsername, PierceIcon, addedAt, mt = 4 }: AddedByInfoProps) {
   if (!dj) return null
 
   return (
-    <HStack mt={4} gap={2}>
+    <HStack mt={mt} gap={2}>
       <Icon color="primary.contrast" boxSize={3} as={LuUser} />
       {PierceIcon ? (
         <Icon color="primary.contrast" boxSize={3} as={PierceIcon} />
@@ -480,45 +637,6 @@ function AddedByInfo({ dj, djUsername, PierceIcon, addedAt }: AddedByInfoProps) 
       <Text as="i" color="primary.contrast" fontSize="xs">
         Added by {djUsername} at {format(new Date(addedAt), "p")}
       </Text>
-    </HStack>
-  )
-}
-
-interface MetadataSourceInfoProps {
-  metadataSource?: { type: string; trackId: string } | null
-}
-
-function MetadataSourceInfo({ metadataSource }: MetadataSourceInfoProps) {
-  if (!metadataSource) return null
-
-  const getSourceIcon = (type: string) => {
-    switch (type) {
-      case "spotify":
-        return LuMusic
-      case "tidal":
-        return LuWaves
-      case "youtube":
-        return LuMusic
-      case "local":
-        return LuMusic
-      default:
-        return null
-    }
-  }
-
-  const SourceIcon = getSourceIcon(metadataSource.type)
-
-  return (
-    <HStack gap={1}>
-      <Text as="span" color="primary.contrast/50" fontSize="2xs">
-        Track data provided by
-      </Text>
-      <HStack gap={1}>
-        {SourceIcon && <Icon as={SourceIcon} color="primary.contrast/50" boxSize={3} />}
-        <Text color="primary.contrast/50" fontSize="2xs" as="span">
-          {labelForMetadataSource(metadataSource.type)}
-        </Text>
-      </HStack>
     </HStack>
   )
 }
