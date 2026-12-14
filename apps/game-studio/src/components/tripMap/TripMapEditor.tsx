@@ -31,6 +31,7 @@ import {
   Redo2,
   RotateCcw,
   Save,
+  Trash2,
   Undo2,
   Zap,
 } from "lucide-react"
@@ -91,7 +92,13 @@ import {
   tripShareLabel,
   walletShareLabel,
 } from "../../tripMap/tripMapDraft"
-import { listSavedTripMaps, loadSavedTripMap, saveTripMapFile } from "../../tripMap/tripMapFiles"
+import {
+  deleteTripMapFile,
+  listSavedTripMaps,
+  loadSavedTripMap,
+  saveTripMapFile,
+} from "../../tripMap/tripMapFiles"
+import { isMapsMode } from "../../studio/studioMode"
 import { downloadTripOverview, renderTripOverviewHtml } from "../../tripMap/tripOverview"
 import {
   addAltRoute,
@@ -341,7 +348,11 @@ export function TripMapEditor() {
   const [roomType, setRoomType] = useState<TripRoomType>("radio")
   const [importText, setImportText] = useState("")
   const [importOpen, setImportOpen] = useState(false)
+  const [deleteOpen, setDeleteOpen] = useState(false)
+  const [deleteId, setDeleteId] = useState("")
+  const [deleting, setDeleting] = useState(false)
   const [savedIds, setSavedIds] = useState<string[]>([])
+  const mapsMode = isMapsMode()
   const [costScale, setCostScale] = useState(1)
   const [scaleLocations, setScaleLocations] = useState(false)
   // The map when this drive-minutes edit began. Each keystroke scales from here,
@@ -562,6 +573,34 @@ export function TripMapEditor() {
     if (result.ok) setSavedIds(await listSavedTripMaps())
   }
 
+  const openDeleteDialog = () => {
+    setDeleteId(savedIds.includes(draft.id) ? draft.id : (savedIds[0] ?? ""))
+    setDeleteOpen(true)
+  }
+
+  const confirmDeleteMap = async () => {
+    if (!deleteId || deleting) return
+    setDeleting(true)
+    try {
+      const result = await deleteTripMapFile(deleteId)
+      if (result.ok) {
+        toaster.create({ title: `Deleted ${deleteId}`, type: "success" })
+        setSavedIds(await listSavedTripMaps())
+        setDeleteOpen(false)
+        setDeleteId("")
+        return
+      }
+      toaster.create({
+        title: "Delete failed",
+        description: result.message,
+        type: "error",
+      })
+      if (result.status === 404) setSavedIds(await listSavedTripMaps())
+    } finally {
+      setDeleting(false)
+    }
+  }
+
   const importJson = (text: string): boolean => {
     try {
       setDraft(liftDraft(JSON.parse(text)))
@@ -706,6 +745,18 @@ export function TripMapEditor() {
                     Export overview
                   </Menu.Item>
                   <Menu.Separator />
+                  {mapsMode ? (
+                    <Menu.Item
+                      value="delete-map"
+                      color="fg.error"
+                      disabled={savedIds.length === 0}
+                      _hover={{ bg: "bg.error", color: "fg.error" }}
+                      onClick={openDeleteDialog}
+                    >
+                      <Icon as={Trash2} boxSize="4" />
+                      Delete map…
+                    </Menu.Item>
+                  ) : null}
                   <Menu.Item
                     value="reset-map"
                     color="fg.error"
@@ -1765,6 +1816,76 @@ export function TripMapEditor() {
                   >
                     Import
                   </Button>
+                </Stack>
+              </Dialog.Body>
+            </Dialog.Content>
+          </Dialog.Positioner>
+        </Portal>
+      </Dialog.Root>
+
+      <Dialog.Root
+        open={deleteOpen}
+        onOpenChange={(details) => {
+          setDeleteOpen(details.open)
+          if (!details.open) {
+            setDeleteId("")
+            setDeleting(false)
+          }
+        }}
+        size="md"
+      >
+        <Portal>
+          <Dialog.Backdrop />
+          <Dialog.Positioner>
+            <Dialog.Content>
+              <Dialog.Header>
+                <Dialog.Title>Delete map</Dialog.Title>
+                <Dialog.CloseTrigger asChild>
+                  <CloseButton size="sm" />
+                </Dialog.CloseTrigger>
+              </Dialog.Header>
+              <Dialog.Body>
+                <Stack gap="3">
+                  <Text fontSize="sm">
+                    Removes the selected map from the database. Your current editor draft stays
+                    open so you can Save again if this was a mistake. Detach the map from any show
+                    segment in the scheduler first.
+                  </Text>
+                  <Field.Root>
+                    <Field.Label fontSize="xs">Saved map</Field.Label>
+                    <NativeSelect.Root size="sm">
+                      <NativeSelect.Field
+                        value={deleteId}
+                        onChange={(e) => setDeleteId(e.target.value)}
+                      >
+                        {savedIds.map((id) => (
+                          <option key={id} value={id}>
+                            {id}
+                          </option>
+                        ))}
+                      </NativeSelect.Field>
+                      <NativeSelect.Indicator />
+                    </NativeSelect.Root>
+                  </Field.Root>
+                  <HStack gap="2" justify="flex-end">
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={deleting}
+                      onClick={() => setDeleteOpen(false)}
+                    >
+                      Cancel
+                    </Button>
+                    <Button
+                      size="sm"
+                      colorPalette="red"
+                      disabled={!deleteId || deleting}
+                      loading={deleting}
+                      onClick={() => void confirmDeleteMap()}
+                    >
+                      Delete {deleteId || "map"}
+                    </Button>
+                  </HStack>
                 </Stack>
               </Dialog.Body>
             </Dialog.Content>

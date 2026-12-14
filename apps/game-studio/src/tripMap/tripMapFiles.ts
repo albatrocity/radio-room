@@ -78,3 +78,23 @@ export async function saveTripMapFile(
     return { ok: false, message: String(error) }
   }
 }
+
+/** Delete a hosted studio map copy from Postgres. Local filesystem saves are not deleted. */
+export async function deleteTripMapFile(
+  id: string,
+): Promise<{ ok: true } | { ok: false; message: string; status?: number }> {
+  if (!isMapsMode()) {
+    return { ok: false, message: "Delete is only available in the hosted maps editor." }
+  }
+  try {
+    const res = await fetch(`${mapsBase()}/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+      credentials: "include",
+    })
+    if (res.status === 204) return { ok: true }
+    const body = (await res.json().catch(() => ({}))) as { error?: string }
+    return { ok: false, message: body.error || `HTTP ${res.status}`, status: res.status }
+  } catch (error) {
+    return { ok: false, message: String(error) }
+  }
+}
