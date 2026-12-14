@@ -24,6 +24,7 @@ import {
   segmentStartTimes,
   totalEstimatedMinutes,
 } from "../../lib/showDuration"
+import { segmentHasRoadTripEnabled } from "../../lib/segmentHasRoadTripEnabled"
 
 /** Shared group so timeline rows sort with each other only. */
 const SHOW_TIMELINE_SORTABLE_GROUP = "show-timeline"
@@ -298,7 +299,8 @@ function TimelineItem({
               </Button>
             )}
 
-            {onEditTripMap && (
+            {onEditTripMap &&
+              (segmentHasRoadTripEnabled(seg) || showSegment.tripMapId) && (
               <Button
                 size="xs"
                 variant="outline"
