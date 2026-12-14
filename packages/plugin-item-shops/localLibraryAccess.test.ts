@@ -1225,26 +1225,22 @@ describe("ItemShopsPlugin local library grants", () => {
       })
     })
 
-    it("rejects an admin with wear on when they hold no covering copy", async () => {
-      const { plugin } = setup({
+    it("allows an admin to queue a catalog track no held record covers", async () => {
+      const { plugin, inventory } = setup({
         isAdmin: true,
         hasPhysicalMedia: true,
         membershipPlaylistIds: [],
       })
       const result = await plugin.validateQueueRequest(localParams)
-      expect(result).toEqual({
-        allowed: false,
-        reason: LOCAL_LIBRARY_QUEUE_REJECT_REASON,
-      })
+      expect(result).toEqual({ allowed: true })
+      expect(inventory.updateItemMetadata).not.toHaveBeenCalled()
+      expect(inventory.removeItem).not.toHaveBeenCalled()
     })
 
-    it("rejects an admin with wear on and an empty shelf", async () => {
+    it("allows an admin with wear on and an empty shelf", async () => {
       const { plugin } = setup({ isAdmin: true })
       const result = await plugin.validateQueueRequest(localParams)
-      expect(result).toEqual({
-        allowed: false,
-        reason: LOCAL_LIBRARY_QUEUE_REJECT_REASON,
-      })
+      expect(result).toEqual({ allowed: true })
     })
 
     it("allows an admin with wear off even with an empty shelf", async () => {

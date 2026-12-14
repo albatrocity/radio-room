@@ -18,6 +18,7 @@ Recap of what’s new since the November show.
 
 ### Fixed
 
+- Room admins can queue a Library track from Add to Queue while Library is limited to admins and plugin grants.
 - Issue where the playlist would track multiple instances of the same track, making it really hard to read.
 - A queued song no longer lands on the playlist twice, with the DJ name on only one of the copies.
 - A pause/resume bug that often skipped tracks unintentionally.

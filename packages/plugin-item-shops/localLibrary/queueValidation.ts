@@ -81,7 +81,7 @@ export class LocalLibraryQueueValidation {
       grantCatalog: this.host.grantCatalog(),
     })
     if (held.length === 0) {
-      return rejectQueueRequest(LOCAL_LIBRARY_QUEUE_REJECT_REASON)
+      return this.rejectCatalogOrAllowAdmin(params)
     }
 
     const playlistMap = this.host.playlistMap(grants)
@@ -155,7 +155,7 @@ export class LocalLibraryQueueValidation {
 
     const pick = pickGrantToConsume({ held, trackInPlaylistKey })
     if (!pick) {
-      return rejectQueueRequest(LOCAL_LIBRARY_QUEUE_REJECT_REASON)
+      return this.rejectCatalogOrAllowAdmin(params)
     }
 
     const removed = await context.inventory.removeItem(params.userId, pick.itemId, 1)
@@ -170,12 +170,28 @@ export class LocalLibraryQueueValidation {
     return allowQueueRequest()
   }
 
-  /** Admins skip record gating unless the session wears their records too. */
-  private async adminSkipsRecordGate(params: QueueValidationParams): Promise<boolean> {
+  /**
+   * Restricted Local is admins plus plugin grants (ADR 0088). A room admin can
+   * queue a catalog track no held copy covers. A covering copy still wears when
+   * the session wears admin records.
+   */
+  private async rejectCatalogOrAllowAdmin(
+    params: QueueValidationParams,
+  ): Promise<QueueValidationResult> {
+    if (await this.isRoomAdmin(params)) return allowQueueRequest()
+    return rejectQueueRequest(LOCAL_LIBRARY_QUEUE_REJECT_REASON)
+  }
+
+  private async isRoomAdmin(params: QueueValidationParams): Promise<boolean> {
     const context = this.host.getContext()
     if (!context) return false
-    if (!(await context.api.isRoomAdmin(params.roomId, params.userId))) return false
-    const session = await context.game.getActiveSession()
+    return context.api.isRoomAdmin(params.roomId, params.userId)
+  }
+
+  /** Admins skip record gating unless the session wears their records too. */
+  private async adminSkipsRecordGate(params: QueueValidationParams): Promise<boolean> {
+    if (!(await this.isRoomAdmin(params))) return false
+    const session = await this.host.getContext()?.game.getActiveSession()
     return session?.config.physicalMediaWearForAdmins === false
   }
 

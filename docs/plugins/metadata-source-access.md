@@ -74,6 +74,8 @@ Queue checks pass `trackId`, so a grant can cover a single album rather than the
 
 Room admins always bypass restrictions. Open sources never need grants.
 
+On restricted Local, Item Shops still wears a held Physical Media copy when it covers the queued track. A room admin can queue a Library catalog track that no held copy covers.
+
 Access is evaluated **before** [`validateQueueRequest`](queue-validation.md). Queue validation still runs afterward and receives `mediaSourceType`.
 
 ## Recipe: persona unlocks YouTube
