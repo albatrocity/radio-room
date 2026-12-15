@@ -152,10 +152,12 @@ function OverflowEdgeButton({
       pt={1}
       cursor="pointer"
       css={{
+        // Drawer content is bg.panel. The desktop game panel sets --tab-strip-fade
+        // to appBg so this matches whichever surface the tabs sit on.
         background:
           side === "left"
-            ? "linear-gradient(90deg, var(--chakra-colors-bg) 40%, transparent)"
-            : "linear-gradient(270deg, var(--chakra-colors-bg) 40%, transparent)",
+            ? "linear-gradient(90deg, var(--tab-strip-fade, var(--chakra-colors-bg-panel)) 40%, transparent)"
+            : "linear-gradient(270deg, var(--tab-strip-fade, var(--chakra-colors-bg-panel)) 40%, transparent)",
       }}
       _hover={{ opacity: 0.9 }}
     >

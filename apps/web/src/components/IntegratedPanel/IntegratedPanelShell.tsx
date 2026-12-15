@@ -43,6 +43,7 @@ export function IntegratedPanelShell({
       bg="appBg"
       colorPalette="secondary"
       className="integrated-panel"
+      css={{ "--tab-strip-fade": "var(--chakra-colors-app-bg)" }}
     >
       <Flex direction="column" h="100%" minH={0} w="100%">
         <Flex
