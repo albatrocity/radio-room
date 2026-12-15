@@ -75,28 +75,34 @@ function RoadTripPollHeader({ poll, actions }: PollThemeHeaderProps) {
       align="center"
     >
       {presentation?.icon ? (
-        <Text as="span" fontSize="xl" lineHeight={1} flexShrink={0} aria-hidden>
+        <Text
+          as="span"
+          fontSize={{ base: "lg", sm: "xl" }}
+          lineHeight={1}
+          flexShrink={0}
+          aria-hidden
+        >
           {presentation.icon}
         </Text>
       ) : null}
       <Box flex={1} minW={0} fontFamily={ROAD_SIGN_FONT} lineHeight="short">
         {exit ? (
-          <Text fontSize="xs" fontWeight="bold" letterSpacing="0.06em">
+          <Text fontSize={{ base: "2xs", sm: "xs" }} fontWeight="bold" letterSpacing="0.06em">
             {exit}
           </Text>
         ) : null}
         <Text
-          fontSize="md"
+          fontSize={{ base: "sm", sm: "md" }}
           fontWeight="bold"
           letterSpacing="0.04em"
           textTransform="uppercase"
-          lineClamp={2}
+          lineClamp={{ base: 1, sm: 2 }}
         >
           {name}
         </Text>
         {presentation?.body ? (
           <Text
-            fontSize="xs"
+            fontSize={{ base: "2xs", sm: "xs" }}
             fontWeight="medium"
             letterSpacing="normal"
             textTransform="none"
