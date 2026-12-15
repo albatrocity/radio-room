@@ -639,6 +639,7 @@ export class RoadTripPlugin extends BasePlugin<RoadTripConfig> {
     if (effect.physicalMedia) {
       const media = effect.physicalMedia
       const resolved = await api.requestCapability(
+        roomId,
         "shopAccess",
         "resolvePhysicalMediaGive",
         media.mode === "pick"

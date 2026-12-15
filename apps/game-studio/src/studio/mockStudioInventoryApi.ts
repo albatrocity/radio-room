@@ -21,7 +21,9 @@ export class MockStudioInventoryApi implements InventoryPluginAPI {
     private readonly lifecycle?: MockPluginLifecycle,
   ) {}
 
-  registerItemDefinitions(definitions: Array<Omit<ItemDefinition, "id" | "sourcePlugin">>): void {
+  async registerItemDefinitions(
+    definitions: Array<Omit<ItemDefinition, "id" | "sourcePlugin">>,
+  ): Promise<void> {
     const full: ItemDefinition[] = definitions.map((d) => ({
       ...d,
       id: `${this.pluginName}:${d.shortId}`,

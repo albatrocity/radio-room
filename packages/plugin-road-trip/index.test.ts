@@ -210,8 +210,9 @@ function createHarness() {
       }),
     },
     inventory: {
-      registerItemDefinitions: (definitions: { shortId: string }[]) =>
-        registeredItems.push(...definitions),
+      registerItemDefinitions: async (definitions: { shortId: string }[]) => {
+        registeredItems.push(...definitions)
+      },
       hasItem: async (userId: string, definitionId: string) =>
         holdings[userId]?.includes(definitionId) ?? false,
       giveItem: vi.fn(async (userId: string, definitionId: string, quantity = 1) => {
@@ -816,8 +817,8 @@ describe("RoadTripPlugin", () => {
   it("hands physicalMedia give-item outcomes (distinct library records with condition metadata, ADR 0246)", async () => {
     const { plugin, h } = await setup()
     const baseRequest = h.context.api.requestCapability as Mock
-    baseRequest.mockImplementation(async (cap: string, method: string) => {
-      if (cap === "shopAccess" && method === "resolvePhysicalMediaGive") {
+    baseRequest.mockImplementation(async (roomId: string, cap: string, method: string) => {
+      if (roomId === "room-1" && cap === "shopAccess" && method === "resolvePhysicalMediaGive") {
         return {
           ok: true,
           provider: "item-shops",
@@ -853,6 +854,12 @@ describe("RoadTripPlugin", () => {
     await plugin.executeAction("loadMap", ADMIN, { mapJson: JSON.stringify(branch) })
     await plugin.executeAction("depart", ADMIN)
     await runUntil(plugin, h, T0 + 4 * MIN)
+    expect(baseRequest).toHaveBeenCalledWith(
+      "room-1",
+      "shopAccess",
+      "resolvePhysicalMediaGive",
+      { mode: "library", library: { formats: ["LP"] } },
+    )
     const giveItem = h.context.inventory.giveItem as Mock
     expect(giveItem.mock.calls).toHaveLength(2)
     const givenIds = giveItem.mock.calls.map((c) => c[1])
@@ -862,6 +869,82 @@ describe("RoadTripPlugin", () => {
     })
     expect(h.signs).toContainEqual(
       expect.objectContaining({ title: "Everyone got a record" }),
+    )
+  })
+
+  it("hands a physicalMedia pick to every online traveler (ADR 0246)", async () => {
+    const { plugin, h } = await setup()
+    const pick = {
+      source: "local" as const,
+      id: "0uRIApYrHrk7xyyCvCSUzw",
+      title: "Kmart October 1989",
+      artist: "Kmart",
+      year: 2013,
+      trackCount: 57,
+      format: "LP" as const,
+    }
+    const baseRequest = h.context.api.requestCapability as Mock
+    baseRequest.mockImplementation(async (roomId: string, cap: string, method: string) => {
+      if (roomId === "room-1" && cap === "shopAccess" && method === "resolvePhysicalMediaGive") {
+        return {
+          ok: true,
+          provider: "item-shops",
+          value: {
+            ok: true,
+            candidates: [
+              {
+                definitionId: "item-shops:pm-local-lp-0uRIApYrHrk7xyyCvCSUzw",
+                name: "LP: Kmart October 1989",
+                icon: "Disc3",
+              },
+            ],
+          },
+        }
+      }
+      return { ok: true, provider: "item-shops", value: { ok: true } }
+    })
+    const branch = structuredClone(SAMPLE_BRANCH_MAP)
+    branch.sites[0]!.beats = [
+      {
+        at: "arrival",
+        outcomes: [
+          {
+            kind: "give-item",
+            to: "everyone",
+            qty: 1,
+            physicalMedia: { mode: "pick", pick, condition: "poor" },
+          },
+        ],
+      },
+    ]
+    await plugin.executeAction("loadMap", ADMIN, { mapJson: JSON.stringify(branch) })
+    await plugin.executeAction("depart", ADMIN)
+    await runUntil(plugin, h, T0 + 4 * MIN)
+    expect(baseRequest).toHaveBeenCalledWith(
+      "room-1",
+      "shopAccess",
+      "resolvePhysicalMediaGive",
+      { mode: "pick", pick },
+    )
+    const giveItem = h.context.inventory.giveItem as Mock
+    expect(giveItem.mock.calls).toEqual([
+      [
+        "host",
+        "item-shops:pm-local-lp-0uRIApYrHrk7xyyCvCSUzw",
+        1,
+        { pluginData: { "item-shops": { physicalMediaFrame: { condition: "poor" } } } },
+        "plugin",
+      ],
+      [
+        "ada",
+        "item-shops:pm-local-lp-0uRIApYrHrk7xyyCvCSUzw",
+        1,
+        { pluginData: { "item-shops": { physicalMediaFrame: { condition: "poor" } } } },
+        "plugin",
+      ],
+    ])
+    expect(h.signs).toContainEqual(
+      expect.objectContaining({ title: "Everyone got LP: Kmart October 1989" }),
     )
   })
 

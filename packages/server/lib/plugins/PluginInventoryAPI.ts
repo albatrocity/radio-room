@@ -27,14 +27,18 @@ export class PluginInventoryAPI implements InventoryPluginAPI {
     return (this.context.inventory as InventoryService | undefined) ?? null
   }
 
-  registerItemDefinitions(definitions: Array<Omit<ItemDefinition, "id" | "sourcePlugin">>): void {
+  async registerItemDefinitions(
+    definitions: Array<Omit<ItemDefinition, "id" | "sourcePlugin">>,
+  ): Promise<void> {
     if (!this.service) return
-    this.service.registerItemDefinitions(this.roomId, this.pluginName, definitions).catch((err) => {
+    try {
+      await this.service.registerItemDefinitions(this.roomId, this.pluginName, definitions)
+    } catch (err) {
       console.error(
         `[PluginInventoryAPI] registerItemDefinitions failed for ${this.pluginName}:`,
         err,
       )
-    })
+    }
   }
 
   async giveItem(

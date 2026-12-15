@@ -1469,8 +1469,12 @@ export interface InventoryPluginAPI {
   /**
    * Register one or more item definitions. The `id` and `sourcePlugin` are
    * derived from the calling plugin; pass only `shortId` and metadata.
+   * Resolves after the definitions are written so a following `giveItem` can
+   * look them up.
    */
-  registerItemDefinitions(definitions: Array<Omit<ItemDefinition, "id" | "sourcePlugin">>): void
+  registerItemDefinitions(
+    definitions: Array<Omit<ItemDefinition, "id" | "sourcePlugin">>,
+  ): Promise<void>
 
   // ---------- Mutations -------------------------------------------------
   giveItem(

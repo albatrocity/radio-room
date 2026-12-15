@@ -992,19 +992,42 @@ export class ItemShopsPlugin extends BasePlugin<ItemShopsConfig> {
     if (!this.context) return { ok: false, reason: "disabled" }
     const config = await this.getConfig()
     if (!config?.enabled) return { ok: false, reason: "disabled" }
-    const entries =
+    const stock =
       req.mode === "pick"
         ? (await this.registerPicks([req.pick]), this.localLibrary.pickStock([req.pick]))
         : matchingPhysicalMedia(this.localLibrary.derivedPhysicalMedia, req.library)
-    if (entries.length === 0) return { ok: false, reason: "unavailable" }
-    return {
-      ok: true,
-      candidates: entries.map((entry) => ({
-        definitionId: `${this.name}:${entry.definition.shortId}`,
-        name: entry.definition.name,
-        ...(entry.definition.icon ? { icon: entry.definition.icon } : {}),
-      })),
+    if (stock.length === 0) return { ok: false, reason: "unavailable" }
+    const catalog =
+      req.mode === "pick"
+        ? this.localLibrary.pickedRecords
+        : this.localLibrary.derivedPhysicalMedia
+    const byShortId = new Map(catalog.map((entry) => [entry.definition.shortId, entry] as const))
+    const candidates = stock.flatMap((row) => {
+      const entry = byShortId.get(row.shortId)
+      if (!entry) return []
+      return [
+        {
+          definitionId: `${this.name}:${entry.definition.shortId}`,
+          name: entry.definition.name,
+          ...(entry.definition.icon ? { icon: entry.definition.icon } : {}),
+        },
+      ]
+    })
+    if (candidates.length === 0) return { ok: false, reason: "unavailable" }
+    // Ensure definitions are in Redis before the caller hands them out.
+    // Patch fingerprints in place — do not replace the full catalog map.
+    const defs = candidates.flatMap((candidate) => {
+      const shortId = candidate.definitionId.slice(`${this.name}:`.length)
+      const entry = byShortId.get(shortId)
+      return entry ? [entry.definition] : []
+    })
+    if (defs.length > 0) {
+      await this.context.inventory.registerItemDefinitions(defs)
+      for (const d of defs) {
+        this.lastDefinitionFingerprints.set(d.shortId, this.definitionFingerprint(d))
+      }
     }
+    return { ok: true, candidates }
   }
 
   /** `shopAccess.openRoomShop`: a room-wide round on the caller's composed shop. */
