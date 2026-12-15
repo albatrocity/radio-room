@@ -23,7 +23,6 @@ Recap of what’s new since the November show.
 - A queued song no longer lands on the playlist twice, with the DJ name on only one of the copies.
 - A pause/resume bug that often skipped tracks unintentionally.
 - Now Playing on a phone takes less vertical space.
-- On a phone during a road trip, the route line takes the reaction row. The library heart and the smile stay at the end of it.
 - On a phone, chat stays visible while the keyboard is open.
 - The “is typing” line above the chat field takes less space on a phone.
 - Selected text in the chat box is visible against the input background.

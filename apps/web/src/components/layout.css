@@ -112,10 +112,14 @@ button,
  * message list takes the space above the input. The player and the trip
  * strip otherwise fill a keyboard-shortened viewport, and the input ends up
  * covering the strip with no messages left on screen.
+ *
+ * A Lyric Hero guess is typed in the card above chat, so only the player
+ * hides. The card stays on screen.
  */
 @media (max-width: 47.99em) {
   .room:not(.room--splitter):has(.chat-input:focus-within) .room-header,
-  .room:not(.room--splitter):has(.chat-input:focus-within) .chat-above {
+  .room:not(.room--splitter):has(.chat-input:focus-within) .chat-above,
+  .room:not(.room--splitter):has(.lyric-hero-input:focus-within) .room-header {
     display: none;
   }
 }

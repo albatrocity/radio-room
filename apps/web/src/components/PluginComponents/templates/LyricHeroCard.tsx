@@ -224,6 +224,7 @@ export function LyricHeroCardTemplateComponent({
               {!puzzle?.solved && !puzzle?.walkedOut ? (
                 <HStack gap={2} align="center">
                   <Input
+                    className="lyric-hero-input"
                     size="sm"
                     placeholder={hint}
                     value={word}
