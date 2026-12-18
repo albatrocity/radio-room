@@ -1393,6 +1393,12 @@ describe("depart from a story beat (ADR 0253)", () => {
     expect(lines).toContain("Nothing to stay for.")
     expect(lines).toContain("The van pulls out.")
     expect(lines).not.toContain("This should not play.")
+    expect(sim.state.sites["welcome-center"]?.elapsedNarrative).toBe("Nothing to stay for.")
+    expect(
+      buildTripStore(sim.state, sim.map, sim.current, sim.now).sites.find(
+        (site) => site.id === "welcome-center",
+      )?.elapsedNarrative,
+    ).toBe("Nothing to stay for.")
     sim.runUntil(parkedAt + 5 * MIN)
     expect(
       sim.effects.some(

@@ -1,6 +1,6 @@
 import { beatWhenAt, conditionHolds, type StoryBeat } from "@repo/road-trip-map"
 import { flow, type FlowAcc } from "./flow/dispatch"
-import { beatNarrate, findSite, type TransitionContext } from "./helpers"
+import { beatNarrate, findSite, postedNarrative, type TransitionContext } from "./helpers"
 import { beatRunConditionFacts, type BeatRun, type BeatRunTarget } from "./state"
 
 /**
@@ -56,9 +56,13 @@ export function deliverBeat(
     return withFired
   }
   const narrative = beatNarrate(beat, site?.icon, ctx.map.characters)
+  const posted =
+    target.kind === "site" ? postedNarrative([beat], ctx.map.characters) : undefined
+  const recorded =
+    posted && target.kind === "site" ? rememberElapsedNarrative(withFired, target.id, posted) : withFired
   let next: FlowAcc = {
-    ...withFired,
-    effects: narrative ? [...withFired.effects, narrative] : withFired.effects,
+    ...recorded,
+    effects: narrative ? [...recorded.effects, narrative] : recorded.effects,
   }
   if (beat.outcomes?.length) {
     next = flow(next, ctx, {
@@ -68,4 +72,30 @@ export function deliverBeat(
     })
   }
   return next
+}
+
+/** Append one fired elapsed beat to the site recap (ADR 0270). */
+function rememberElapsedNarrative(
+  acc: FlowAcc,
+  siteId: string,
+  posted: { text: string; lines: NonNullable<FlowAcc["next"]["sites"][string]["elapsedLines"]> },
+): FlowAcc {
+  const runtime = acc.next.sites[siteId]
+  if (!runtime) return acc
+  return {
+    ...acc,
+    next: {
+      ...acc.next,
+      sites: {
+        ...acc.next.sites,
+        [siteId]: {
+          ...runtime,
+          elapsedNarrative: runtime.elapsedNarrative
+            ? `${runtime.elapsedNarrative}\n\n${posted.text}`
+            : posted.text,
+          elapsedLines: [...(runtime.elapsedLines ?? []), ...posted.lines],
+        },
+      },
+    },
+  }
 }

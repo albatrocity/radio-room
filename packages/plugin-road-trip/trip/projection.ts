@@ -111,6 +111,15 @@ export function buildTripStore(
       if (narrative) entry.narrative = narrative
       const narrativeLines = clientNarrativeLines(runtime.arrivalLines, narrative, map.characters)
       if (narrativeLines) entry.narrativeLines = narrativeLines
+      if (runtime.elapsedNarrative) {
+        entry.elapsedNarrative = runtime.elapsedNarrative
+        const elapsedLines = clientNarrativeLines(
+          runtime.elapsedLines,
+          runtime.elapsedNarrative,
+          map.characters,
+        )
+        if (elapsedLines) entry.elapsedNarrativeLines = elapsedLines
+      }
       if (site.model) entry.modelUrl = site.model.url
     }
     if (runtime.leftAt !== undefined) {

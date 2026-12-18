@@ -224,6 +224,13 @@ export function RoadTripTripPanelTemplateComponent({
                         </Text>
                       ) : null
                     ) : null}
+                    {row.site.elapsedNarrativeLines ? (
+                      <TripNarrativeLines lines={row.site.elapsedNarrativeLines} />
+                    ) : row.site.elapsedNarrative ? (
+                      <Text fontSize="sm" whiteSpace="pre-wrap" px={3} pb={1}>
+                        {row.site.elapsedNarrative}
+                      </Text>
+                    ) : null}
                     {row.site.departNarrativeLines ? (
                       <TripNarrativeLines lines={row.site.departNarrativeLines} />
                     ) : row.site.departNarrative ? (

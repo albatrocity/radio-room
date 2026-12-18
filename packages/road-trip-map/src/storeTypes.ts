@@ -43,6 +43,13 @@ export type TripStoreSite = {
    * is the portrait baked at post time. Absent when the visit was all narrator.
    */
   narrativeLines?: TripStoreNarrativeLine[]
+  /**
+   * Elapsed-minute beat prose that posted while parked, in fire order (ADR 0270).
+   * Visited sites only. Beats that never fired are absent.
+   */
+  elapsedNarrative?: string
+  /** Elapsed lines in order, when any of them was spoken (ADR 0256 / 0270). */
+  elapsedNarrativeLines?: TripStoreNarrativeLine[]
   /** The chat prose posted on departure; only once the van has left (ADR 0226). */
   departNarrative?: string
   /** Departure lines in order, when any of them was spoken (ADR 0256). */

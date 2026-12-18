@@ -233,8 +233,8 @@ export function exitTitle(site: TripSite): string {
   return `EXIT ${Math.round(site.mile)} · ${site.name.toUpperCase()}`
 }
 
-/** A site runtime's record of narratives that actually posted (ADR 0245). */
-type PostedNarratives = Pick<SiteRuntime, "arrivalNarrative" | "departNarrative">
+/** A site runtime's record of narratives that actually posted (ADR 0245, 0270). */
+type PostedNarratives = Pick<SiteRuntime, "arrivalNarrative" | "departNarrative" | "elapsedNarrative">
 
 /** Beats at a given moment whose `when` holds against `facts` (ADR 0245). */
 export function matchingBeats<T extends StoryBeat>(
@@ -435,22 +435,29 @@ export type TripNarrativeEntry = {
   siteId: string
   name: string
   icon: string
-  /** `visit` posts when the van stops; `depart` when it leaves (ADR 0226). */
-  moment: "visit" | "depart"
+  /** `visit` posts when the van stops; `elapsed` while parked; `depart` on leave (ADR 0226, 0270). */
+  moment: "visit" | "elapsed" | "depart"
   at: number
   body: string
 }
 
 /**
  * Every narrative posted so far, oldest first. A site's visit narrative posts
- * exactly when it gets `visitedAt` (park, destination arrival, tow); its
- * departure narrative exactly when it gets `leftAt`.
+ * exactly when it gets `visitedAt` (park, destination arrival, tow). Elapsed
+ * beats that fired while parked follow it. Its departure narrative posts
+ * exactly when it gets `leftAt`.
  */
 export function tripNarrative(
   map: TripMap,
   sites: Record<
     string,
-    { visitedAt?: number; leftAt?: number; arrivalNarrative?: string; departNarrative?: string }
+    {
+      visitedAt?: number
+      leftAt?: number
+      arrivalNarrative?: string
+      departNarrative?: string
+      elapsedNarrative?: string
+    }
   >,
 ): TripNarrativeEntry[] {
   return map.sites
@@ -461,6 +468,14 @@ export function tripNarrative(
       const visit = siteNarrative(site, runtime, map.characters)
       if (runtime?.visitedAt !== undefined && visit) {
         entries.push({ ...base, moment: "visit", at: runtime.visitedAt, body: visit })
+      }
+      if (runtime?.visitedAt !== undefined && runtime.elapsedNarrative) {
+        entries.push({
+          ...base,
+          moment: "elapsed",
+          at: runtime.visitedAt + 1,
+          body: runtime.elapsedNarrative,
+        })
       }
       const depart = siteDepartNarrative(site, runtime, map.characters)
       if (runtime?.leftAt !== undefined && depart) {

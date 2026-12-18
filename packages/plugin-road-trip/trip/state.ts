@@ -110,6 +110,13 @@ export type SiteRuntime = {
   /** Same lines with baked speakers, for the Trip tab (ADR 0256). */
   departLines?: TripStoreNarrativeLine[]
   /**
+   * Elapsed-minute beat narratives that posted while parked, in fire order
+   * (ADR 0270). Joined like the arrival recap. Beats that never fired are absent.
+   */
+  elapsedNarrative?: string
+  /** Same lines with baked speakers, for the Trip tab (ADR 0256 / 0270). */
+  elapsedLines?: TripStoreNarrativeLine[]
+  /**
    * Combined buy-price scale for this stay's shop (ADR 0262). Omitted means 1;
    * `0` means free. Cleared when the van leaves.
    */

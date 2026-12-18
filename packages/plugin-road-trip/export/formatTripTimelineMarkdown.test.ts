@@ -127,6 +127,43 @@ describe("formatTripTimelineMarkdown", () => {
     expect(markdown).not.toContain("### Sites visited")
   })
 
+  it("puts elapsed beats that fired between the arrival and departure prose", () => {
+    const map = baseline()
+    const gas = map.sites.find((s) => s.id === "gas-n-go")!
+    gas.beats = [
+      { at: "arrival", narrative: "The pump clicks off at an even number." },
+      { at: 1, narrative: "The attendant slides a sticker across the counter." },
+      { at: 10, narrative: "This beat never fires." },
+      { at: "departure", narrative: "The attendant waves you off." },
+    ]
+    const sim = new TripSim(map)
+    sim.votes["record-store"] = { stop: 3, skip: 5 }
+    sim.apply(depart)
+    sim.runUntil(T0 + 30 * MIN)
+    const markdown = formatTripTimelineMarkdown({
+      map: sim.map,
+      state: sim.state,
+      log: sim.log,
+      timeZone: "America/Chicago",
+    })
+    const summary = markdown.slice(markdown.indexOf("**⛽ Gas 'n' Go**"))
+    const farmers = summary.indexOf("**🍎 Farmers Market**")
+    expect(summary.slice(0, farmers)).toBe(
+      [
+        "**⛽ Gas 'n' Go** · 3:06 PM — Two pumps, a humming ice machine, and a hand-lettered price sign.",
+        "",
+        "The pump clicks off at an even number.",
+        "",
+        "The attendant slides a sticker across the counter.",
+        "",
+        "The attendant waves you off.",
+        "",
+        "",
+      ].join("\n"),
+    )
+    expect(markdown).not.toContain("This beat never fires.")
+  })
+
   it("renders a trip that never departed", () => {
     const sim = new TripSim(baseline())
     const markdown = formatTripTimelineMarkdown({ map: sim.map, state: sim.state, log: [] })
