@@ -1,5 +1,5 @@
 import { exportH2 } from "@repo/utils"
-import type { TripMap } from "@repo/road-trip-map"
+import type { TripMap, TripStoreNarrativeLine } from "@repo/road-trip-map"
 import { FUND_PURPOSE_LABELS, resolveSiteSettings, vanPart } from "@repo/road-trip-map"
 import {
   describeBookRead,
@@ -8,8 +8,9 @@ import {
   describePartRemoved,
   describePour,
 } from "../trip/describeEvent"
-import { tripNarrative } from "../trip/helpers"
-import type { SkipVotes, TripLogEntry, TripState } from "../trip/state"
+import { clientNarrativeLines, tripNarrative, type TripNarrativeEntry } from "../trip/helpers"
+import type { SiteRuntime, SkipVotes, TripLogEntry, TripState } from "../trip/state"
+import { formatNarrativeBodies } from "./formatSpeechMarkdown"
 
 export type TripTimelineInput = {
   map: TripMap
@@ -108,9 +109,9 @@ export function formatTripTimelineMarkdown({
   }
 
   if (visited.length > 0) {
-    const narrative = new Map<string, string[]>()
+    const narrative = new Map<string, TripNarrativeEntry[]>()
     for (const entry of tripNarrative(map, state.sites)) {
-      narrative.set(entry.siteId, [...(narrative.get(entry.siteId) ?? []), entry.body])
+      narrative.set(entry.siteId, [...(narrative.get(entry.siteId) ?? []), entry])
     }
     const byVisit = [...visited].sort(
       (a, b) => state.sites[a.id]!.visitedAt! - state.sites[b.id]!.visitedAt!,
@@ -120,11 +121,41 @@ export function formatTripTimelineMarkdown({
       const image = site.imageUrl ? ` ([image](${site.imageUrl}))` : ""
       const at = clock(state.sites[site.id]!.visitedAt!)
       lines.push("", `**${site.icon} ${site.name}** · ${at} — ${site.description}${image}`)
-      for (const body of narrative.get(site.id) ?? []) lines.push("", body)
+      const runtime = state.sites[site.id]
+      for (const entry of narrative.get(site.id) ?? []) {
+        const body = formatNarrativeBodies(summaryLines(entry, runtime, map.characters), clock)
+        if (body) lines.push("", body)
+      }
     }
   }
 
   return lines.join("\n")
+}
+
+/**
+ * Prefer stored lines (with fire times) even when nobody spoke. Fall back to a
+ * spoken-line recovery from the recap, then plain paragraphs (ADR 0273).
+ */
+function summaryLines(
+  entry: TripNarrativeEntry,
+  runtime: SiteRuntime | undefined,
+  characters: TripMap["characters"],
+): TripStoreNarrativeLine[] {
+  const stored =
+    entry.moment === "visit"
+      ? runtime?.arrivalLines
+      : entry.moment === "elapsed"
+        ? runtime?.elapsedLines
+        : runtime?.departLines
+  if (stored && stored.length > 0) return stored
+  return (
+    clientNarrativeLines(undefined, entry.body, characters) ??
+    entry.body
+      .split(/\n\n/)
+      .map((text) => text.trim())
+      .filter(Boolean)
+      .map((text) => ({ text }))
+  )
 }
 
 function describe(

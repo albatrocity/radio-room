@@ -26,7 +26,7 @@ describe("formatTripTimelineMarkdown", () => {
       timeZone: "America/Chicago",
     })
     expect(markdown).toMatchInlineSnapshot(`
-      "<h2 id=\"road-trip-timeline\">Road Trip Timeline</h2>
+      "<h2 id=\"road-trip-timeline\"><a href=\"#road-trip-timeline\">Road Trip Timeline</a></h2>
 
       | | |
       |---|---|
@@ -112,13 +112,13 @@ describe("formatTripTimelineMarkdown", () => {
         "",
         "**⛽ Gas 'n' Go** · 3:06 PM — Two pumps, a humming ice machine, and a hand-lettered price sign.",
         "",
-        "The pump clicks off at an even number.",
+        "*3:06 PM* The pump clicks off at an even number.",
         "",
-        "The attendant waves you off.",
+        "*3:08 PM* The attendant waves you off.",
         "",
         "**🍎 Farmers Market** · 3:10 PM — A roadside stand with honey, peaches, and hand-lettered signs.",
         "",
-        "Peaches, still warm from the sun.",
+        "*3:10 PM* Peaches, still warm from the sun.",
         "",
         "**🎸 The Concert** · 3:18 PM — Lights, sound check, and a crowd waiting.",
       ].join("\n"),
@@ -152,16 +152,54 @@ describe("formatTripTimelineMarkdown", () => {
       [
         "**⛽ Gas 'n' Go** · 3:06 PM — Two pumps, a humming ice machine, and a hand-lettered price sign.",
         "",
-        "The pump clicks off at an even number.",
+        "*3:06 PM* The pump clicks off at an even number.",
         "",
-        "The attendant slides a sticker across the counter.",
+        "*3:07 PM* The attendant slides a sticker across the counter.",
         "",
-        "The attendant waves you off.",
+        "*3:08 PM* The attendant waves you off.",
         "",
         "",
       ].join("\n"),
     )
     expect(markdown).not.toContain("This beat never fires.")
+  })
+
+  it("quotes spoken summary lines and leaves the narrator as prose", () => {
+    const map = baseline()
+    map.characters = [
+      {
+        id: "clerk",
+        name: "Record Clerk",
+        icon: "🎧",
+        imageUrl: "https://cdn.example/clerk.png",
+      },
+    ]
+    const gas = map.sites.find((s) => s.id === "gas-n-go")!
+    gas.beats = [
+      { at: "arrival", narrative: "Dusty bins tonight.", speaker: "clerk" },
+      { at: "departure", narrative: "The attendant waves you off." },
+    ]
+    const sim = new TripSim(map)
+    sim.votes["record-store"] = { stop: 3, skip: 5 }
+    sim.apply(depart)
+    sim.runUntil(T0 + 30 * MIN)
+    const markdown = formatTripTimelineMarkdown({
+      map: sim.map,
+      state: sim.state,
+      log: sim.log,
+      timeZone: "America/Chicago",
+    })
+    expect(markdown).toContain(
+      [
+        "> ![Record Clerk](https://cdn.example/clerk.png)",
+        ">",
+        "> **Record Clerk** *3:06 PM*",
+        ">",
+        "> Dusty bins tonight.",
+      ].join("\n"),
+    )
+    expect(markdown).toContain("*3:08 PM* The attendant waves you off.")
+    expect(markdown).not.toContain("Record Clerk: Dusty")
   })
 
   it("renders a trip that never departed", () => {

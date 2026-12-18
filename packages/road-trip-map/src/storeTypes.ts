@@ -223,6 +223,8 @@ export type TripStoreEvent = { at: number; mile: number; text: string }
 /**
  * One posted narrative line for the Trip tab (ADR 0256). `speaker` is a still
  * portrait baked when the line was spoken, so the tab does not re-read the roster.
+ * `at` is when the beat posted (ADR 0273); the room export prints it, the Trip tab
+ * ignores it, and the joined `Name:` recap string does not include it.
  */
 export type TripStoreNarrativeLine = {
   text: string
@@ -231,6 +233,8 @@ export type TripStoreNarrativeLine = {
     icon?: string
     imageUrl?: string
   }
+  /** Epoch ms when this beat posted (ADR 0273). */
+  at?: number
 }
 
 const MS_PER_HOUR = 3_600_000

@@ -16,8 +16,8 @@ function escapeHtml(text: string): string {
     .replace(/"/g, "&quot;")
 }
 
-/** An h2 with an id, so the section can be linked as `#slug`. */
+/** An h2 with an id, linked to itself so the heading is a permalink. */
 export function exportH2(title: string): string {
   const id = exportHeadingSlug(title)
-  return `<h2 id="${id}">${escapeHtml(title)}</h2>`
+  return `<h2 id="${id}"><a href="#${id}">${escapeHtml(title)}</a></h2>`
 }

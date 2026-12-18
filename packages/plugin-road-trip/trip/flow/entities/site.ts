@@ -291,7 +291,12 @@ export const siteEntity: FlowEntity<SitePhase, SiteMachineEvent> = {
       const armed = armedElapsedBeatIndexes(site.beats, facts)
       const waiting = waitingElapsedBeatIndexes(site.beats)
       const arrivalNarrations = siteBeatNarrations(site, arrivalBeats, ctx.map.characters)
-      const marked = markVisited(acc, ctx, site, postedNarrative(arrivalBeats, ctx.map.characters))
+      const marked = markVisited(
+        acc,
+        ctx,
+        site,
+        postedNarrative(arrivalBeats, ctx.map.characters, ctx.now),
+      )
       const parked =
         event.type === "SITE_ARRIVE" && from === "stopping"
           ? parkAt(marked, ctx, site, {
@@ -357,7 +362,7 @@ export const siteEntity: FlowEntity<SitePhase, SiteMachineEvent> = {
           return patchSite(cur, id, { leftAt: ctx.now, shopPriceScale: undefined })
         }
         const departBeats = matchingBeats(site.beats, "departure", facts)
-        const posted = postedNarrative(departBeats, ctx.map.characters)
+        const posted = postedNarrative(departBeats, ctx.map.characters, ctx.now)
         cur = patchSite(cur, id, {
           leftAt: ctx.now,
           shopPriceScale: undefined,
@@ -382,7 +387,12 @@ export const siteEntity: FlowEntity<SitePhase, SiteMachineEvent> = {
       const before = acc.next.sites[id]
       if (!site || !before) return acc
       const arrivalBeats = matchingBeats(site.beats, "arrival", conditionFacts(acc.next))
-      const marked = markVisited(acc, ctx, site, postedNarrative(arrivalBeats, ctx.map.characters))
+      const marked = markVisited(
+        acc,
+        ctx,
+        site,
+        postedNarrative(arrivalBeats, ctx.map.characters, ctx.now),
+      )
       const logged = before.revealed
         ? marked
         : {

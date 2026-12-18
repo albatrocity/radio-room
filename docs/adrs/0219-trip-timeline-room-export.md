@@ -36,3 +36,5 @@ A road trip ([0213](0213-road-trips-v1.md)) is part of the show's story: where t
   - The Travelers table gains a Parts column listing who installed what.
 - The timezone is a per-room config value. If shows ever carry a timezone, the formatter should prefer it.
 - Exit and junction polls are left out of the Polls section when this timeline is included ([0271](0271-trip-exit-polls-export-once.md)).
+- Spoken lines in the trip summary are blockquotes, so a published page can draw them as portrait bubbles ([0272](0272-trip-summary-speech-quotes.md)).
+- Each story-beat line can carry the fire clock so gaps between messages are visible ([0273](0273-trip-summary-beat-timestamps.md)).

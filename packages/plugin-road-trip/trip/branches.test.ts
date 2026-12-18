@@ -106,8 +106,13 @@ describe("layers (ADR 0222)", () => {
     expect(sim.state.sites["welcome-center"]?.arrivalNarrative).toBe(
       "Record Clerk: Dusty bins tonight.",
     )
+    const visitedAt = sim.state.sites["welcome-center"]?.visitedAt
     expect(sim.state.sites["welcome-center"]?.arrivalLines).toEqual([
-      { text: "Dusty bins tonight.", speaker: { name: "Record Clerk", icon: "🎧" } },
+      {
+        text: "Dusty bins tonight.",
+        speaker: { name: "Record Clerk", icon: "🎧" },
+        at: visitedAt,
+      },
     ])
     expect(
       buildTripStore(sim.state, sim.map, sim.current, sim.now).sites.find(
@@ -116,7 +121,11 @@ describe("layers (ADR 0222)", () => {
     ).toMatchObject({
       narrative: "Record Clerk: Dusty bins tonight.",
       narrativeLines: [
-        { text: "Dusty bins tonight.", speaker: { name: "Record Clerk", icon: "🎧" } },
+        {
+          text: "Dusty bins tonight.",
+          speaker: { name: "Record Clerk", icon: "🎧" },
+          at: visitedAt,
+        },
       ],
     })
   })
@@ -143,8 +152,9 @@ describe("layers (ADR 0222)", () => {
       icon: "🎧",
       imageUrl: "https://cdn.example/clerk.png",
     }
+    const leftAt = sim.state.sites["welcome-center"]?.leftAt
     expect(sim.state.sites["welcome-center"]?.departLines).toEqual([
-      { text: "Come back with jazz.", speaker },
+      { text: "Come back with jazz.", speaker, at: leftAt },
     ])
     expect(sim.state.sites["welcome-center"]?.departNarrative).toBe(
       "Record Clerk: Come back with jazz.",
@@ -153,7 +163,7 @@ describe("layers (ADR 0222)", () => {
       buildTripStore(sim.state, sim.map, sim.current, sim.now).sites.find(
         (s) => s.id === "welcome-center",
       )?.departNarrativeLines,
-    ).toEqual([{ text: "Come back with jazz.", speaker }])
+    ).toEqual([{ text: "Come back with jazz.", speaker, at: leftAt }])
   })
 
   it("posts the departure narrative on leave, before the departure unlock sign", () => {

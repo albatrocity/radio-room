@@ -133,7 +133,7 @@ describe("formatRoomExportAsMarkdown frontmatter", () => {
       "room_1",
     )
 
-    expect(md).toContain('<h2 id="polls">Polls</h2>')
+    expect(md).toContain('<h2 id="polls"><a href="#polls">Polls</a></h2>')
     expect(md).toContain("### Best genre?")
     expect(md).toContain("10 votes")
     expect(md).toContain("**Rock**: 7 (70%) 🏆")

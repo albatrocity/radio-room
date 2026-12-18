@@ -57,7 +57,7 @@ export function deliverBeat(
   }
   const narrative = beatNarrate(beat, site?.icon, ctx.map.characters)
   const posted =
-    target.kind === "site" ? postedNarrative([beat], ctx.map.characters) : undefined
+    target.kind === "site" ? postedNarrative([beat], ctx.map.characters, ctx.now) : undefined
   const recorded =
     posted && target.kind === "site" ? rememberElapsedNarrative(withFired, target.id, posted) : withFired
   let next: FlowAcc = {

@@ -342,13 +342,17 @@ export function formatNarrativeLines(
 
 /**
  * Lines to record when beats post. `text` is the export/recap string; `lines`
- * is what the Trip tab renders (ADR 0256).
+ * is what the Trip tab renders (ADR 0256). Pass `at` (epoch ms) to stamp each
+ * line with the fire time for the room export (ADR 0273).
  */
 export function postedNarrative(
   beats: readonly StoryBeat[],
   characters?: readonly TripCharacter[],
+  at?: number,
 ): { text: string; lines: TripStoreNarrativeLine[] } | undefined {
-  const lines = beatNarrativeLines(beats, characters)
+  const lines = beatNarrativeLines(beats, characters).map((line) =>
+    at !== undefined ? { ...line, at } : line,
+  )
   const text = formatNarrativeLines(lines)
   return text ? { text, lines } : undefined
 }
@@ -389,9 +393,11 @@ export function clientNarrativeLines(
         ? narrativeLinesFromRecap(text, characters)
         : undefined
   if (!lines?.some((line) => line.speaker)) return undefined
-  return lines.map((line) =>
-    line.speaker ? { text: line.text, speaker: { ...line.speaker } } : { text: line.text },
-  )
+  return lines.map((line) => ({
+    text: line.text,
+    ...(line.speaker ? { speaker: { ...line.speaker } } : {}),
+    ...(line.at !== undefined ? { at: line.at } : {}),
+  }))
 }
 
 /** Join non-empty narrative lines from a list of beats for recap/export. */

@@ -277,6 +277,8 @@ This directory contains Architectural Decision Records (ADRs) for the Listening 
 | [0269](0269-status-bar-in-reactions-row.md) | Status bar takes the phone reactions row (heart and smile stay; chips open from the smile) | Accepted |
 | [0270](0270-elapsed-beat-recap.md) | Elapsed story beats in the trip recap (`elapsedNarrative` recorded when a minute-beat fires; Trip tab and room export; amends [0245](0245-story-beats.md) and [0256](0256-trip-history-dialogue.md)) | Accepted |
 | [0271](0271-trip-exit-polls-export-once.md) | Trip exit polls appear once in the room export (timeline only; `omitPollIds`; amends [0219](0219-trip-timeline-room-export.md)) | Accepted |
+| [0272](0272-trip-summary-speech-quotes.md) | Trip summary spoken lines are blockquotes a page can render as portrait bubbles (amends [0219](0219-trip-timeline-room-export.md)) | Accepted |
+| [0273](0273-trip-summary-beat-timestamps.md) | Trip summary story-beat lines carry the fire clock (`at` on the line; amends [0256](0256-trip-history-dialogue.md) / [0272](0272-trip-summary-speech-quotes.md)) | Accepted |
 
 ## Creating a New ADR
 
