@@ -25,14 +25,17 @@ import {
   type GiveMediaCondition,
   type PhysicalMediaGive,
   type TripCondition,
+  type StoryChallengeOutcome,
   type TripOutcome,
+  type TripTrackPick,
   type UserEffectKind,
   type VanEffectKind,
 } from "@repo/road-trip-map"
 import { PHYSICAL_MEDIA_FORMATS, type PhysicalMediaFormat } from "@repo/types"
 import { routeOptions } from "../../tripMap/branchesDraft"
 import { offerCatalogFor, siteSlugFromName } from "../../tripMap/tripMapDraft"
-import { DraftInput } from "./DraftField"
+import { DraftInput, DraftTextarea } from "./DraftField"
+import { TripTrackPicker } from "./TripTrackPicker"
 import { ConditionControl } from "./TripConditionPill"
 import { PickedAlbums } from "./TripPhysicalMediaService"
 import { TripPollOutcomeFields } from "./TripPollOutcomeFields"
@@ -60,6 +63,15 @@ const OUTCOME_LABELS: Record<TripOutcome["kind"], string> = {
   reveal: "Reveal stop",
   poll: "Open poll",
   depart: "Leave now",
+  challenge: "Challenge",
+  enqueue: "Queue track",
+}
+
+const UNPICKED_TRACK: TripTrackPick = {
+  source: "spotify",
+  id: "unpicked",
+  title: "Pick a track",
+  artist: "Unknown artist",
 }
 
 const VAN_PART_OPTIONS = VAN_PARTS.map((part) => ({
@@ -209,6 +221,18 @@ function newOutcome(draft: TripCardDraft, kind: TripOutcome["kind"]): TripOutcom
     const site = draft.siteOptions[0]
     return site ? { kind: "reveal", site: site.id } : null
   }
+  if (kind === "challenge") {
+    // A fresh id per challenge so two on one stop don't collide; no placeholder
+    // answer, since any accepted answer is one a listener could type.
+    return {
+      kind: "challenge",
+      id: `challenge-${Math.random().toString(36).slice(2, 6)}`,
+      resolutions: [{ kind: "answer", acceptedAnswers: [] }],
+    }
+  }
+  if (kind === "enqueue") {
+    return { kind: "enqueue", at: "next", track: UNPICKED_TRACK }
+  }
   return { kind: "give-item", item: roadTripItemId(VAN_ITEM_IDS.tripGuide), to: "everyone", qty: 1 }
 }
 
@@ -220,6 +244,8 @@ export function TripOutcomesEditor({
   onChange,
   allowDepart = false,
   allowAdjustPrice = true,
+  allowChallenge = false,
+  addLabel = "+ Add outcome",
 }: {
   draft: TripCardDraft
   label: string
@@ -231,12 +257,17 @@ export function TripOutcomesEditor({
   allowDepart?: boolean
   /** Site departure beats hide Adjust prices; the shop is already closed. */
   allowAdjustPrice?: boolean
+  /** Site arrival and elapsed beats only (ADR 0274). */
+  allowChallenge?: boolean
+  /** Button copy; On solve uses a distinct label from the beat's Add outcome. */
+  addLabel?: string
 }) {
   const set = (next: TripOutcome[]) => onChange(next.length > 0 ? next : undefined)
   const kinds = (Object.keys(OUTCOME_LABELS) as TripOutcome["kind"][]).filter(
     (kind) =>
       (kind === "depart" ? allowDepart : true) &&
       (kind === "adjust-price" ? allowAdjustPrice : true) &&
+      (kind === "challenge" ? allowChallenge : true) &&
       newOutcome(draft, kind) !== null,
   )
   const keys = keyChoices(draft)
@@ -337,6 +368,14 @@ export function TripOutcomesEditor({
                 ) : outcome.kind === "depart" ? (
                   <Text fontSize="xs" color="fg.muted">
                     Ends the stay
+                  </Text>
+                ) : outcome.kind === "challenge" ? (
+                  <Text fontSize="xs" color="fg.muted" truncate>
+                    {outcome.prompt || outcome.id}
+                  </Text>
+                ) : outcome.kind === "enqueue" ? (
+                  <Text fontSize="xs" color="fg.muted" truncate>
+                    {outcome.track.title} · {outcome.at}
                   </Text>
                 ) : outcome.kind === "give-coin" ? (
                   <Text fontSize="xs" color="fg.muted">
@@ -740,8 +779,39 @@ export function TripOutcomesEditor({
               <Text fontSize="xs" color="fg.muted">
                 The van leaves when this beat fires. Elapsed beats that have not fired are skipped.
                 Departure beats still run. If this stop is still pumping gas, the van stays until
-                the tank is paid for.
+                the tank is paid for. An open challenge still holds the van.
               </Text>
+            ) : null}
+            {outcome.kind === "challenge" ? (
+              <ChallengeOutcomeFields
+                draft={draft}
+                outcome={outcome}
+                onChange={(next) => replace(index, next)}
+              />
+            ) : null}
+            {outcome.kind === "enqueue" ? (
+              <Stack gap="1.5">
+                <NativeSelect.Root size="xs" w="120px">
+                  <NativeSelect.Field
+                    aria-label="Queue placement"
+                    value={outcome.at}
+                    onChange={(event) =>
+                      replace(index, {
+                        ...outcome,
+                        at: event.target.value === "last" ? "last" : "next",
+                      })
+                    }
+                  >
+                    <option value="next">Next</option>
+                    <option value="last">Last</option>
+                  </NativeSelect.Field>
+                  <NativeSelect.Indicator />
+                </NativeSelect.Root>
+                <TripTrackPicker
+                  track={outcome.track}
+                  onChange={(track) => replace(index, { ...outcome, track })}
+                />
+              </Stack>
             ) : null}
             {outcome.kind === "give-key" ? (
               <DraftInput
@@ -782,7 +852,7 @@ export function TripOutcomesEditor({
               color="fg.muted"
               disabled={outcomes.length >= 8}
             >
-              + Add outcome
+              {addLabel}
             </Button>
           </Menu.Trigger>
           <Portal>
@@ -812,6 +882,155 @@ export function TripOutcomesEditor({
             : "Add a layer, an alternate route, or a key item to give this outcomes."}
         </Text>
       ) : null}
+    </Stack>
+  )
+}
+
+function ChallengeOutcomeFields({
+  draft,
+  outcome,
+  onChange,
+}: {
+  draft: TripCardDraft
+  outcome: StoryChallengeOutcome
+  onChange: (next: StoryChallengeOutcome) => void
+}) {
+  // Edits the first answer resolution and keeps the rest, so ids and extra
+  // resolutions authored in JSON survive.
+  const answerIndex = outcome.resolutions.findIndex((resolution) => resolution.kind === "answer")
+  const answers = answerIndex >= 0 ? outcome.resolutions[answerIndex] : undefined
+  const accepted = answers?.kind === "answer" ? answers.acceptedAnswers : []
+  return (
+    <Stack gap="1.5">
+      <DraftInput
+        size="xs"
+        maxLength={64}
+        aria-label="Challenge id"
+        placeholder="challenge-id"
+        value={outcome.id}
+        onCommit={(id) => onChange({ ...outcome, id: id.trim() || outcome.id })}
+      />
+      <DraftInput
+        size="xs"
+        maxLength={500}
+        aria-label="Challenge prompt"
+        placeholder="Optional prompt posted as a road sign"
+        value={outcome.prompt ?? ""}
+        onCommit={(prompt) => {
+          const trimmed = prompt.trim()
+          if (trimmed) onChange({ ...outcome, prompt: trimmed })
+          else {
+            const { prompt: _drop, ...rest } = outcome
+            onChange(rest)
+          }
+        }}
+      />
+      <DraftTextarea
+        size="xs"
+        rows={3}
+        aria-label="Accepted answers"
+        placeholder="Accepted answers, one per line"
+        value={accepted.join("\n")}
+        onCommit={(raw) => {
+          const acceptedAnswers = raw
+            .split("\n")
+            .map((line) => line.trim())
+            .filter(Boolean)
+            .slice(0, 12)
+          const edited = {
+            kind: "answer" as const,
+            ...(answers?.kind === "answer" && answers.id ? { id: answers.id } : {}),
+            acceptedAnswers,
+          }
+          onChange({
+            ...outcome,
+            resolutions:
+              answerIndex >= 0
+                ? outcome.resolutions.map((resolution, i) => (i === answerIndex ? edited : resolution))
+                : [edited, ...outcome.resolutions],
+          })
+        }}
+      />
+      <HStack gap="2">
+        <DraftInput
+          size="xs"
+          type="number"
+          aria-label="Expected minutes"
+          placeholder="ETA min"
+          value={outcome.expectedMinutes !== undefined ? String(outcome.expectedMinutes) : ""}
+          onCommit={(raw) => {
+            const n = Number(raw)
+            if (!raw.trim() || !Number.isFinite(n) || n <= 0) {
+              const { expectedMinutes: _drop, ...rest } = outcome
+              onChange(rest)
+              return
+            }
+            onChange({ ...outcome, expectedMinutes: Math.min(60, n) })
+          }}
+        />
+        <DraftInput
+          size="xs"
+          type="number"
+          aria-label="Hold until minutes"
+          placeholder="Failsafe min"
+          value={outcome.holdUntilMinutes !== undefined ? String(outcome.holdUntilMinutes) : ""}
+          onCommit={(raw) => {
+            const n = Number(raw)
+            if (!raw.trim() || !Number.isFinite(n) || n <= 0) {
+              const { holdUntilMinutes: _drop, ...rest } = outcome
+              onChange(rest)
+              return
+            }
+            onChange({ ...outcome, holdUntilMinutes: Math.min(240, n) })
+          }}
+        />
+      </HStack>
+      <DraftTextarea
+        size="xs"
+        rows={2}
+        aria-label="On solve narrative"
+        placeholder="Optional line when the room solves it"
+        value={outcome.onSolve?.narrative ?? ""}
+        onCommit={(narrative) => {
+          const trimmed = narrative.trim()
+          const outcomes = outcome.onSolve?.outcomes
+          if (!trimmed && !outcomes?.length) {
+            const { onSolve: _drop, ...rest } = outcome
+            onChange(rest)
+            return
+          }
+          onChange({
+            ...outcome,
+            onSolve: {
+              ...(trimmed ? { narrative: trimmed } : {}),
+              ...(outcomes?.length ? { outcomes } : {}),
+            },
+          })
+        }}
+      />
+      <TripOutcomesEditor
+        draft={draft}
+        label="On solve"
+        helper="Runs when the room solves the challenge. Leave now does not run this."
+        addLabel="+ Add solved outcome"
+        allowDepart
+        outcomes={outcome.onSolve?.outcomes ?? []}
+        onChange={(outcomes) => {
+          const narrative = outcome.onSolve?.narrative
+          if (!narrative && !outcomes?.length) {
+            const { onSolve: _drop, ...rest } = outcome
+            onChange(rest)
+            return
+          }
+          onChange({
+            ...outcome,
+            onSolve: {
+              ...(narrative ? { narrative } : {}),
+              ...(outcomes?.length ? { outcomes } : {}),
+            },
+          })
+        }}
+      />
     </Stack>
   )
 }

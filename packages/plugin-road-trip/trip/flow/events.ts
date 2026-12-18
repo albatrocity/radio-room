@@ -160,6 +160,30 @@ export type TripFlowEvent =
       votes?: number[]
       defaulted: boolean
     }
+  /** Open a stop challenge (ADR 0274). */
+  | {
+      type: "CHALLENGE_OPEN"
+      challenge: Extract<TripOutcome, { kind: "challenge" }>
+      by: OutcomeSource
+    }
+  /** A challenge was solved (chat, or host Mark solved). First solve wins. */
+  | {
+      type: "CHALLENGE_SOLVED"
+      target: { kind: "site" | "event"; id: string }
+      id: string
+      by: string
+      via: string
+    }
+  /** Host Leave now: drop every open challenge on the current stop without enqueueing. */
+  | { type: "CHALLENGE_ABANDONED"; siteId?: string }
+  /** Queue an author-picked track after the CAS (ADR 0274). */
+  | {
+      type: "ENQUEUE_TRACK"
+      at: "next" | "last"
+      track: Extract<TripOutcome, { kind: "enqueue" }>["track"]
+      by: OutcomeSource
+      addedBy?: string
+    }
   // Votes (target-agnostic)
   | { type: "VOTE_OPENED"; target: VoteTarget; pollId: string; optionIds: string[] }
   | { type: "VOTE_DEFERRED"; target: VoteTarget; retryAt: number }
@@ -247,6 +271,12 @@ export const FLOW_EVENT_DOCS: Record<TripFlowEventType, string> = {
   OPEN_POLL: "A poll outcome: open a room poll for this stop or event (ADR 0252).",
   STORY_POLL_DECIDED:
     "A story-beat poll's winner: recorded on the beat run so later beats can require it.",
+  CHALLENGE_OPEN: "A challenge outcome: hold the van until the room solves it (ADR 0274).",
+  CHALLENGE_SOLVED:
+    "A challenge was solved: drop the hold, deliver onSolve, and re-arm beats that read { solved }.",
+  CHALLENGE_ABANDONED:
+    "Host Leave now: clear every open challenge on the stop without enqueueing the payoff.",
+  ENQUEUE_TRACK: "An enqueue outcome: queue the author-picked track after the CAS.",
   VOTE_OPENED: "The plugin opened the room poll.",
   VOTE_DEFERRED: "Another poll holds the room; retry later.",
   VOTE_CLOSED: "The vote closes with a tally, or with no poll (the default wins).",
@@ -254,5 +284,5 @@ export const FLOW_EVENT_DOCS: Record<TripFlowEventType, string> = {
   CHOICE_DECIDED:
     "An event choice's winner: its outcomes and narrative apply, then the step advances.",
   APPLY_OUTCOMES:
-    "Expanded by outcomes.ts: each outcome whose `when` held as the list started becomes LAYER_UNLOCK, LAYER_LOCK, DIVERT, KEY_GIVE, KEY_TAKE, ITEMS_GIVE, COINS_GIVE, USER_EFFECT, VAN_EFFECT, PART_INSTALL, PART_REMOVE, DEPART_SITE, ADJUST_PRICE, OPEN_POLL, or SITE_REVEAL.",
+    "Expanded by outcomes.ts: each outcome whose `when` held as the list started becomes LAYER_UNLOCK, LAYER_LOCK, DIVERT, KEY_GIVE, KEY_TAKE, ITEMS_GIVE, COINS_GIVE, USER_EFFECT, VAN_EFFECT, PART_INSTALL, PART_REMOVE, DEPART_SITE, ADJUST_PRICE, OPEN_POLL, CHALLENGE_OPEN, ENQUEUE_TRACK, or SITE_REVEAL.",
 }

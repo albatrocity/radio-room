@@ -14,6 +14,13 @@ export type NavidromeFileAlbum = {
   genres?: string[]
 }
 
+/** A playable song from `media_file`, for Game Studio track picks (ADR 0274). */
+export type NavidromeFileSong = {
+  id: string
+  title: string
+  artist: string
+}
+
 export type AlbumColumns = {
   hasMissing: boolean
   hasMaxYear: boolean

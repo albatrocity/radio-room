@@ -170,6 +170,14 @@ export function describeLogEntry(entry: TripLogEntry): string {
     }
     case "book-read":
       return `📖 ${entry.name} read ${tripBook(entry.shortId)?.name ?? entry.shortId}${entry.learned ? "" : " (over their head)"}`
+    case "challenge": {
+      if (entry.phase === "opened") return `🧩 Challenge opened`
+      if (entry.phase === "abandoned") return `🧩 Host released the challenge`
+      if (entry.via === "host" || entry.by === "host") return `🧩 Challenge marked solved`
+      return `🧩 Challenge solved`
+    }
+    case "enqueue":
+      return `🎵 Queued ${entry.title} — ${entry.artist}`
     case "arrived":
       return "🏁 Arrived"
     case "late":

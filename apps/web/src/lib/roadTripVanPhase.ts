@@ -30,7 +30,7 @@ export function vanPhase(trip: TripStore, mile: number): VanPhase {
   if (trip.status === "loaded") return "ready"
   if (trip.status === "arrived" || trip.status === "late") return "arrived"
   if (trip.status === "ended" || trip.status === "stranded") return "ended"
-  if (trip.live?.kind === "parked") return "parked"
+  if (trip.live?.kind === "parked" || trip.live?.kind === "challenge") return "parked"
   if (trip.van.mph > 0) {
     return nextSiteAhead(trip, mile)?.state === "stopping" ? "exiting" : "cruising"
   }
@@ -139,6 +139,11 @@ export type LiveHold =
       /** Site override for the "Parked" word (ADR 0224). */
       status?: string
     }
+  | {
+      kind: "challenge"
+      label: string
+      endsAt?: number
+    }
 
 /** Fund, incident, and parked. A pause stays on `trip.live` for each formatter. */
 export function liveHold(trip: TripStore): LiveHold | null {
@@ -176,6 +181,12 @@ export function liveHold(trip: TripStore): LiveHold | null {
         endsAt: live.endsAt,
         ...(live.status ? { status: live.status } : {}),
       }
+    case "challenge":
+      return {
+        kind: "challenge",
+        label: live.label,
+        ...(live.endsAt !== undefined ? { endsAt: live.endsAt } : {}),
+      }
     case "paused":
       return null
   }
@@ -211,6 +222,10 @@ function holdContext(hold: LiveHold, now: number): string {
       return hold.shopOpen
         ? `${word} · ${hold.label} · shop open ${left}`
         : `${word} · ${hold.label} · back on the road in ${left}`
+    }
+    case "challenge": {
+      const left = hold.endsAt !== undefined ? ` · ${formatCountdown(hold.endsAt - now)}` : ""
+      return `${hold.label}${left}`
     }
   }
 }
@@ -255,6 +270,11 @@ function holdReadout(trip: TripStore, hold: LiveHold, now: number): StripReadout
         status: hold.status ?? VAN_PHASE_LABEL.parked,
         destination: hold.shopOpen ? `${hold.label} · shop open` : hold.label,
         countdown: formatDriveCountdown(hold.endsAt - now),
+      }
+    case "challenge":
+      return {
+        status: hold.label,
+        ...(hold.endsAt !== undefined ? { countdown: formatDriveCountdown(hold.endsAt - now) } : {}),
       }
   }
 }

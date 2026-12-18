@@ -1,6 +1,13 @@
 import type { OpenRoomShopRequest, PhysicalMediaCarry, PhysicalMediaStock } from "@repo/types"
 import { conditionHolds, type ConditionFacts } from "./conditions"
-import type { SiteShopOffer, SkipDefault, TripMap, TripSite, TripTuning } from "./schema"
+import {
+  storyChallengesOnBeats,
+  type SiteShopOffer,
+  type SkipDefault,
+  type TripMap,
+  type TripSite,
+  type TripTuning,
+} from "./schema"
 import { tripKeyIdForDefinition } from "./tripKeyItems"
 
 /** Destination mile tolerance when comparing against the derived route length. */
@@ -317,15 +324,27 @@ export function parkPlan(
     const decision = opts.decisionFor?.(site)
     if (decision === "skip") continue
     const settings = resolveSiteSettings(map, site)
-    plan.maxMs += settings.parkMs
+    const parkMs = siteParkPlanMs(site, settings.parkMs)
+    plan.maxMs += parkMs
     if (decision === "stop" || !settings.optional) {
-      plan.mandatoryMs += settings.parkMs
-      plan.expectedMs += settings.parkMs
+      plan.mandatoryMs += parkMs
+      plan.expectedMs += parkMs
     } else if (defaultFor(site) === "stop") {
-      plan.expectedMs += settings.parkMs
+      plan.expectedMs += parkMs
     }
   }
   return plan
+}
+
+/** Park time, stretched to a challenge's `expectedMinutes` when that is longer (ADR 0274). */
+export function siteParkPlanMs(site: TripSite, parkMs: number): number {
+  let ms = parkMs
+  for (const { challenge } of storyChallengesOnBeats(site.beats)) {
+    if (challenge.expectedMinutes !== undefined) {
+      ms = Math.max(ms, challenge.expectedMinutes * 60_000)
+    }
+  }
+  return ms
 }
 
 /**

@@ -50,7 +50,7 @@ export function outcomeEvents(
             ...(outcome.item ? { item: outcome.item } : {}),
             ...(outcome.physicalMedia ? { physicalMedia: outcome.physicalMedia } : {}),
             to: outcome.to,
-            qty: outcome.qty,
+            qty: outcome.qty ?? 1,
             by: source,
           },
         ]
@@ -109,6 +109,10 @@ export function outcomeEvents(
         ]
       case "poll":
         return [{ type: "OPEN_POLL", poll: outcome, by: source }]
+      case "challenge":
+        return [{ type: "CHALLENGE_OPEN", challenge: outcome, by: source }]
+      case "enqueue":
+        return [{ type: "ENQUEUE_TRACK", at: outcome.at, track: outcome.track, by: source }]
       case "depart":
         return [{ type: "DEPART_SITE", by: source }]
       case "adjust-price":

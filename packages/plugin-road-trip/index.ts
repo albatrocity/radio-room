@@ -1,4 +1,6 @@
 import type {
+  ChatMessage,
+  ChatMessageTransformResult,
   InventoryItem,
   ItemDefinition,
   ItemUseResult,
@@ -8,10 +10,11 @@ import type {
   PluginConfigSchema,
   PluginContext,
   PluginExportAugmentation,
+  QueueItemAttribution,
   RoomExportData,
   SystemEventPayload,
 } from "@repo/types"
-import { BasePlugin, EscrowPoolHelper } from "@repo/plugin-base"
+import { BasePlugin, EscrowPoolHelper, isSystemChatMessage } from "@repo/plugin-base"
 import {
   INCIDENT_PRESETS,
   isDestination,
@@ -30,6 +33,7 @@ import {
   tripBook,
   type TripMap,
   type TripStore,
+  type TripTrackPick,
 } from "@repo/road-trip-map"
 import { SHOP_PRICE_ATTRIBUTE } from "@repo/game-logic"
 import { ROAD_TRIP_ITEM_DEFINITIONS, routeItemUse, type RoadTripItemUse } from "./items"
@@ -58,6 +62,7 @@ import { buildStatusLines, buildTripStore, type TripStatusLines } from "./trip/p
 import {
   conditionFacts,
   createTripState,
+  openChallengeBlockers,
   TRIP_STORAGE_KEYS,
   type StoredTripMap,
   type TripState,
@@ -76,6 +81,7 @@ import {
   endTrip,
   expireBlocker,
   expireGrant,
+  abandonChallenges,
   finishPark,
   fuelThreshold,
   pourGas,
@@ -98,6 +104,7 @@ import {
   triggerIncident,
   useIncidentItem,
 } from "./trip/incidents"
+import { matchOpenChallenge } from "./trip/challengeMatch"
 import { openTripMap, revealAhead } from "./trip/guide"
 import {
   adjustPriceSign,
@@ -223,6 +230,12 @@ export class RoadTripPlugin extends BasePlugin<RoadTripConfig> {
   /** Bumped by every committed mutation, so threshold handlers know whether they changed anything. */
   private mutationCount = 0
 
+  /**
+   * In-process hint: a stop challenge is open, so chat matching may read Redis
+   * (ADR 0274). False means `transformChatMessage` does no storage read.
+   */
+  private challengeOpenHint = false
+
   private costScaleCache: { value: number; at: number } | null = null
 
   private get trips(): TripStorage {
@@ -313,6 +326,9 @@ export class RoadTripPlugin extends BasePlugin<RoadTripConfig> {
     this.syncVanPlayback().catch((error) =>
       console.warn(`[road-trip] couldn't sync van playback in ${context.roomId}`, error),
     )
+    this.refreshChallengeHint().catch((error) =>
+      console.warn(`[road-trip] couldn't read challenge hold in ${context.roomId}`, error),
+    )
   }
 
   /**
@@ -394,6 +410,7 @@ export class RoadTripPlugin extends BasePlugin<RoadTripConfig> {
 
     if (result.appended) await this.trips.appendLeg(result.appended)
     for (const entry of result.log) await this.trips.appendLog(entry)
+    this.challengeOpenHint = openChallengeBlockers(result.next).length > 0
     await this.runEffects(result.effects, stored.map, result.next)
     await this.settle()
     return result.next
@@ -433,6 +450,7 @@ export class RoadTripPlugin extends BasePlugin<RoadTripConfig> {
       const state = await this.trips.readState()
       const stored = await this.mapFor(state)
       if (!state || !stored) return
+      this.challengeOpenHint = openChallengeBlockers(state).length > 0
       const now = Date.now()
       await this.armThresholds(state, stored.map, now)
       const latest = await this.trips.readState()
@@ -551,11 +569,150 @@ export class RoadTripPlugin extends BasePlugin<RoadTripConfig> {
           case "adjust-price":
             await this.applyAdjustPrice(effect)
             break
+          case "enqueue":
+            await this.applyEnqueue(effect)
+            break
         }
       } catch (error) {
         console.error(`[road-trip] effect ${effect.type} failed in ${roomId}:`, error)
       }
     }
+  }
+
+  /**
+   * Chat solve (ADR 0274). No open challenge: return immediately with no Redis
+   * read. A matching guess is dropped; a miss never writes.
+   */
+  async transformChatMessage(
+    _roomId: string,
+    message: ChatMessage,
+  ): Promise<ChatMessageTransformResult> {
+    if (!this.challengeOpenHint || !this.context) return null
+    if (isSystemChatMessage(message)) return null
+    const state = await this.trips.readState()
+    const stored = await this.mapFor(state)
+    if (!state || !stored) {
+      this.challengeOpenHint = false
+      return null
+    }
+    this.challengeOpenHint = openChallengeBlockers(state).length > 0
+    if (!this.challengeOpenHint) return null
+    const matched = matchOpenChallenge(state, stored.map, message.content)
+    if (!matched) return null
+    await this.mutateTrip(
+      dispatch({
+        type: "CHALLENGE_SOLVED",
+        target: { kind: "site", id: matched.siteId },
+        id: matched.challengeId,
+        by: message.user.userId,
+        via: matched.via,
+      }),
+    )
+    return { drop: true, reason: "road-trip-challenge" }
+  }
+
+  private async refreshChallengeHint(): Promise<void> {
+    if (!this.context) return
+    const state = await this.trips.readState()
+    this.challengeOpenHint = !!state && openChallengeBlockers(state).length > 0
+  }
+
+  /** Resolve a `TripTrackPick` and queue it after the CAS (ADR 0274). */
+  private async applyEnqueue(
+    effect: Extract<TripEffect, { type: "enqueue" }>,
+  ): Promise<void> {
+    if (!this.context) return
+    const resolved = await this.resolveTrackPick(effect.track)
+    if (!resolved) {
+      await this.tripAnnounce(
+        "warning",
+        "Couldn't queue the track",
+        `${effect.track.title} — ${effect.track.artist}`,
+      )
+      return
+    }
+    const addedBy: QueueItemAttribution = effect.addedBy
+      ? {
+          type: "user",
+          userId: effect.addedBy,
+          username: (await this.usernames([effect.addedBy])).get(effect.addedBy) ?? "Someone",
+        }
+      : { type: "plugin", pluginName: PLUGIN_NAME, displayName: "Road Trip" }
+    const queued = await this.enqueueResolved(resolved, effect.at, addedBy)
+    if (queued) return
+    if (resolved.id === effect.track.id && resolved.source === effect.track.source) {
+      const fallback = await this.searchTrackPick(effect.track)
+      if (fallback && (await this.enqueueResolved(fallback, effect.at, addedBy))) return
+    }
+    await this.tripAnnounce(
+      "warning",
+      "Couldn't queue the track",
+      `${effect.track.title} — ${effect.track.artist}`,
+    )
+  }
+
+  private async resolveTrackPick(
+    track: TripTrackPick,
+  ): Promise<{ id: string; source: string } | null> {
+    if (!this.context) return null
+    try {
+      const sources = await this.context.catalog.listMetadataSources(this.context.roomId)
+      if (sources.some((source) => source.id === track.source)) {
+        return { id: track.id, source: track.source }
+      }
+    } catch (error) {
+      console.warn(`[road-trip] catalog sources failed in ${this.context.roomId}:`, error)
+    }
+    return this.searchTrackPick(track)
+  }
+
+  private async searchTrackPick(
+    track: TripTrackPick,
+  ): Promise<{ id: string; source: string } | null> {
+    if (!this.context) return null
+    const result = await this.context.catalog.searchTracks({
+      roomId: this.context.roomId,
+      query: `${track.title} ${track.artist}`,
+      limit: 5,
+    })
+    const hit = result.success ? result.tracks[0] : undefined
+    return hit ? { id: hit.id, source: hit.source } : null
+  }
+
+  /**
+   * One `enqueueTracks` call. `"next"` needs app-controlled playback, so on any
+   * other room it goes to the end with a host warning (ADR 0274). Other
+   * failures are not retried here; the caller falls back to catalog search.
+   */
+  private async enqueueResolved(
+    track: { id: string; source: string },
+    at: "next" | "last",
+    addedBy: QueueItemAttribution,
+  ): Promise<boolean> {
+    if (!this.context) return false
+    let placement: "next" | "end" = at === "last" ? "end" : "next"
+    let downgraded = false
+    if (placement === "next") {
+      const room = await this.context.getRoom()
+      if (room?.playbackMode !== "app-controlled") {
+        placement = "end"
+        downgraded = true
+      }
+    }
+    const result = await this.context.queue.enqueueTracks(
+      this.context.roomId,
+      [{ trackId: track.id, mediaSourceType: track.source }],
+      { at: placement, addedBy },
+    )
+    const queued = result.success && (result.queued?.length ?? 0) > 0
+    if (queued && downgraded) {
+      await this.tripAnnounce(
+        "warning",
+        "Queued at the end",
+        "This room can't insert a track at next.",
+      )
+    }
+    return queued
   }
 
   /**
@@ -1250,6 +1407,8 @@ export class RoadTripPlugin extends BasePlugin<RoadTripConfig> {
         )
       case "leaveNow":
         return this.leaveNow()
+      case "markSolved":
+        return this.markSolved()
       case "endTrip":
         await this.funds.settleOpenFund()
         return this.simpleAction(endTrip, "Trip ended.", "There's no trip in progress.")
@@ -1374,10 +1533,34 @@ export class RoadTripPlugin extends BasePlugin<RoadTripConfig> {
   /** End the stop early, settling a gas fund that's still holding the van. */
   private async leaveNow(): Promise<ActionResult> {
     const settledFund = await this.funds.settleOpenFund()
-    const left = await this.mutateTrip(finishPark())
-    return left || settledFund
+    const abandoned = await this.mutateTrip(abandonChallenges())
+    const left = abandoned ? null : await this.mutateTrip(finishPark())
+    return left || abandoned || settledFund
       ? { success: true, message: "Leaving now." }
       : { success: false, message: "The van isn't parked at a site." }
+  }
+
+  /** Host override: solve the open challenge and run onSolve, including enqueue. */
+  private async markSolved(): Promise<ActionResult> {
+    const state = await this.trips.readState()
+    if (!state) return { success: false, message: "Load a map first." }
+    const parked = Object.entries(state.sites).find(([, runtime]) => runtime.phase === "parked")
+    if (!parked) return { success: false, message: "The van isn't parked at a site." }
+    const run = state.beatRuns.find((entry) => entry.target.kind === "site" && entry.target.id === parked[0])
+    const open = Object.entries(run?.challenges ?? {}).find(([, challenge]) => challenge.phase === "open")
+    if (!open) return { success: false, message: "There's no open challenge." }
+    const saved = await this.mutateTrip(
+      dispatch({
+        type: "CHALLENGE_SOLVED",
+        target: { kind: "site", id: parked[0] },
+        id: open[0],
+        by: "host",
+        via: "host",
+      }),
+    )
+    return saved
+      ? { success: true, message: "Marked solved." }
+      : { success: false, message: "Couldn't mark the challenge solved." }
   }
 
   private async switchFundsMode(): Promise<ActionResult> {
@@ -1448,6 +1631,7 @@ export class RoadTripPlugin extends BasePlugin<RoadTripConfig> {
       parsed.map.tuning.seed ?? Math.floor(Math.random() * 2 ** 31),
     )
     await this.trips.writeState(fresh)
+    this.challengeOpenHint = false
     await this.publish(fresh, Date.now())
     await this.syncVanPlayback()
 
@@ -1494,6 +1678,7 @@ export class RoadTripPlugin extends BasePlugin<RoadTripConfig> {
     await this.cancelArmed()
     await this.trips.clearAll()
     this.mapCache = null
+    this.challengeOpenHint = false
     await this.publish(null, Date.now())
     await this.syncVanPlayback()
     return { success: true, message: "Map unloaded." }
@@ -1526,6 +1711,7 @@ export class RoadTripPlugin extends BasePlugin<RoadTripConfig> {
       stored.map.tuning.seed ?? Math.floor(Math.random() * 2 ** 31),
     )
     await this.trips.writeState(fresh)
+    this.challengeOpenHint = false
     await this.publish(fresh, Date.now())
     return { success: true, message: `New trip ready: ${stored.map.title}.` }
   }

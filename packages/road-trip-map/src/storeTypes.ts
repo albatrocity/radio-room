@@ -122,6 +122,13 @@ export type TripStoreLive =
       raised?: number
       endsAt: number
     }
+  | {
+      kind: "challenge"
+      label: string
+      siteId: string
+      /** Authored failsafe only; omitted when the hold has no countdown. */
+      endsAt?: number
+    }
 
 /** Interpolation anchor for the gauge: `gallons = anchorGallons − mph × gallonsPerMile × (now − anchorAt)`. */
 export type TripStoreFuel = {

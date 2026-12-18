@@ -826,6 +826,16 @@ function SimPanel({
               </NativeSelect.Field>
               <NativeSelect.Indicator />
             </NativeSelect.Root>
+            {room.openChallenge() ? (
+              <>
+                <Button size="sm" colorPalette="green" onClick={() => runTripSim((r) => r.solveChallenge())}>
+                  Solve challenge
+                </Button>
+                <Button size="sm" variant="outline" onClick={() => runTripSim((r) => r.giveUpChallenge())}>
+                  Give up
+                </Button>
+              </>
+            ) : null}
             {driving ? (
               <Button size="sm" variant="outline" onClick={() => runTripSim((r) => r.endTrip())}>
                 End trip

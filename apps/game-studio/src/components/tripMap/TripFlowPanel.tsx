@@ -126,6 +126,14 @@ export function TripFlowPanel({
           </Text>
         </Box>
       ))}
+      {outline.challenges.map((challenge) => (
+        <Box key={`${challenge.site}:${challenge.id}`}>
+          <Text fontWeight="semibold">🧩 {challenge.site} · challenge</Text>
+          <Text color="fg.muted">
+            Holds the van until the room solves {challenge.prompt ?? challenge.id}.
+          </Text>
+        </Box>
+      ))}
       {outline.maps.map((item) => (
         <Box key={item.id} cursor="pointer" onClick={() => onSelectMap(item.id)}>
           <Text fontWeight="semibold">

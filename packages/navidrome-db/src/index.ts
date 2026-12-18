@@ -3,6 +3,7 @@ export {
   NAVIDROME_FILE_SEARCH_LIMIT,
   NAVIDROME_BROWSER_WARN_BYTES,
   type NavidromeFileAlbum,
+  type NavidromeFileSong,
   type AlbumColumns,
   type SqliteStatement,
   type SqliteExecutor,

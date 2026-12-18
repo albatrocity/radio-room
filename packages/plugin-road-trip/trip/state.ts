@@ -37,7 +37,7 @@ export type { JunctionPhase, LayerPhase, SitePhase, VotePhase } from "./flow/mac
 
 export type TripStatus = "loaded" | "driving" | "arrived" | "late" | "ended" | "stranded"
 
-export type BlockerKind = "parked" | "admin-pause" | "no-session" | "fund" | "incident"
+export type BlockerKind = "parked" | "admin-pause" | "no-session" | "fund" | "incident" | "challenge"
 
 export type Blocker = {
   id: string
@@ -46,6 +46,8 @@ export type Blocker = {
   /** Wall-clock expiry (D8); expiries keep running while paused. */
   until?: number
   siteId?: string
+  /** Open challenge this hold belongs to (ADR 0274). */
+  challengeId?: string
 }
 
 /** A timed speed change (a slow event). Installed parts compile to factors in `currentRates`. */
@@ -262,8 +264,18 @@ export type BeatRun = {
   decisions?: Record<string, string>
   /** Open or pending story polls keyed by poll id. */
   votes?: Record<string, VoteRuntime>
+  /** Stop challenges on this run (`challengeId` → runtime). Dropped when the stop ends. */
+  challenges?: Record<string, ChallengeRuntime>
   /** The incident they belong to; absent for a site or narrative-only event. */
   incidentId?: string
+}
+
+/** A challenge on a beat run (ADR 0274). */
+export type ChallengeRuntime = {
+  phase: "open" | "solved" | "abandoned"
+  openedAt: number
+  via?: string
+  by?: string
 }
 
 export type TripState = {
@@ -410,6 +422,15 @@ export type TripLogEvent =
     }
   /** A book read on the trip; `learned` false when it went over the reader's head. */
   | { kind: "book-read"; shortId: string; userId: string; name: string; learned: boolean }
+  | {
+      kind: "challenge"
+      challengeId: string
+      siteId?: string
+      phase: "opened" | "solved" | "abandoned"
+      via?: string
+      by?: string
+    }
+  | { kind: "enqueue"; title: string; artist: string; placement: "next" | "last" }
   | { kind: "arrived" | "late" | "stranded" | "ended"; deadlineAt?: string }
 
 export const TRIP_STORAGE_KEYS = {
@@ -566,7 +587,19 @@ export function beatRunConditionFacts(
   target: BeatRunTarget,
 ): ConditionFacts {
   const run = state.beatRuns.find((r) => r.target.kind === target.kind && r.target.id === target.id)
-  return beatRunFacts(Object.keys(state.keyItems ?? {}), run?.decisions)
+  return beatRunFacts(Object.keys(state.keyItems ?? {}), run?.decisions, run?.challenges)
+}
+
+/** True when this site still has an open challenge hold (ADR 0274). */
+export function siteHasOpenChallenge(state: TripState, siteId: string): boolean {
+  return state.blockers.some((b) => b.kind === "challenge" && b.siteId === siteId)
+}
+
+/** Open challenge blockers, optionally for one site. */
+export function openChallengeBlockers(state: TripState, siteId?: string): Blocker[] {
+  return state.blockers.filter(
+    (b) => b.kind === "challenge" && (siteId === undefined || b.siteId === siteId),
+  )
 }
 
 /** Installed part short ids, in slot order. */

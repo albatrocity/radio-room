@@ -183,7 +183,7 @@ function describeOutcomeHtml(
       break
     }
     case "give-item": {
-      const qty = outcome.qty > 1 ? `${outcome.qty}× ` : ""
+      const qty = (outcome.qty ?? 1) > 1 ? `${outcome.qty}× ` : ""
       const recipient = outcome.to === "everyone" ? "everyone online" : "one random traveler"
       if (outcome.physicalMedia) {
         const pm = outcome.physicalMedia
@@ -272,6 +272,14 @@ function describeOutcomeHtml(
       break
     case "depart":
       body = `<span class="outcome-pill">Leave now</span>`
+      break
+    case "challenge": {
+      const prompt = outcome.prompt ? ` — ${esc(outcome.prompt)}` : ""
+      body = `<span class="outcome-pill">Challenge ${esc(outcome.id)}${prompt}</span>`
+      break
+    }
+    case "enqueue":
+      body = `<span class="outcome-pill">Queue ${esc(outcome.track.title)} — ${esc(outcome.track.artist)} (${outcome.at})</span>`
       break
   }
   if (outcome.when) {
@@ -756,6 +764,18 @@ function renderFlowSection(outline: TripFlowOutline, dir: ItemDirectory): string
       )
       .join("\n")
     blocks.push(`<div class="flow-group"><h3>Key items</h3>${items}</div>`)
+  }
+
+  if (outline.challenges.length > 0) {
+    const items = outline.challenges
+      .map(
+        (challenge) => `<div class="flow-item">
+          <div class="flow-title">🧩 ${esc(challenge.site)} · challenge</div>
+          <div class="muted">Holds the van until the room solves ${esc(challenge.prompt ?? challenge.id)}.</div>
+        </div>`,
+      )
+      .join("\n")
+    blocks.push(`<div class="flow-group"><h3>Challenges</h3>${items}</div>`)
   }
 
   if (outline.maps.length > 0) {

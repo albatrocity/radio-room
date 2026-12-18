@@ -15,7 +15,9 @@ import {
 } from "./helpers"
 import {
   gallonsLeft,
+  openChallengeBlockers,
   personalBookReaderIds,
+  siteHasOpenChallenge,
   type Blocker,
   type TripFund,
   type TripLogEvent,
@@ -71,9 +73,29 @@ function openGasFund(
   }
 }
 
+function challengeHoldSign(state: TripState, ctx: TransitionContext, siteId: string): TripEffect {
+  const site = findSite(ctx.map, siteId)
+  const open = openChallengeBlockers(state, siteId)[0]
+  const prompt =
+    site?.beats
+      ?.flatMap((beat) => beat.outcomes ?? [])
+      .find((outcome) => outcome.kind === "challenge" && outcome.id === open?.challengeId)
+  const label =
+    prompt && prompt.kind === "challenge" && prompt.prompt
+      ? prompt.prompt
+      : (site?.name ?? "the challenge")
+  return {
+    type: "sign",
+    variant: "warning",
+    icon: site?.icon,
+    title: `Blocked by ${label}`,
+  }
+}
+
 /**
  * End a parked stop: blocker off, shop closed, site visited; a queued incident starts.
  * A gas fund still holding the van announces the departure when it resolves.
+ * An open challenge drops the parked blocker but keeps the van at the stop (ADR 0274).
  */
 export function endParkedStay(
   state: TripState,
@@ -83,16 +105,29 @@ export function endParkedStay(
   const blocker = state.blockers.find(
     (b) => b.kind === "parked" && (siteId === undefined || b.siteId === siteId),
   )
-  if (!blocker?.siteId) return null
-  const site = findSite(ctx.map, blocker.siteId)
+  const heldSiteId =
+    blocker?.siteId ??
+    siteId ??
+    Object.entries(state.sites).find(([, runtime]) => runtime.phase === "parked")?.[0]
+  if (!heldSiteId) return null
+  const site = findSite(ctx.map, heldSiteId)
   if (!site) return null
+  if (state.sites[heldSiteId]?.phase !== "parked") return null
+  if (siteHasOpenChallenge(state, heldSiteId)) {
+    if (!blocker) return null
+    return {
+      next: { ...state, blockers: state.blockers.filter((b) => b.id !== blocker.id) },
+      log: [],
+      effects: [challengeHoldSign(state, ctx, heldSiteId)],
+    }
+  }
   const effects: TripEffect[] = []
   if (state.shopScopeId) effects.push({ type: "close-shop", scopeId: state.shopScopeId })
   const left = flow(
     {
       next: {
         ...state,
-        blockers: state.blockers.filter((b) => b.id !== blocker.id),
+        blockers: blocker ? state.blockers.filter((b) => b.id !== blocker.id) : state.blockers,
         shopScopeId: undefined,
       },
       log: [],

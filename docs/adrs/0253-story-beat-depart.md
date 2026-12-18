@@ -1,7 +1,7 @@
 # 0253. Leave a site from a story beat
 
 **Date:** 2026-12-07
-**Status:** Accepted
+**Status:** Accepted. Amended by [0274](0274-stop-challenges-and-queued-tracks.md) (an open challenge still holds the van)
 
 ## Context
 

@@ -3,11 +3,13 @@ import { useState } from "react"
 import {
   conditionKeys,
   conditionReadsChose,
+  conditionReadsSolved,
   describeCondition,
   type TripCondition,
 } from "@repo/road-trip-map"
 import {
   TripConditionField,
+  type ConditionChallenge,
   type ConditionKey,
   type ConditionPoll,
 } from "./TripConditionField"
@@ -21,7 +23,7 @@ import {
 
 export type LayerOption = { id: string; name: string; icon?: string }
 
-export type { ConditionPoll }
+export type { ConditionChallenge, ConditionPoll }
 
 /** A read-only amber pill: "🔑 if van has Ticket Stub". */
 export function KeyPill({ children, title }: { children: React.ReactNode; title?: string }) {
@@ -60,6 +62,7 @@ export function ConditionControl({
   when,
   keys,
   polls = [],
+  challenges = [],
   onChange,
   prefix = "only if",
   addLabel = "Condition",
@@ -68,6 +71,7 @@ export function ConditionControl({
   when: TripCondition | undefined
   keys: ConditionKey[]
   polls?: ConditionPoll[]
+  challenges?: ConditionChallenge[]
   onChange: (when: TripCondition | undefined) => void
   /** Leads the pill text: "only if van has …". */
   prefix?: string
@@ -76,16 +80,20 @@ export function ConditionControl({
   help?: React.ReactNode
 }) {
   const [open, setOpen] = useState(false)
-  if (!when && keys.length === 0 && polls.length === 0) return null
+  if (!when && keys.length === 0 && polls.length === 0 && challenges.length === 0) return null
   const keyName = (id: string) => keys.find((k) => k.id === id)?.name ?? id
   const pollName = (pollId: string, optionId: string) => pollLabel(polls, pollId, optionId)
   const described = when ? describeCondition(when, keyName, pollName) : ""
   const choseOnly =
     !!when && conditionReadsChose(when) && conditionKeys(when).length === 0
-  const emoji = choseOnly ? "🗳️" : "🔑"
-  const title = choseOnly
-    ? "Checked against a story-poll winner on this stop"
-    : "Checked against the van's key items"
+  const solvedOnly =
+    !!when && conditionReadsSolved(when) && conditionKeys(when).length === 0 && !choseOnly
+  const emoji = solvedOnly ? "🧩" : choseOnly ? "🗳️" : "🔑"
+  const title = solvedOnly
+    ? "Checked against a challenge on this stop"
+    : choseOnly
+      ? "Checked against a story-poll winner on this stop"
+      : "Checked against the van's key items"
 
   return (
     <Popover.Root
@@ -110,19 +118,29 @@ export function ConditionControl({
             type="button"
             className="tb-pill-add"
             title={
-              polls.length > 0 && keys.length === 0
-                ? "Only run this when the room picked a poll option"
-                : "Only run this when the van holds (or lacks) key items"
+              challenges.length > 0 && keys.length === 0 && polls.length === 0
+                ? "Only run this when the room solved a challenge"
+                : polls.length > 0 && keys.length === 0
+                  ? "Only run this when the room picked a poll option"
+                  : "Only run this when the van holds (or lacks) key items"
             }
             onClick={(e) => {
               e.stopPropagation()
               if (keys[0]) onChange({ has: keys[0].id })
               else if (polls[0]?.options[0]) {
                 onChange({ chose: polls[0].id, option: polls[0].options[0].id })
+              } else if (challenges[0]) {
+                onChange({ solved: challenges[0].id })
               }
             }}
           >
-            + {polls.length > 0 && keys.length === 0 ? "🗳️" : "🔑"} {addLabel}
+            +{" "}
+            {challenges.length > 0 && keys.length === 0 && polls.length === 0
+              ? "🧩"
+              : polls.length > 0 && keys.length === 0
+                ? "🗳️"
+                : "🔑"}{" "}
+            {addLabel}
           </button>
         )}
       </Popover.Trigger>
@@ -134,7 +152,13 @@ export function ConditionControl({
                 <Text fontSize="xs" fontWeight="semibold">
                   Condition
                 </Text>
-                <TripConditionField when={when} keys={keys} polls={polls} onChange={onChange} />
+                <TripConditionField
+                  when={when}
+                  keys={keys}
+                  polls={polls}
+                  challenges={challenges}
+                  onChange={onChange}
+                />
                 {help ? (
                   <Text fontSize="xs" color="fg.muted">
                     {help}

@@ -289,7 +289,7 @@ export const siteEntity: FlowEntity<SitePhase, SiteMachineEvent> = {
       const facts = conditionFacts(acc.next)
       const arrivalBeats = matchingBeats(site.beats, "arrival", facts)
       const armed = armedElapsedBeatIndexes(site.beats, facts)
-      const waiting = waitingElapsedBeatIndexes(site.beats)
+      const waiting = waitingElapsedBeatIndexes(site.beats, facts)
       const arrivalNarrations = siteBeatNarrations(site, arrivalBeats, ctx.map.characters)
       const marked = markVisited(
         acc,

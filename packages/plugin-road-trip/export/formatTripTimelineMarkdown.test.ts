@@ -4,6 +4,7 @@ import { formatTripTimelineMarkdown } from "./formatTripTimelineMarkdown"
 import { MIN, T0, TripSim } from "../trip/testSim"
 import { installPart } from "../trip/incidents"
 import { depart } from "../trip/transitions"
+import { dispatch } from "../trip/flow"
 
 /** The Phase 2 sample trip: no Mechanic and no scripted events. */
 function baseline(): TripMapInput {
@@ -200,6 +201,63 @@ describe("formatTripTimelineMarkdown", () => {
     )
     expect(markdown).toContain("*3:08 PM* The attendant waves you off.")
     expect(markdown).not.toContain("Record Clerk: Dusty")
+  })
+
+  it("records a solved challenge and queued track without answers", () => {
+    const map = structuredClone(SAMPLE_TRIP_MAP)
+    map.sites = map.sites.filter((site) => !site.services?.mechanic && !site.services?.gas)
+    delete map.events
+    map.route.tanksPerTrip = 0.8
+    const stand = map.sites.find((site) => site.id === "farmers-market")!
+    stand.mandatory = true
+    stand.parkMinutes = 2
+    stand.beats = [
+      {
+        at: "arrival",
+        outcomes: [
+          {
+            kind: "challenge",
+            id: "troll-song",
+            resolutions: [{ kind: "answer", acceptedAnswers: ["Space Oddity"] }],
+            onSolve: {
+              outcomes: [
+                {
+                  kind: "enqueue",
+                  at: "next",
+                  track: {
+                    source: "spotify",
+                    id: "abc",
+                    title: "Space Oddity",
+                    artist: "David Bowie",
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    ]
+    const sim = new TripSim(map)
+    sim.apply(depart)
+    sim.runUntil(T0 + 8 * MIN)
+    sim.apply(
+      dispatch({
+        type: "CHALLENGE_SOLVED",
+        target: { kind: "site", id: "farmers-market" },
+        id: "troll-song",
+        by: "ada",
+        via: "answer",
+      }),
+    )
+    const markdown = formatTripTimelineMarkdown({
+      map: sim.map,
+      state: sim.state,
+      log: sim.log,
+    })
+    expect(markdown).toContain("Challenge opened")
+    expect(markdown).toContain("Challenge solved")
+    expect(markdown).toContain("Queued Space Oddity — David Bowie")
+    expect(markdown).not.toContain("acceptedAnswers")
   })
 
   it("renders a trip that never departed", () => {

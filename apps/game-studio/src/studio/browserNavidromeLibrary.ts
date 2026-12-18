@@ -3,6 +3,7 @@ import {
   NAVIDROME_BROWSER_WARN_BYTES,
   NavidromeLibraryQueries,
   type NavidromeFileAlbum,
+  type NavidromeFileSong,
 } from "@repo/navidrome-db"
 import type { LibraryAlbumRow, PhysicalMediaPick } from "@repo/types"
 import { inferPhysicalMediaFormat } from "@repo/plugin-item-shops"
@@ -112,6 +113,10 @@ export async function loadBrowserNavidromeFile(file: File): Promise<BrowserNavid
 
 export function searchBrowserNavidromeAlbums(query: string): NavidromeFileAlbum[] {
   return state.queries?.searchAlbums(query) ?? []
+}
+
+export function searchBrowserNavidromeSongs(query: string): NavidromeFileSong[] {
+  return state.queries?.searchSongs(query) ?? []
 }
 
 export function listBrowserNavidromeAlbums(): LibraryAlbumRow[] {

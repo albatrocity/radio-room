@@ -14,6 +14,11 @@ export interface ConditionFacts {
    * Absent until that poll closes.
    */
   pollWinner?(pollId: string): string | undefined
+  /**
+   * How a stop challenge on the current beat run was solved (ADR 0274).
+   * Absent until that challenge is solved.
+   */
+  challengeVia?(challengeId: string): string | undefined
 }
 
 /** Facts from the key ids the van holds. */
@@ -23,18 +28,27 @@ export function keyItemFacts(held: Iterable<string>): ConditionFacts {
 }
 
 /**
- * Facts for a stop or event: keys plus any story-poll winners recorded on its
- * beat run (ADR 0252).
+ * Facts for a stop or event: keys plus any story-poll winners and solved
+ * challenges recorded on its beat run (ADR 0252, 0274).
  */
 export function beatRunFacts(
   held: Iterable<string>,
   decisions: Readonly<Record<string, string>> | undefined,
+  challenges?: Readonly<Record<string, { phase: string; via?: string }>>,
 ): ConditionFacts {
   const keys = keyItemFacts(held)
-  if (!decisions) return keys
+  if (!decisions && !challenges) return keys
   return {
     hasKey: keys.hasKey,
-    pollWinner: (pollId) => decisions[pollId],
+    ...(decisions ? { pollWinner: (pollId: string) => decisions[pollId] } : {}),
+    ...(challenges
+      ? {
+          challengeVia: (challengeId: string) => {
+            const entry = challenges[challengeId]
+            return entry?.phase === "solved" ? (entry.via ?? "solved") : undefined
+          },
+        }
+      : {}),
   }
 }
 
@@ -44,6 +58,11 @@ export const NO_CONDITION_FACTS: ConditionFacts = { hasKey: () => false }
 export function evaluateCondition(condition: TripCondition, facts: ConditionFacts): boolean {
   if ("has" in condition) return facts.hasKey(condition.has)
   if ("chose" in condition) return facts.pollWinner?.(condition.chose) === condition.option
+  if ("solved" in condition) {
+    const via = facts.challengeVia?.(condition.solved)
+    if (via === undefined) return false
+    return condition.via === undefined || condition.via === via
+  }
   if ("not" in condition) return !evaluateCondition(condition.not, facts)
   if ("all" in condition) return condition.all.every((c) => evaluateCondition(c, facts))
   return condition.any.some((c) => evaluateCondition(c, facts))
@@ -59,7 +78,7 @@ export function conditionKeys(condition: TripCondition): string[] {
   const keys = new Set<string>()
   const walk = (c: TripCondition) => {
     if ("has" in c) keys.add(c.has)
-    else if ("chose" in c) return
+    else if ("chose" in c || "solved" in c) return
     else if ("not" in c) walk(c.not)
     else if ("all" in c) c.all.forEach(walk)
     else c.any.forEach(walk)
@@ -75,7 +94,7 @@ export function conditionChoses(
   const out: { chose: string; option: string }[] = []
   const seen = new Set<string>()
   const walk = (c: TripCondition) => {
-    if ("has" in c) return
+    if ("has" in c || "solved" in c) return
     if ("chose" in c) {
       const key = `${c.chose}:${c.option}`
       if (!seen.has(key)) {
@@ -96,6 +115,36 @@ export function conditionChoses(
 export function conditionReadsChose(when: TripCondition | undefined): boolean {
   if (!when) return false
   return conditionChoses(when).length > 0
+}
+
+/** Every `{ solved, via }` leaf a condition reads, in first-seen order. */
+export function conditionSolved(
+  condition: TripCondition,
+): { solved: string; via?: string }[] {
+  const out: { solved: string; via?: string }[] = []
+  const seen = new Set<string>()
+  const walk = (c: TripCondition) => {
+    if ("has" in c || "chose" in c) return
+    if ("solved" in c) {
+      const key = `${c.solved}:${c.via ?? ""}`
+      if (!seen.has(key)) {
+        seen.add(key)
+        out.push(c.via !== undefined ? { solved: c.solved, via: c.via } : { solved: c.solved })
+      }
+      return
+    }
+    if ("not" in c) walk(c.not)
+    else if ("all" in c) c.all.forEach(walk)
+    else c.any.forEach(walk)
+  }
+  walk(condition)
+  return out
+}
+
+/** True when `when` reads any solved challenge (ADR 0274). */
+export function conditionReadsSolved(when: TripCondition | undefined): boolean {
+  if (!when) return false
+  return conditionSolved(when).length > 0
 }
 
 /** The entries whose `when` holds (or that have none), in order. */
@@ -157,19 +206,23 @@ export function describeCondition(
   keyName: (id: string) => string = (id) => id,
   pollName: (pollId: string, optionId: string) => string = (pollId, optionId) =>
     `${pollId}=${optionId}`,
+  challengeName: (challengeId: string, via?: string) => string = (challengeId, via) =>
+    via ? `${challengeId} via ${via}` : challengeId,
 ): string {
   if ("has" in condition) return `van has ${keyName(condition.has)}`
   if ("chose" in condition) return `voted ${pollName(condition.chose, condition.option)}`
+  if ("solved" in condition) return `solved ${challengeName(condition.solved, condition.via)}`
   if ("not" in condition) {
     const inner = condition.not
     if ("has" in inner) return `van lacks ${keyName(inner.has)}`
     if ("chose" in inner) return `did not vote ${pollName(inner.chose, inner.option)}`
-    return `not (${describeCondition(inner, keyName, pollName)})`
+    if ("solved" in inner) return `did not solve ${challengeName(inner.solved, inner.via)}`
+    return `not (${describeCondition(inner, keyName, pollName, challengeName)})`
   }
   const parts = ("all" in condition ? condition.all : condition.any).map((c) =>
-    "has" in c || "chose" in c
-      ? describeCondition(c, keyName, pollName)
-      : `(${describeCondition(c, keyName, pollName)})`,
+    "has" in c || "chose" in c || "solved" in c
+      ? describeCondition(c, keyName, pollName, challengeName)
+      : `(${describeCondition(c, keyName, pollName, challengeName)})`,
   )
   if (parts.length === 1) return parts[0]!
   return parts.join("all" in condition ? " and " : " or ")

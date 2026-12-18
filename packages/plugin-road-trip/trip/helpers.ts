@@ -16,6 +16,7 @@ import {
   FUND_PURPOSE_LABELS,
   conditionHolds,
   conditionReadsChose,
+  conditionReadsSolved,
   formatShare,
   resolveSiteSettings,
   siteShopRequest,
@@ -110,6 +111,16 @@ export type TripEffect =
       stacks: number
       to: "everyone" | "random"
       pick: string
+    }
+  /**
+   * An `enqueue` outcome (ADR 0274): resolve the pick and queue it after the CAS.
+   * `addedBy` is the solver's user id, or omitted for host / plain beats.
+   */
+  | {
+      type: "enqueue"
+      at: "next" | "last"
+      track: import("@repo/road-trip-map").TripTrackPick
+      addedBy?: string
     }
 
 export type TransitionContext = {
@@ -249,7 +260,9 @@ export function matchingBeats<T extends StoryBeat>(
  * Elapsed beat indexes to schedule when the stop parks or event starts
  * (ADR 0245, 0261). Poll-gated beats wait until the vote closes (ADR 0252).
  * `whenAt: "now"` arms even when `when` fails at park time; `deliverBeat`
- * re-checks live keys at the minute.
+ * re-checks live keys at the minute. A beat that reads `{ solved }` arms when
+ * its `when` holds now (a "not solved yet" hint) and is judged live at the
+ * minute; otherwise it waits for the solve (ADR 0274).
  */
 export function armedElapsedBeatIndexes(
   beats: readonly StoryBeat[] | undefined,
@@ -259,16 +272,28 @@ export function armedElapsedBeatIndexes(
   ;(beats ?? []).forEach((beat, index) => {
     if (typeof beat.at !== "number" || beat.at <= 0) return
     if (conditionReadsChose(beat.when)) return
+    if (conditionReadsSolved(beat.when)) {
+      if (conditionHolds(beat.when, facts)) armed.push(index)
+      return
+    }
     if (beat.whenAt === "now" || conditionHolds(beat.when, facts)) armed.push(index)
   })
   return armed
 }
 
-/** Elapsed beat indexes whose `when` reads a story poll (ADR 0252). */
-export function waitingElapsedBeatIndexes(beats: readonly StoryBeat[] | undefined): number[] {
+/**
+ * Elapsed beat indexes that wait for a story poll (ADR 0252), or for a
+ * challenge solve because their `when` doesn't hold yet (ADR 0274).
+ */
+export function waitingElapsedBeatIndexes(
+  beats: readonly StoryBeat[] | undefined,
+  facts: ConditionFacts,
+): number[] {
   const waiting: number[] = []
   ;(beats ?? []).forEach((beat, index) => {
-    if (typeof beat.at === "number" && beat.at > 0 && conditionReadsChose(beat.when)) {
+    if (typeof beat.at !== "number" || beat.at <= 0) return
+    if (conditionReadsChose(beat.when)) waiting.push(index)
+    else if (conditionReadsSolved(beat.when) && !conditionHolds(beat.when, facts)) {
       waiting.push(index)
     }
   })

@@ -1169,3 +1169,168 @@ describe("van-effect outcomes (ADR 0251)", () => {
     expect(parseTripMap(speedWithoutFactor).ok).toBe(false)
   })
 })
+
+describe("challenge and enqueue outcomes (ADR 0274)", () => {
+  const challenge = {
+    kind: "challenge" as const,
+    id: "troll-song",
+    prompt: "Name the song.",
+    resolutions: [{ kind: "answer" as const, acceptedAnswers: ["Space Oddity"] }],
+    expectedMinutes: 8,
+    onSolve: {
+      narrative: "The troll steps aside.",
+      outcomes: [
+        {
+          kind: "enqueue" as const,
+          at: "next" as const,
+          track: {
+            source: "spotify",
+            id: "abc",
+            title: "Space Oddity",
+            artist: "David Bowie",
+          },
+        },
+      ],
+    },
+  }
+
+  it("accepts a site challenge with an answer resolution and enqueue onSolve", () => {
+    const input = clone()
+    input.sites[0]!.beats = [
+      { at: "arrival", outcomes: [challenge] },
+      { at: 2, when: { solved: "troll-song" }, narrative: "He hums it again." },
+    ]
+    const parsed = parseTripMap(input)
+    expect(parsed.ok).toBe(true)
+    expect(codes(parsed).filter((code) => code.startsWith("challenge") || code.startsWith("enqueue"))).toEqual(
+      ["enqueue-next"],
+    )
+  })
+
+  it("lints every challenge rule", () => {
+    const outside = clone()
+    outside.events![0]!.beats = [{ at: "arrival", outcomes: [challenge] }]
+    expect(codes(parseTripMap(outside))).toContain("challenge-outside-site")
+
+    const departure = clone()
+    departure.sites[0]!.beats = [{ at: "departure", outcomes: [challenge] }]
+    expect(codes(parseTripMap(departure))).toContain("challenge-on-departure")
+
+    const noResolutions = clone()
+    noResolutions.sites[0]!.beats = [
+      { at: "arrival", outcomes: [{ ...challenge, resolutions: [] }] },
+    ]
+    expect(parseTripMap(noResolutions).ok).toBe(false)
+
+    const noAnswers = clone()
+    noAnswers.sites[0]!.beats = [
+      {
+        at: "arrival",
+        outcomes: [{ ...challenge, resolutions: [{ kind: "answer", acceptedAnswers: [] }] }],
+      },
+    ]
+    expect(parseTripMap(noAnswers).ok).toBe(false)
+    expect(codes(parseTripMap(noAnswers))).toContain("answer-without-accepted-answers")
+
+    const dupId = clone()
+    dupId.sites[0]!.beats = [
+      { at: "arrival", outcomes: [challenge] },
+      { at: 2, outcomes: [challenge] },
+    ]
+    expect(codes(parseTripMap(dupId))).toContain("duplicate-challenge-id")
+
+    const dupVia = clone()
+    dupVia.sites[0]!.beats = [
+      {
+        at: "arrival",
+        outcomes: [
+          {
+            ...challenge,
+            resolutions: [
+              { kind: "answer", acceptedAnswers: ["A"] },
+              { kind: "answer", acceptedAnswers: ["B"] },
+            ],
+          },
+        ],
+      },
+    ]
+    expect(codes(parseTripMap(dupVia))).toContain("duplicate-resolution-via")
+
+    const unknownVia = clone()
+    unknownVia.sites[0]!.beats = [
+      { at: "arrival", outcomes: [challenge] },
+      { at: 2, when: { solved: "troll-song", via: "nope" }, narrative: "Nope." },
+    ]
+    expect(codes(parseTripMap(unknownVia))).toContain("condition-unknown-via")
+
+    const nested = clone()
+    nested.sites[0]!.beats = [
+      {
+        at: "arrival",
+        outcomes: [{ ...challenge, onSolve: { outcomes: [challenge] } }],
+      },
+    ]
+    expect(codes(parseTripMap(nested))).toContain("challenge-in-onsolve")
+
+    const unread = clone()
+    unread.sites[0]!.beats = [
+      { at: "arrival", outcomes: [{ ...challenge, onSolve: undefined }] },
+    ]
+    expect(codes(parseTripMap(unread))).toContain("challenge-unread")
+  })
+
+  it("accepts two answer resolutions with different ids", () => {
+    const input = clone()
+    input.sites[0]!.beats = [
+      {
+        at: "arrival",
+        outcomes: [
+          {
+            ...challenge,
+            resolutions: [
+              { kind: "answer", id: "title", acceptedAnswers: ["Space Oddity"] },
+              { kind: "answer", id: "artist", acceptedAnswers: ["Bowie"] },
+            ],
+          },
+        ],
+      },
+      { at: 2, when: { solved: "troll-song", via: "title" }, narrative: "Title." },
+    ]
+    expect(parseTripMap(input).ok).toBe(true)
+  })
+
+  it("rejects enqueue without a track and warns on next", () => {
+    const missing = clone()
+    missing.sites[0]!.beats = [
+      { at: "arrival", outcomes: [{ kind: "enqueue", at: "last", track: { source: "", id: "", title: "", artist: "" } }] },
+    ]
+    expect(parseTripMap(missing).ok).toBe(false)
+
+    const next = clone()
+    next.sites[0]!.beats = [
+      {
+        at: "arrival",
+        outcomes: [
+          {
+            kind: "enqueue",
+            at: "next",
+            track: { source: "spotify", id: "abc", title: "Space Oddity", artist: "David Bowie" },
+          },
+        ],
+      },
+    ]
+    expect(codes(parseTripMap(next))).toContain("enqueue-next")
+  })
+
+  it("stretches parkPlan to expectedMinutes", () => {
+    const input = clone()
+    input.sites[0]!.parkMinutes = 4
+    input.sites[0]!.beats = [{ at: "arrival", outcomes: [challenge] }]
+    const parsed = parseTripMap(input)
+    expect(parsed.ok).toBe(true)
+    if (!parsed.ok) return
+    const before = parkPlan(parseTripMap(clone()).map!)
+    const after = parkPlan(parsed.map)
+    expect(after.maxMs).toBeGreaterThan(before.maxMs)
+  })
+})

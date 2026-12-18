@@ -4,6 +4,7 @@ import {
   beatWhenAt,
   compareBeatAt,
   conditionReadsChose,
+  conditionReadsSolved,
   NARRATIVE_VARIANTS,
   SITE_NARRATIVE_VARIANTS,
   STORY_BEATS_MAX,
@@ -16,7 +17,11 @@ import {
 } from "@repo/road-trip-map"
 import { DraftInput, DraftTextarea } from "./DraftField"
 import { TripOutcomesEditor } from "./TripBranchFields"
-import { ConditionControl, type ConditionPoll } from "./TripConditionPill"
+import {
+  ConditionControl,
+  type ConditionChallenge,
+  type ConditionPoll,
+} from "./TripConditionPill"
 import type { TripCardDraft } from "../../tripMap/stableProps"
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react"
 
@@ -117,6 +122,30 @@ function pollsBeforeBeat(list: readonly AnyBeat[], beatIndex: number): Condition
     }
   }
   return polls
+}
+
+/** Challenges opened on strictly earlier beats of the same stop (ADR 0274). */
+function challengesBeforeBeat(list: readonly AnyBeat[], beatIndex: number): ConditionChallenge[] {
+  const current = list[beatIndex]
+  if (!current) return []
+  const challenges: ConditionChallenge[] = []
+  const seen = new Set<string>()
+  for (let i = 0; i < list.length; i++) {
+    if (i === beatIndex) continue
+    const beat = list[i]!
+    if (!beatIsStrictlyAfter(current.at, beat.at)) continue
+    for (const raw of beat.outcomes ?? []) {
+      const outcome = raw as TripOutcome
+      if (!outcome || typeof outcome !== "object" || outcome.kind !== "challenge") continue
+      if (seen.has(outcome.id)) continue
+      seen.add(outcome.id)
+      challenges.push({
+        id: outcome.id,
+        ...(outcome.prompt ? { prompt: outcome.prompt } : {}),
+      })
+    }
+  }
+  return challenges
 }
 
 export function StoryBeatList<B extends AnyBeat>({
@@ -310,13 +339,14 @@ export function StoryBeatList<B extends AnyBeat>({
                       when={beat.when}
                       keys={keyItems}
                       polls={pollsBeforeBeat(list, index)}
+                      challenges={challengesBeforeBeat(list, index)}
                       onChange={(when) => {
                         if (!when) {
                           const { when: _w, whenAt: _a, ...rest } = beat
                           patchBeat(index, { ...rest, when: undefined, whenAt: undefined } as Partial<B>)
                           return
                         }
-                        if (conditionReadsChose(when) && beat.whenAt) {
+                        if ((conditionReadsChose(when) || conditionReadsSolved(when)) && beat.whenAt) {
                           const { whenAt: _a, ...rest } = beat
                           patchBeat(index, { ...rest, when, whenAt: undefined } as Partial<B>)
                           return
@@ -327,7 +357,9 @@ export function StoryBeatList<B extends AnyBeat>({
                         beat.at === "departure"
                           ? `Checked as the ${mode === "site" ? "van leaves" : "event clears"}. If it fails, this beat is skipped.`
                           : conditionReadsChose(beat.when)
-                            ? `Poll conditions wait until the vote closes, then arm if they still hold. If the minute has passed, the beat fires then.`
+                            ? `Poll conditions wait until the vote, then arm if they still hold. If the minute has passed, the beat fires then.`
+                            : conditionReadsSolved(beat.when)
+                              ? `Challenge conditions are checked live at this minute, so a "not solved" hint skips once the room solves it. A beat that needs the solve waits for it, and fires then if its minute has passed.`
                             : kind === "elapsed" && beatWhenAt(beat) === "now"
                               ? "Checked when this minute arrives. If the van does not hold the key then, the beat is skipped."
                               : kind === "elapsed"
@@ -335,7 +367,7 @@ export function StoryBeatList<B extends AnyBeat>({
                                 : `Checked as the ${mode === "site" ? "van parks" : "event starts"}. If it fails, this beat is skipped.`
                       }
                     />
-                    {kind === "elapsed" && beat.when && !conditionReadsChose(beat.when) ? (
+                    {kind === "elapsed" && beat.when && !conditionReadsChose(beat.when) && !conditionReadsSolved(beat.when) ? (
                       <NativeSelect.Root size="xs" w="110px">
                         <NativeSelect.Field
                           aria-label="When the condition is checked"
@@ -447,6 +479,7 @@ export function StoryBeatList<B extends AnyBeat>({
                   label="Outcomes"
                   allowDepart={canDepart && beat.at !== "departure"}
                   allowAdjustPrice={mode !== "site" || beat.at !== "departure"}
+                  allowChallenge={mode === "site" && beat.at !== "departure"}
                   outcomes={(beat.outcomes ?? []) as TripOutcome[]}
                   onChange={(outcomes) =>
                     patchBeat(index, {

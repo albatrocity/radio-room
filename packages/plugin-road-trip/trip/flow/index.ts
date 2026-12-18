@@ -5,7 +5,14 @@ import { junctionEntity } from "./entities/junction"
 import { layerEntity } from "./entities/layer"
 import { siteEntity } from "./entities/site"
 import { tripEntity } from "./entities/trip"
-import { openPollHandler, storyPollDecidedHandler } from "./entities/story"
+import {
+  challengeAbandonedHandler,
+  challengeOpenHandler,
+  challengeSolvedHandler,
+  enqueueTrackHandler,
+  openPollHandler,
+  storyPollDecidedHandler,
+} from "./entities/story"
 import {
   coinsGiveHandler,
   itemsGiveHandler,
@@ -40,6 +47,10 @@ registerFlow(() => ({
     ADJUST_PRICE: adjustPriceHandler,
     OPEN_POLL: openPollHandler,
     STORY_POLL_DECIDED: storyPollDecidedHandler,
+    CHALLENGE_OPEN: challengeOpenHandler,
+    CHALLENGE_SOLVED: challengeSolvedHandler,
+    CHALLENGE_ABANDONED: challengeAbandonedHandler,
+    ENQUEUE_TRACK: enqueueTrackHandler,
     ROUTE_END: routeEndHandler,
     CHOICE_DECIDED: choiceDecidedHandler,
   },

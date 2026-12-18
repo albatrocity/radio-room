@@ -1,4 +1,4 @@
-import { beatWhenAt, conditionHolds, type StoryBeat } from "@repo/road-trip-map"
+import { beatWhenAt, conditionHolds, conditionReadsSolved, type StoryBeat } from "@repo/road-trip-map"
 import { flow, type FlowAcc } from "./flow/dispatch"
 import { beatNarrate, findSite, postedNarrative, type TransitionContext } from "./helpers"
 import { beatRunConditionFacts, type BeatRun, type BeatRunTarget } from "./state"
@@ -48,10 +48,13 @@ export function deliverBeat(
       beatRuns: keep ? [...others, marked] : others,
     },
   }
-  // `whenAt: "now"`: skip quietly when live keys fail (ADR 0261).
+  // `whenAt: "now"`: skip quietly when live keys fail (ADR 0261). A beat that
+  // reads `{ solved }` is always judged live, so a hint skips once solved (ADR 0274).
   if (
-    beatWhenAt(beat) === "now" &&
-    !conditionHolds(beat.when, beatRunConditionFacts(withFired.next, target))
+    (beatWhenAt(beat) === "now" || conditionReadsSolved(beat.when)) &&
+    // Judge against the run before it may be dropped above: its decisions and
+    // challenges are the facts this beat reads.
+    !conditionHolds(beat.when, beatRunConditionFacts(acc.next, target))
   ) {
     return withFired
   }

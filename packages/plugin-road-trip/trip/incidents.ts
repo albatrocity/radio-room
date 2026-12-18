@@ -153,8 +153,9 @@ function startBeats(
   now: number,
   incidentId?: string,
 ): TripState {
-  const armed = armedElapsedBeatIndexes(event.beats, conditionFacts(state))
-  const waiting = waitingElapsedBeatIndexes(event.beats)
+  const facts = conditionFacts(state)
+  const armed = armedElapsedBeatIndexes(event.beats, facts)
+  const waiting = waitingElapsedBeatIndexes(event.beats, facts)
   if (
     (armed.length === 0 && waiting.length === 0) ||
     state.beatRuns.some((run) => run.target.kind === "event" && run.target.id === event.id)

@@ -193,6 +193,36 @@ describe("condition grammar (ADR 0230)", () => {
       describeCondition({ not: choseYes }, (id) => id, (_poll, option) => `"${option}"`),
     ).toBe('did not vote "yes"')
   })
+
+  it("evaluates and describes solved challenge leaves (ADR 0274)", () => {
+    const solved: TripCondition = { solved: "troll-song" }
+    const viaTitle: TripCondition = { solved: "troll-song", via: "title" }
+    expect(tripConditionSchema.parse(solved)).toEqual(solved)
+    expect(evaluateCondition(solved, NO_CONDITION_FACTS)).toBe(false)
+    expect(
+      evaluateCondition(
+        solved,
+        beatRunFacts([], undefined, { "troll-song": { phase: "solved", via: "title" } }),
+      ),
+    ).toBe(true)
+    expect(
+      evaluateCondition(
+        viaTitle,
+        beatRunFacts([], undefined, { "troll-song": { phase: "solved", via: "artist" } }),
+      ),
+    ).toBe(false)
+    expect(
+      evaluateCondition(
+        viaTitle,
+        beatRunFacts([], undefined, { "troll-song": { phase: "solved", via: "title" } }),
+      ),
+    ).toBe(true)
+    expect(evaluateCondition({ not: solved }, beatRunFacts([], undefined, { "troll-song": { phase: "open" } }))).toBe(
+      true,
+    )
+    expect(describeCondition(solved)).toBe("solved troll-song")
+    expect(describeCondition({ not: solved })).toBe("did not solve troll-song")
+  })
 })
 
 describe("key item schema (ADR 0230)", () => {

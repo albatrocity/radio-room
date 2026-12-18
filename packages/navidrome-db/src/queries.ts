@@ -6,12 +6,14 @@ import {
   NAVIDROME_FILE_SEARCH_LIMIT,
   type AlbumColumns,
   type NavidromeFileAlbum,
+  type NavidromeFileSong,
   type SqliteExecutor,
 } from "./types"
 
 /**
  * Read-only album queries against an open Navidrome SQLite snapshot (ADR 0230 / 0264).
- * Touch `album` and `annotation` only.
+ * Album search touches `album` and `annotation`. Song search for track picks
+ * also reads `media_file` when that table is present (ADR 0274).
  */
 export class NavidromeLibraryQueries {
   private constructor(
@@ -71,6 +73,43 @@ export class NavidromeLibraryQueries {
       mapped.map((a) => ({ album: a, title: a.name, artist: a.artist, source: "local" })),
     )
     return ranked.slice(0, NAVIDROME_FILE_SEARCH_LIMIT).map((hit) => hit.album)
+  }
+
+  /** Title/artist search against `media_file`. Empty when that table is missing. */
+  searchSongs(query: string): NavidromeFileSong[] {
+    const trimmed = query.trim()
+    if (!trimmed) return []
+    let columns: Set<string>
+    try {
+      columns = new Set(
+        this.db
+          .prepare("PRAGMA table_info(media_file)")
+          .all()
+          .map((c) => String(c.name ?? "")),
+      )
+    } catch {
+      return []
+    }
+    if (!columns.has("id") || !columns.has("title")) return []
+    const like = `%${escapeLike(trimmed)}%`
+    const artistCol = columns.has("artist") ? "artist" : "''"
+    const missing = columns.has("missing") ? " AND NOT missing" : ""
+    const sql = `SELECT id, title, ${artistCol} AS artist FROM media_file
+      WHERE (title LIKE ? ESCAPE '\\' OR ${artistCol} LIKE ? ESCAPE '\\')${missing}
+      LIMIT ?`
+    try {
+      return this.db
+        .prepare(sql)
+        .all(like, like, NAVIDROME_FILE_SEARCH_LIMIT)
+        .flatMap((row) => {
+          const id = String(row.id ?? "").trim()
+          const title = String(row.title ?? "").trim()
+          if (!id || !title) return []
+          return [{ id, title, artist: String(row.artist ?? "").trim() || "Unknown artist" }]
+        })
+    } catch {
+      return []
+    }
   }
 
   listAlbums(cap: number = NAVIDROME_FILE_LIBRARY_CAP): LibraryAlbumRow[] {

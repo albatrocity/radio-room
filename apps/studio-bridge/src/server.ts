@@ -85,7 +85,13 @@ import {
   stubSetPlaybackVolume,
 } from "./stubVolumeManager.js"
 import { applyUserUpdateToSnapshot, toggleVipOnUser, userHasVip } from "./personas.js"
-import { fetchLocalCover, getRecordPick, listLibraryAlbums, searchRecords } from "./recordPicks.js"
+import {
+  fetchLocalCover,
+  getRecordPick,
+  listLibraryAlbums,
+  searchRecords,
+  searchTracks,
+} from "./recordPicks.js"
 import {
   getRecordLibrarySourceStatus,
   parseRecordLibraryLiveBody,
@@ -2540,6 +2546,12 @@ app.get("/rooms/:roomId", (req, res) => {
 app.get("/records/search", async (req, res) => {
   const query = typeof req.query.q === "string" ? req.query.q : ""
   res.status(200).json(await searchRecords(query))
+})
+
+/** Game Studio's enqueue track picker: Spotify and local song search (ADR 0274). */
+app.get("/tracks/search", async (req, res) => {
+  const query = typeof req.query.q === "string" ? req.query.q : ""
+  res.status(200).json(await searchTracks(query))
 })
 
 /** The designer's Navidrome albums, for Game Studio's sandbox library (ADR 0224 / 0230). */

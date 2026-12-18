@@ -20,7 +20,7 @@ import {
 import { poolCardView } from "../presenters"
 import { dispatch, targetKey, type VoteTarget } from "./flow"
 import { buildStatusLines, buildTripStore } from "./projection"
-import { conditionFacts, type SkipVotes, type TripLogEntry } from "./state"
+import { conditionFacts, openChallengeBlockers, type SkipVotes, type TripLogEntry } from "./state"
 import { TripSim, type OpenPoll, type SimEvent, type SimStep, type TripSimCheckpoint } from "./testSim"
 import {
   adjustPriceSign,
@@ -32,7 +32,7 @@ import {
   siteShopScopeId,
   userEffectSign,
 } from "./helpers"
-import { depart, endTrip, type TripEffect } from "./transitions"
+import { abandonChallenges, depart, endTrip, type TripEffect } from "./transitions"
 import { skipIncidentStep, triggerIncident, useIncidentItem } from "./incidents"
 import { layersToUnlock, openTripMap } from "./guide"
 
@@ -92,6 +92,9 @@ export function effectToChat(effect: TripEffect, at: number): ChatMessage | null
   }
   if (effect.type === "narrate") {
     return systemChat(effect.body, narrateMessageMeta(effect), at)
+  }
+  if (effect.type === "enqueue") {
+    return systemChat(`Queued ${effect.track.title} — ${effect.track.artist}`, { type: "alert", status: "info", title: "Queued", theme: "road-trip" }, at)
   }
   return null
 }
@@ -407,6 +410,36 @@ export class TripSimRoom {
 
   endTrip(): boolean {
     return this.after(this.sim.apply(endTrip))
+  }
+
+  /** Open challenge on the parked stop, if any (ADR 0274). */
+  openChallenge(): { siteId: string; id: string } | null {
+    const blocker = openChallengeBlockers(this.state)[0]
+    if (!blocker?.siteId || !blocker.challengeId) return null
+    return { siteId: blocker.siteId, id: blocker.challengeId }
+  }
+
+  /** Solve the open challenge as a listener would; onSolve runs, including enqueue intent. */
+  solveChallenge(by = "sim"): boolean {
+    const open = this.openChallenge()
+    if (!open) return false
+    return this.after(
+      this.sim.apply(
+        dispatch({
+          type: "CHALLENGE_SOLVED",
+          target: { kind: "site", id: open.siteId },
+          id: open.id,
+          by,
+          via: "answer",
+        }),
+      ),
+    )
+  }
+
+  /** Host Leave now: drop the hold without enqueueing. */
+  giveUpChallenge(): boolean {
+    if (!this.openChallenge()) return false
+    return this.after(this.sim.apply(abandonChallenges()))
   }
 
   incidentName(): string | null {

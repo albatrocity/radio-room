@@ -53,12 +53,16 @@ Ownership rules (enforced by `trip/flow/architecture.test.ts`):
 | `ADJUST_PRICE` | handler | An adjust-price outcome: scale every buy price at the parked site's shop for the rest of the stay (ADR 0262). |
 | `OPEN_POLL` | handler | A poll outcome: open a room poll for this stop or event (ADR 0252). |
 | `STORY_POLL_DECIDED` | handler | A story-beat poll's winner: recorded on the beat run so later beats can require it. |
+| `CHALLENGE_OPEN` | handler | A challenge outcome: hold the van until the room solves it (ADR 0274). |
+| `CHALLENGE_SOLVED` | handler | A challenge was solved: drop the hold, deliver onSolve, and re-arm beats that read { solved }. |
+| `CHALLENGE_ABANDONED` | handler | Host Leave now: clear every open challenge on the stop without enqueueing the payoff. |
+| `ENQUEUE_TRACK` | handler | An enqueue outcome: queue the author-picked track after the CAS. |
 | `VOTE_OPENED` | vote machine | The plugin opened the room poll. |
 | `VOTE_DEFERRED` | vote machine | Another poll holds the room; retry later. |
 | `VOTE_CLOSED` | vote machine | The vote closes with a tally, or with no poll (the default wins). |
 | `VOTE_CANCEL` | vote machine | The poll closes without a decision. |
 | `CHOICE_DECIDED` | handler | An event choice's winner: its outcomes and narrative apply, then the step advances. |
-| `APPLY_OUTCOMES` | handler | Expanded by outcomes.ts: each outcome whose `when` held as the list started becomes LAYER_UNLOCK, LAYER_LOCK, DIVERT, KEY_GIVE, KEY_TAKE, ITEMS_GIVE, COINS_GIVE, USER_EFFECT, VAN_EFFECT, PART_INSTALL, PART_REMOVE, DEPART_SITE, ADJUST_PRICE, OPEN_POLL, or SITE_REVEAL. |
+| `APPLY_OUTCOMES` | handler | Expanded by outcomes.ts: each outcome whose `when` held as the list started becomes LAYER_UNLOCK, LAYER_LOCK, DIVERT, KEY_GIVE, KEY_TAKE, ITEMS_GIVE, COINS_GIVE, USER_EFFECT, VAN_EFFECT, PART_INSTALL, PART_REMOVE, DEPART_SITE, ADJUST_PRICE, OPEN_POLL, CHALLENGE_OPEN, ENQUEUE_TRACK, or SITE_REVEAL. |
 
 ## Trip
 

@@ -30,6 +30,7 @@ import {
   fetchBrowserNavidromePick,
   getBrowserNavidromeQueries,
   searchBrowserNavidromeAlbums,
+  searchBrowserNavidromeSongs,
 } from "./browserNavidromeLibrary"
 import { isMapsMode, mapsApiBaseUrl } from "./studioMode"
 
@@ -248,6 +249,61 @@ export type StudioRecordSearch = {
 function absoluteCover(root: string, coverUrl: string | undefined): string | undefined {
   if (!coverUrl) return undefined
   return coverUrl.startsWith("/") ? `${root}${coverUrl}` : coverUrl
+}
+
+export type StudioTrackHit = {
+  source: string
+  id: string
+  title: string
+  artist: string
+  imageUrl?: string
+}
+
+export type StudioTrackSearch = {
+  results: StudioTrackHit[]
+  unavailable: { source: string; reason: string }[]
+}
+
+/** Search Spotify (and locally, Navidrome) for enqueue track picks. */
+export async function searchStudioTracks(
+  baseUrl: string,
+  query: string,
+): Promise<StudioTrackSearch> {
+  if (isMapsMode()) {
+    const root = mapsApiBaseUrl()
+    const res = await fetch(`${root}/api/maps/tracks/search?q=${encodeURIComponent(query)}`, {
+      credentials: "include",
+    }).catch(() => {
+      throw new Error("Maps API isn't reachable.")
+    })
+    if (!res.ok) throw new Error(`Track search failed (${res.status})`)
+    const body = (await res.json()) as StudioTrackSearch
+    if (!getBrowserNavidromeQueries()) {
+      return {
+        results: body.results,
+        unavailable: [
+          ...body.unavailable.filter((u) => u.source !== "local"),
+          { source: "local", reason: "Load a navidrome.db in the header." },
+        ],
+      }
+    }
+    const localHits: StudioTrackHit[] = searchBrowserNavidromeSongs(query).map((song) => ({
+      source: "local",
+      id: song.id,
+      title: song.title,
+      artist: song.artist,
+    }))
+    return {
+      results: [...localHits, ...body.results.filter((r) => r.source !== "local")],
+      unavailable: body.unavailable.filter((u) => u.source !== "local"),
+    }
+  }
+  const root = baseUrl.replace(/\/$/, "")
+  const res = await fetch(`${root}/tracks/search?q=${encodeURIComponent(query)}`).catch(() => {
+    throw new Error("studio-bridge isn't reachable. Run `make game-studio`.")
+  })
+  if (!res.ok) throw new Error(`Track search failed (${res.status})`)
+  return (await res.json()) as StudioTrackSearch
 }
 
 /** Search Spotify (and locally, Navidrome) for the record picker. */

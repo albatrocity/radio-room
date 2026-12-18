@@ -390,6 +390,23 @@ function liveContext(
       ...(site?.parkedStatus ? { status: site.parkedStatus } : {}),
     }
   }
+  const challenge = blockers.find((b) => b.kind === "challenge")
+  if (challenge?.siteId) {
+    const site = map.sites.find((s) => s.id === challenge.siteId)
+    const prompt = site?.beats
+      ?.flatMap((beat) => beat.outcomes ?? [])
+      .find((outcome) => outcome.kind === "challenge" && outcome.id === challenge.challengeId)
+    const label =
+      prompt && prompt.kind === "challenge" && prompt.prompt
+        ? `Blocked by ${prompt.prompt}`
+        : `Blocked by ${site?.name ?? "the challenge"}`
+    return {
+      kind: "challenge",
+      label,
+      siteId: challenge.siteId,
+      ...(challenge.until !== undefined ? { endsAt: challenge.until } : {}),
+    }
+  }
   if (blockers.some((b) => b.kind === "no-session"))
     return { kind: "paused", label: "No game session" }
   if (blockers.some((b) => b.kind === "admin-pause")) return { kind: "paused", label: "Paused" }
@@ -414,9 +431,14 @@ export function projectArrival(
   if (mph <= 0) return null
   let ms = ((state.routeMiles - mile) / mph) * MS_PER_HOUR
   // Parallel holds (parked + gas fund) delay the van by the longest one.
+  // An open challenge with no failsafe has unknown remaining time (ADR 0274).
   let holdUntil = now
   for (const blocker of liveBlockers(state, now)) {
-    if ((blocker.kind === "parked" || blocker.kind === "fund") && blocker.until !== undefined) {
+    if (blocker.kind === "challenge" && blocker.until === undefined) return null
+    if (
+      (blocker.kind === "parked" || blocker.kind === "fund" || blocker.kind === "challenge") &&
+      blocker.until !== undefined
+    ) {
       holdUntil = Math.max(holdUntil, blocker.until)
     }
   }

@@ -175,6 +175,25 @@ export function finishPark(siteId?: string): Transition {
   return (state, ctx) => endParkedStay(state, ctx, siteId)
 }
 
+/** Host Leave now / holdUntil failsafe: drop challenge holds, then leave (ADR 0274). */
+export function abandonChallenges(siteId?: string): Transition {
+  return (state, ctx) => {
+    const abandoned = dispatch({ type: "CHALLENGE_ABANDONED", ...(siteId ? { siteId } : {}) })(
+      state,
+      ctx,
+    )
+    const next = abandoned?.next ?? state
+    const left = endParkedStay(next, ctx, siteId)
+    if (!abandoned && !left) return null
+    if (!left) return abandoned
+    return {
+      next: left.next,
+      log: [...(abandoned?.log ?? []), ...(left.log ?? [])],
+      effects: [...(abandoned?.effects ?? []), ...(left.effects ?? [])],
+    }
+  }
+}
+
 /**
  * Expire a timed blocker. Fund holds aren't expired here: settling a fund
  * needs coin I/O, so the plugin settles it and then applies `resolveFund`.
@@ -185,6 +204,9 @@ export function expireBlocker(blockerId: string): Transition {
     if (!blocker || blocker.until === undefined || blocker.until > ctx.now) return null
     if (blocker.kind === "parked") return finishPark(blocker.siteId)(state, ctx)
     if (blocker.kind === "fund") return null
+    if (blocker.kind === "challenge") {
+      return abandonChallenges(blocker.siteId)(state, ctx)
+    }
     return { next: { ...state, blockers: state.blockers.filter((b) => b.id !== blockerId) } }
   }
 }
@@ -328,7 +350,7 @@ export function resolveFund(fundId: string, outcome: FundOutcome): Transition {
       },
       { kind: "fuel", level: "filled", gallons: fund.gallons },
     ]
-    const stillParked = next.blockers.some((b) => b.kind === "parked")
+    const stillParked = next.blockers.some((b) => b.kind === "parked" || b.kind === "challenge")
     if (state.status === "driving" && !stillParked && site) {
       const queued = startQueuedIncident(next, ctx)
       if (queued) {

@@ -216,6 +216,16 @@ function describe(
       return describePartRemoved(entry)
     case "book-read":
       return describeBookRead(entry)
+    case "challenge": {
+      const site = entry.siteId ? sites.get(entry.siteId)?.name : undefined
+      const where = site ? ` at ${site}` : ""
+      if (entry.phase === "opened") return `🧩 Challenge opened${where}`
+      if (entry.phase === "abandoned") return `🧩 Host released the challenge${where}`
+      if (entry.via === "host" || entry.by === "host") return `🧩 Challenge marked solved${where}`
+      return `🧩 Challenge solved${where}`
+    }
+    case "enqueue":
+      return `🎵 Queued ${entry.title} — ${entry.artist}`
   }
 }
 

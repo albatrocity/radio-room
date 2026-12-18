@@ -96,6 +96,11 @@ export {
   type ParticipationMode,
 } from "./participationMode"
 export {
+  isAcceptedAnswer,
+  matchAcceptedAnswer,
+  normalizeAnswer,
+} from "./answerMatching"
+export {
   PLAYER_TRANSFER_ERRORS,
   failIfActiveTrade,
   failIfDuplicateGiftPair,

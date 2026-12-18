@@ -16,7 +16,13 @@ export type ConditionPoll = {
   options: { id: string; label: string }[]
 }
 
-type SimpleMode = "always" | "has" | "lacks" | "all" | "any" | "chose"
+/** A challenge earlier on the same stop that a later beat can require. */
+export type ConditionChallenge = {
+  id: string
+  prompt?: string
+}
+
+type SimpleMode = "always" | "has" | "lacks" | "all" | "any" | "chose" | "solved"
 
 const MODE_LABEL: Record<SimpleMode, string> = {
   always: "Always",
@@ -25,11 +31,13 @@ const MODE_LABEL: Record<SimpleMode, string> = {
   all: "Only if the van has all of",
   any: "If the van has any of",
   chose: "Only if the room voted",
+  solved: "Only if the room solved",
 }
 
 function hasIds(condition: TripCondition): string[] | null {
   if ("has" in condition) return [condition.has]
   if ("not" in condition) return "has" in condition.not ? [condition.not.has] : null
+  if ("chose" in condition || "solved" in condition) return null
   const list = "all" in condition ? condition.all : condition.any
   const ids: string[] = []
   for (const child of list) {
@@ -43,13 +51,17 @@ function modeOf(when: TripCondition | undefined): SimpleMode | "custom" {
   if (!when) return "always"
   if ("has" in when) return "has"
   if ("chose" in when) return "chose"
+  if ("solved" in when) return "solved"
   if ("not" in when && "has" in when.not) return "lacks"
   const ids = hasIds(when)
   if (!ids || ids.length === 0) return "custom"
   return "all" in when ? "all" : "any" in when ? "any" : "custom"
 }
 
-function conditionFor(mode: Exclude<SimpleMode, "always" | "chose">, ids: string[]): TripCondition | null {
+function conditionFor(
+  mode: Exclude<SimpleMode, "always" | "chose" | "solved">,
+  ids: string[],
+): TripCondition | null {
   const unique = ids.filter((id, index) => id !== "" && ids.indexOf(id) === index).slice(0, 8)
   if (unique.length === 0) return null
   if (mode === "has") return { has: unique[0]! }
@@ -91,12 +103,14 @@ export function TripConditionField({
   when,
   keys,
   polls = [],
+  challenges = [],
   onChange,
   allowAlways = true,
 }: {
   when: TripCondition | undefined
   keys: ConditionKey[]
   polls?: ConditionPoll[]
+  challenges?: ConditionChallenge[]
   onChange: (when: TripCondition | undefined) => void
   /** Narrative cases always have a condition, so "Always" is hidden. */
   allowAlways?: boolean
@@ -125,7 +139,7 @@ export function TripConditionField({
   }
 
   const known = [...keys]
-  const selected = when && mode !== "chose" ? (hasIds(when) ?? []) : []
+  const selected = when && mode !== "chose" && mode !== "solved" ? (hasIds(when) ?? []) : []
   for (const id of selected) {
     if (!known.some((key) => key.id === id)) known.push({ id, name: id })
   }
@@ -162,9 +176,19 @@ export function TripConditionField({
   const resolvedPoll =
     activePollIndex >= 0 ? knownPolls[activePollIndex] : knownPolls[0]
 
+  const solved = when && "solved" in when ? when.solved : undefined
+  const knownChallenges = [...challenges]
+  if (solved && !knownChallenges.some((challenge) => challenge.id === solved)) {
+    knownChallenges.push({ id: solved })
+  }
+  const resolvedChallenge =
+    knownChallenges.find((challenge) => challenge.id === (solved ?? knownChallenges[0]?.id)) ??
+    knownChallenges[0]
+
   const modes = (Object.keys(MODE_LABEL) as SimpleMode[]).filter((entry) => {
     if (entry === "always") return allowAlways
     if (entry === "chose") return knownPolls.length > 0
+    if (entry === "solved") return knownChallenges.length > 0
     return known.length > 0
   })
 
@@ -183,6 +207,13 @@ export function TripConditionField({
       onChange({ chose: poll.id, option: optionId })
       return
     }
+    if (next === "solved") {
+      const challenge =
+        knownChallenges.find((entry) => entry.id === ids[0]) ?? knownChallenges[0]
+      if (!challenge) return
+      onChange({ solved: challenge.id })
+      return
+    }
     const built = conditionFor(next, ids)
     if (built) onChange(built)
   }
@@ -196,6 +227,10 @@ export function TripConditionField({
         onChange={(next) => {
           if (next === "chose") {
             apply("chose", [resolvedPoll?.id ?? "", resolvedPoll?.options[0]?.id ?? ""])
+            return
+          }
+          if (next === "solved") {
+            apply("solved", [resolvedChallenge?.id ?? ""])
             return
           }
           const seed = selected.length > 0 ? selected : known[0] ? [known[0].id] : []
@@ -259,6 +294,17 @@ export function TripConditionField({
             onChange={(optionId) => apply("chose", [resolvedPoll.id, optionId])}
           />
         </Stack>
+      ) : null}
+      {mode === "solved" && resolvedChallenge ? (
+        <Select
+          ariaLabel="Challenge"
+          value={resolvedChallenge.id}
+          options={knownChallenges.map((challenge) => ({
+            id: challenge.id,
+            label: challenge.prompt || challenge.id,
+          }))}
+          onChange={(id) => apply("solved", [id])}
+        />
       ) : null}
     </Stack>
   )

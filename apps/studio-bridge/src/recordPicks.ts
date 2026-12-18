@@ -3,6 +3,7 @@ import {
   getSpotifyAlbumPick,
   parseSpotifyAlbumId,
   searchSpotifyAlbums,
+  searchSpotifyCatalog,
   SpotifyAppCredentialsError,
 } from "@repo/spotify-catalog"
 import { inferPhysicalMediaFormat } from "@repo/plugin-item-shops"
@@ -152,6 +153,87 @@ function credentialsMessage(error: unknown): string {
     : error instanceof Error
       ? error.message
       : "Search failed"
+}
+
+export type TrackSearchHit = {
+  source: string
+  id: string
+  title: string
+  artist: string
+  imageUrl?: string
+}
+
+export type TrackSearchResult = {
+  results: TrackSearchHit[]
+  unavailable: { source: string; reason: string }[]
+}
+
+async function searchLocalLiveSongs(config: NavidromeConfig, query: string): Promise<TrackSearchHit[]> {
+  const payload = await subsonic<{
+    searchResult3?: { song?: { id: string; title?: string; artist?: string; coverArt?: string }[] }
+  }>(config, "search3", {
+    query,
+    albumCount: "0",
+    artistCount: "0",
+    songCount: "10",
+  })
+  return (payload.searchResult3?.song ?? []).flatMap((song) => {
+    const title = song.title?.trim()
+    if (!song.id || !title) return []
+    return [
+      {
+        source: "local",
+        id: song.id,
+        title,
+        artist: song.artist?.trim() || "Unknown artist",
+      },
+    ]
+  })
+}
+
+function searchLocalFileSongs(query: string): TrackSearchHit[] {
+  const file = getOpenNavidromeLibraryFile()
+  if (!file) throw new Error("Choose a navidrome.db file in the Game Studio header")
+  return file.searchSongs(query).map((song) => ({
+    source: "local",
+    id: song.id,
+    title: song.title,
+    artist: song.artist,
+  }))
+}
+
+async function searchLocalSongs(query: string): Promise<TrackSearchHit[]> {
+  if (isFileLibraryMode()) return searchLocalFileSongs(query)
+  const navidrome = resolveLiveNavidrome()?.config
+  if (!navidrome) throw new Error(NAVIDROME_LOGIN_MISSING)
+  return searchLocalLiveSongs(navidrome, query)
+}
+
+/** Spotify and local track search for enqueue picks (ADR 0274). */
+export async function searchTracks(query: string): Promise<TrackSearchResult> {
+  const trimmed = query.trim()
+  const out: TrackSearchResult = { results: [], unavailable: [] }
+  if (!trimmed) return out
+  const [spotify, local] = await Promise.allSettled([
+    searchSpotifyCatalog(trimmed, { limit: 10 }),
+    searchLocalSongs(trimmed),
+  ])
+  if (spotify.status === "fulfilled") {
+    out.results.push(
+      ...spotify.value.map((track) => ({
+        source: "spotify",
+        id: track.id,
+        title: track.title,
+        artist: track.artists[0]?.title ?? "Unknown artist",
+        ...(track.images[0]?.url ? { imageUrl: track.images[0].url } : {}),
+      })),
+    )
+  } else {
+    out.unavailable.push({ source: "spotify", reason: credentialsMessage(spotify.reason) })
+  }
+  if (local.status === "fulfilled") out.results.push(...local.value)
+  else out.unavailable.push({ source: "local", reason: credentialsMessage(local.reason) })
+  return out
 }
 
 /** Spotify and local results side by side; a source that fails says why. */

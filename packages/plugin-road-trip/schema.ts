@@ -74,6 +74,7 @@ const ACTIONS: PluginActionElement[] = [
   action("pause", "Pause"),
   action("resume", "Resume"),
   action("leaveNow", "Leave now"),
+  action("markSolved", "Mark solved"),
   triggerIncidentAction,
   action(
     "skipIncidentStep",

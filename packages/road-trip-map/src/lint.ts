@@ -17,7 +17,13 @@ import {
   type PhysicalMediaFormat,
   type PhysicalMediaStock,
 } from "@repo/types"
-import { conditionChoses, conditionKeys, conditionReadsChose } from "./conditions"
+import {
+  conditionChoses,
+  conditionKeys,
+  conditionReadsChose,
+  conditionReadsSolved,
+  conditionSolved,
+} from "./conditions"
 import { conditionSources, outcomeSources } from "./flowOutline"
 import { eventTrigger, nearestMechanicAhead } from "./incidents"
 import {
@@ -32,7 +38,10 @@ import {
 import {
   MAIN_ROUTE_ID,
   beatIsStrictlyAfter,
+  resolutionVia,
+  storyChallengesOnBeats,
   storyPollsOnBeats,
+  type ChallengeResolution,
   type StoryBeat,
   type TripMap,
 } from "./schema"
@@ -398,6 +407,8 @@ export function lintTripMap(map: TripMap, deps: LintTripMapDeps = {}): TripMapIs
   issues.push(...lintDepart(map))
   issues.push(...lintAdjustPrice(map))
   issues.push(...lintWhenAt(map))
+  issues.push(...lintChallenges(map))
+  issues.push(...lintEnqueue(map))
   return issues
 }
 
@@ -1035,6 +1046,215 @@ function lintEvents(map: TripMap, endOf: (route: string) => number): TripMapIssu
 
 function fmt(value: number): string {
   return Number.isInteger(value) ? String(value) : value.toFixed(1)
+}
+
+/** Stop challenges and the `{ solved }` conditions that read them (ADR 0274). */
+function lintChallenges(map: TripMap): TripMapIssue[] {
+  const issues: TripMapIssue[] = []
+  const error = (code: string, message: string, path: string) =>
+    issues.push({ severity: "error", code, message, path })
+  const warn = (code: string, message: string, path: string) =>
+    issues.push({ severity: "warning", code, message, path })
+
+  for (const { outcome, path, name } of outcomeSources(map)) {
+    if (outcome.kind !== "challenge") continue
+    if (!path.startsWith("sites.") || path.includes(".onSolve.")) {
+      error(
+        path.includes(".onSolve.") ? "challenge-in-onsolve" : "challenge-outside-site",
+        path.includes(".onSolve.")
+          ? `${name} nests a challenge inside onSolve. A solve cannot open another challenge.`
+          : `${name} opens a challenge, but challenges belong on a site story beat.`,
+        path,
+      )
+    }
+  }
+
+  const checkResolutions = (
+    resolutions: readonly ChallengeResolution[] | undefined,
+    path: string,
+    name: string,
+  ) => {
+    if (!resolutions || resolutions.length === 0) {
+      error(
+        "challenge-without-resolutions",
+        `${name} opens a challenge with no way to solve it.`,
+        path,
+      )
+      return
+    }
+    const vias = new Set<string>()
+    resolutions.forEach((resolution, i) => {
+      const via = resolutionVia(resolution)
+      if (vias.has(via)) {
+        error(
+          "duplicate-resolution-via",
+          `${name} has two resolutions that both record via "${via}".`,
+          `${path}.resolutions.${i}`,
+        )
+      }
+      vias.add(via)
+      if (resolution.kind === "answer" && resolution.acceptedAnswers.length === 0) {
+        error(
+          "answer-without-accepted-answers",
+          `${name} has an answer resolution with no accepted answers.`,
+          `${path}.resolutions.${i}.acceptedAnswers`,
+        )
+      }
+    })
+  }
+
+  const checkBeats = (
+    beats: readonly StoryBeat[] | undefined,
+    pathPrefix: string,
+    name: string,
+    site: boolean,
+  ) => {
+    const challenges = storyChallengesOnBeats(beats)
+    const seenChallenges = new Set<string>()
+    for (const { index, challenge } of challenges) {
+      if (seenChallenges.has(challenge.id)) {
+        error(
+          "duplicate-challenge-id",
+          `${name} opens challenge "${challenge.id}" more than once. Give each challenge its own id.`,
+          `${pathPrefix}.beats.${index}.outcomes`,
+        )
+      }
+      seenChallenges.add(challenge.id)
+    }
+    const byId = new Map(challenges.map(({ index, challenge }) => [challenge.id, { index, challenge }]))
+    const readers = new Set<string>()
+
+    ;(beats ?? []).forEach((beat, beatIndex) => {
+      ;(beat.outcomes ?? []).forEach((outcome, i) => {
+        if (outcome.kind !== "challenge") return
+        const path = `${pathPrefix}.beats.${beatIndex}.outcomes.${i}`
+        if (site && beat.at === "departure") {
+          error(
+            "challenge-on-departure",
+            `${name} opens a challenge on a departure beat. Challenges belong on arrival or elapsed beats.`,
+            path,
+          )
+        }
+        checkResolutions(outcome.resolutions, path, name)
+        const nested = outcome.onSolve?.outcomes ?? []
+        nested.forEach((child, n) => {
+          if (child.kind === "challenge") {
+            error(
+              "challenge-in-onsolve",
+              `${name} nests a challenge inside onSolve. A solve cannot open another challenge.`,
+              `${path}.onSolve.outcomes.${n}`,
+            )
+          }
+        })
+        const hasReader = (beats ?? []).some(
+          (later) => later.when && conditionSolved(later.when).some((leaf) => leaf.solved === outcome.id),
+        )
+        const outcomeReads = (beats ?? []).some((later) =>
+          (later.outcomes ?? []).some(
+            (entry) => entry.when && conditionSolved(entry.when).some((leaf) => leaf.solved === outcome.id),
+          ),
+        )
+        if (!outcome.onSolve && !hasReader && !outcomeReads) {
+          warn(
+            "challenge-unread",
+            `${name} opens challenge "${outcome.id}" with no onSolve and no later beat that reads { solved }.`,
+            path,
+          )
+        }
+      })
+
+      const whens: { when: NonNullable<StoryBeat["when"]>; path: string }[] = []
+      if (beat.when) whens.push({ when: beat.when, path: `${pathPrefix}.beats.${beatIndex}.when` })
+      ;(beat.outcomes ?? []).forEach((outcome, i) => {
+        if (outcome.when) {
+          whens.push({
+            when: outcome.when,
+            path: `${pathPrefix}.beats.${beatIndex}.outcomes.${i}.when`,
+          })
+        }
+        if (outcome.kind === "challenge") {
+          ;(outcome.onSolve?.outcomes ?? []).forEach((child, n) => {
+            if (child.when) {
+              whens.push({
+                when: child.when,
+                path: `${pathPrefix}.beats.${beatIndex}.outcomes.${i}.onSolve.outcomes.${n}.when`,
+              })
+            }
+          })
+        }
+      })
+      for (const { when, path } of whens) {
+        if (!conditionReadsSolved(when)) continue
+        for (const leaf of conditionSolved(when)) {
+          readers.add(leaf.solved)
+          const authored = byId.get(leaf.solved)
+          if (!authored) {
+            error(
+              "unknown-challenge",
+              `${name} checks challenge "${leaf.solved}", which no earlier beat on this stop opens.`,
+              path,
+            )
+            continue
+          }
+          if (leaf.via !== undefined) {
+            const vias = new Set(authored.challenge.resolutions.map(resolutionVia))
+            vias.add("host")
+            if (!vias.has(leaf.via)) {
+              error(
+                "condition-unknown-via",
+                `${name} checks via "${leaf.via}" on challenge "${leaf.solved}", which that challenge doesn't record.`,
+                path,
+              )
+            }
+          }
+          if (!beatIsStrictlyAfter(beat.at, beats![authored.index]!.at)) {
+            error(
+              "challenge-not-earlier",
+              `${name} checks challenge "${leaf.solved}" before it can be solved. Put the check on a later beat.`,
+              path,
+            )
+          }
+        }
+      }
+    })
+  }
+
+  map.sites.forEach((site, index) => checkBeats(site.beats, `sites.${index}`, site.name, true))
+  ;(map.events ?? []).forEach((event, index) =>
+    checkBeats(event.beats, `events.${index}`, event.name, false),
+  )
+  return issues
+}
+
+/** `enqueue` needs a track pick; `"next"` warns because the room may not be app-controlled. */
+function lintEnqueue(map: TripMap): TripMapIssue[] {
+  const issues: TripMapIssue[] = []
+  for (const { outcome, path, name } of outcomeSources(map)) {
+    if (outcome.kind !== "enqueue") continue
+    if (
+      !outcome.track?.id ||
+      outcome.track.id === "unpicked" ||
+      !outcome.track.title ||
+      !outcome.track.artist ||
+      !outcome.track.source
+    ) {
+      issues.push({
+        severity: "error",
+        code: "enqueue-without-track",
+        message: `${name} queues a track with no pick. Choose a track with a source, id, title, and artist.`,
+        path,
+      })
+    }
+    if (outcome.at === "next") {
+      issues.push({
+        severity: "warning",
+        code: "enqueue-next",
+        message: `${name} queues a track at next. That placement needs an app-controlled room; otherwise it falls back to last.`,
+        path,
+      })
+    }
+  }
+  return issues
 }
 
 /**

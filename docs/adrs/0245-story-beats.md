@@ -1,7 +1,7 @@
 # 0245. Unified story beats on sites and events
 
 **Date:** 2026-12-04
-**Status:** Accepted
+**Status:** Accepted. Amended by [0274](0274-stop-challenges-and-queued-tracks.md) (`challenge` and `enqueue` outcomes on beats)
 
 ## Context
 

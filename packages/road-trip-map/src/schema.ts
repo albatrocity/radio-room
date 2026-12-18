@@ -54,15 +54,17 @@ export const siteSkipPollSchema = z.object({
 export type SiteSkipPoll = z.infer<typeof siteSkipPollSchema>
 
 /**
- * A condition on site behavior (ADR 0230, 0252): an outcome, a narrative case,
- * or a shop offer applies only when it holds. Leaves ask a fact: `has` (the van
- * holds that key item) or `chose` (a story-beat poll on this stop or event
- * picked that option). `not`, `all`, and `any` combine them, at most 4 levels
- * deep with 8 children per list.
+ * A condition on site behavior (ADR 0230, 0252, 0274): an outcome, a narrative
+ * case, or a shop offer applies only when it holds. Leaves ask a fact: `has`
+ * (the van holds that key item), `chose` (a story-beat poll on this stop or
+ * event picked that option), or `solved` (a stop challenge on this beat run).
+ * `not`, `all`, and `any` combine them, at most 4 levels deep with 8 children
+ * per list.
  */
 export type TripCondition =
   | { has: string }
   | { chose: string; option: string }
+  | { solved: string; via?: string }
   | { not: TripCondition }
   | { all: TripCondition[] }
   | { any: TripCondition[] }
@@ -82,6 +84,7 @@ const conditionNodeSchema: z.ZodType<TripCondition, TripCondition> = z.lazy(() =
   z.union([
     z.object({ has: siteIdSchema }).strict(),
     z.object({ chose: siteIdSchema, option: siteIdSchema }).strict(),
+    z.object({ solved: siteIdSchema, via: siteIdSchema.optional() }).strict(),
     z.object({ not: conditionNodeSchema }).strict(),
     z.object({ all: z.array(conditionNodeSchema).min(1).max(TRIP_CONDITION_MAX_CHILDREN) }).strict(),
     z.object({ any: z.array(conditionNodeSchema).min(1).max(TRIP_CONDITION_MAX_CHILDREN) }).strict(),
@@ -323,6 +326,35 @@ const eventMinutesSchema = z.number().positive().max(60)
 const outcomeWhenSchema = tripConditionSchema.optional()
 
 /**
+ * Designer-chosen playable track (ADR 0274). Title and artist travel with the
+ * pick so another room can find it when the authoring id is missing.
+ */
+export const tripTrackPickSchema = z.object({
+  source: z.string().trim().min(1).max(64),
+  id: z.string().trim().min(1).max(200),
+  title: z.string().trim().min(1).max(200),
+  artist: z.string().trim().min(1).max(200),
+  imageUrl: z.string().url().max(2000).optional(),
+})
+export type TripTrackPick = z.infer<typeof tripTrackPickSchema>
+
+/** How a challenge can be solved (ADR 0274). Combined with OR; first match wins. */
+export const challengeResolutionSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("answer"),
+    id: siteIdSchema.optional(),
+    /** Empty parses so an editor can save a draft; lint flags it (`answer-without-accepted-answers`). */
+    acceptedAnswers: z.array(z.string().trim().min(1).max(120)).max(12),
+  }),
+])
+export type ChallengeResolution = z.infer<typeof challengeResolutionSchema>
+
+/** `via` recorded on a solve: the resolution id, or its kind when there is none. */
+export function resolutionVia(resolution: ChallengeResolution): string {
+  return resolution.id ?? resolution.kind
+}
+
+/**
  * Timed van grants from story beats (ADR 0251). Matches lasting effects
  * installed parts compile to in `compileVan`, plus engine immunity.
  */
@@ -371,7 +403,75 @@ export const physicalMediaGiveSchema = z.discriminatedUnion("mode", [
 ])
 export type PhysicalMediaGive = z.infer<typeof physicalMediaGiveSchema>
 
-export const tripOutcomeSchema = z
+/**
+ * A story-beat outcome (ADR 0222, 0274). Declared before the schema so nested
+ * `onSolve.outcomes` can recurse without making `TripOutcome` `any`.
+ */
+export type TripOutcome =
+  | { kind: "unlock"; layer: string; when?: TripCondition }
+  | { kind: "lock"; layer: string; when?: TripCondition }
+  | { kind: "divert"; route: string; when?: TripCondition }
+  | { kind: "give-key"; key: string; narrative?: string; when?: TripCondition }
+  | { kind: "take-key"; key: string; when?: TripCondition }
+  | {
+      kind: "give-item"
+      item?: string
+      physicalMedia?: PhysicalMediaGive
+      to: "everyone" | "random"
+      qty?: number
+      when?: TripCondition
+    }
+  | { kind: "give-coin"; amount: number; to: "everyone" | "random"; when?: TripCondition }
+  | { kind: "adjust-price"; percent: number; when?: TripCondition }
+  | {
+      kind: "apply-effect"
+      effect: UserEffectKind
+      minutes: number
+      stacks?: number
+      to: "everyone" | "random"
+      when?: TripCondition
+    }
+  | {
+      kind: "van-effect"
+      effect: VanEffectKind
+      factor?: number
+      durationScale?: number
+      family?: VanImmuneFamily
+      minutes: number
+      label?: string
+      when?: TripCondition
+    }
+  | { kind: "install-part"; part: string; by?: string; when?: TripCondition }
+  | { kind: "remove-part"; part: string; by?: string; when?: TripCondition }
+  | { kind: "depart"; when?: TripCondition }
+  | { kind: "reveal"; site: string; when?: TripCondition }
+  | {
+      kind: "poll"
+      id: string
+      question: string
+      options: { id: string; label: string }[]
+      default: string
+      minutes: number
+      when?: TripCondition
+    }
+  | {
+      kind: "challenge"
+      id: string
+      prompt?: string
+      resolutions: ChallengeResolution[]
+      expectedMinutes?: number
+      holdUntilMinutes?: number
+      onSolve?: {
+        narrative?: string
+        narrativeVariant?: SiteNarrativeVariant
+        speaker?: string
+        outcomes?: TripOutcome[]
+      }
+      when?: TripCondition
+    }
+  | { kind: "enqueue"; at: "next" | "last"; track: TripTrackPick; when?: TripCondition }
+
+export const tripOutcomeSchema: z.ZodType<TripOutcome, TripOutcome> = z
   .discriminatedUnion("kind", [
     /** Make a layer's sites and events ahead of the van live. */
     z.object({ kind: z.literal("unlock"), layer: siteIdSchema, when: outcomeWhenSchema }),
@@ -502,6 +602,42 @@ export const tripOutcomeSchema = z
       default: siteIdSchema,
       /** How long the poll stays open. */
       minutes: z.number().positive().max(10),
+      when: outcomeWhenSchema,
+    }),
+    /**
+     * Hold the van until the room solves a challenge (ADR 0274). Site story
+     * beats only. Later beats can require `{ solved }`.
+     */
+    z.object({
+      kind: z.literal("challenge"),
+      id: siteIdSchema,
+      prompt: z.string().min(1).max(500).optional(),
+      resolutions: z.array(challengeResolutionSchema).min(1).max(4),
+      /** ETA and park plan only; never a timeout. */
+      expectedMinutes: z.number().positive().max(60).optional(),
+      /** Optional authored failsafe. No silent default. */
+      holdUntilMinutes: z.number().positive().max(240).optional(),
+      onSolve: z
+        .object({
+          narrative: z.string().min(1).max(2000).optional(),
+          narrativeVariant: siteNarrativeVariantSchema.optional(),
+          speaker: siteIdSchema.optional(),
+          outcomes: z
+            .array(z.lazy((): z.ZodType<TripOutcome, TripOutcome> => tripOutcomeSchema))
+            .max(8)
+            .optional(),
+        })
+        .optional(),
+      when: outcomeWhenSchema,
+    }),
+    /**
+     * Queue an author-picked track (ADR 0274). `"last"` is the tail (`enqueueTracks`
+     * `"end"`); `"next"` is the head of the waiting queue.
+     */
+    z.object({
+      kind: z.literal("enqueue"),
+      at: z.enum(["next", "last"]),
+      track: tripTrackPickSchema,
       when: outcomeWhenSchema,
     }),
   ])
@@ -645,8 +781,25 @@ export const tripOutcomeSchema = z
       })
     }
   })
-export type TripOutcome = z.infer<typeof tripOutcomeSchema>
-export const tripOutcomesSchema = z.array(tripOutcomeSchema).max(8)
+export const tripOutcomesSchema: z.ZodType<TripOutcome[], TripOutcome[]> = z
+  .array(tripOutcomeSchema)
+  .max(8)
+
+export type StoryChallengeOutcome = Extract<TripOutcome, { kind: "challenge" }>
+export type StoryEnqueueOutcome = Extract<TripOutcome, { kind: "enqueue" }>
+
+/** Every `challenge` outcome on `beats`, with its beat index. */
+export function storyChallengesOnBeats(
+  beats: readonly StoryBeat[] | undefined,
+): { index: number; challenge: StoryChallengeOutcome }[] {
+  const out: { index: number; challenge: StoryChallengeOutcome }[] = []
+  ;(beats ?? []).forEach((beat, index) => {
+    for (const outcome of beat.outcomes ?? []) {
+      if (outcome.kind === "challenge") out.push({ index, challenge: outcome })
+    }
+  })
+  return out
+}
 
 export const choiceOptionSchema = z.object({
   id: siteIdSchema,

@@ -2,6 +2,7 @@ import { Router, type Request, type Response } from "express"
 import {
   getSpotifyAlbumPick,
   searchSpotifyAlbums,
+  searchSpotifyCatalog,
   SpotifyAppCredentialsError,
 } from "@repo/spotify-catalog"
 import {
@@ -75,6 +76,48 @@ export function createMapsRouter(): Router {
       }
       console.error("Error searching Spotify albums for maps:", error)
       res.status(500).json({ error: "Failed to search albums" })
+    }
+  })
+
+  // Spotify track search for enqueue picks (ADR 0274). Before `/:id`.
+  router.get("/tracks/search", async (req: Request, res: Response) => {
+    try {
+      const q = String(req.query.q ?? "").trim()
+      if (!q) {
+        res.json({
+          results: [],
+          unavailable: [
+            { source: "local", reason: "Navidrome is not available on the hosted maps app." },
+          ],
+        })
+        return
+      }
+      const hits = await searchSpotifyCatalog(q, { limit: 10 })
+      res.json({
+        results: hits.map((track) => ({
+          source: "spotify",
+          id: track.id,
+          title: track.title,
+          artist: track.artists[0]?.title ?? "Unknown artist",
+          ...(track.images[0]?.url ? { imageUrl: track.images[0].url } : {}),
+        })),
+        unavailable: [
+          { source: "local", reason: "Navidrome is not available on the hosted maps app." },
+        ],
+      })
+    } catch (error) {
+      if (error instanceof SpotifyAppCredentialsError) {
+        res.json({
+          results: [],
+          unavailable: [
+            { source: "spotify", reason: error.message },
+            { source: "local", reason: "Navidrome is not available on the hosted maps app." },
+          ],
+        })
+        return
+      }
+      console.error("Error searching Spotify tracks for maps:", error)
+      res.status(500).json({ error: "Failed to search tracks" })
     }
   })
 

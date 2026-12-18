@@ -52,11 +52,43 @@ function createHarness() {
   const registeredItems: { shortId: string; useLabel?: string }[] = []
   const modifiers: Record<string, { id: string; name: string }[]> = {}
 
+  /** Mutable room; tests flip `playbackMode` to cover non-app-controlled rooms. */
+  const room: { id: string; creator: string; playbackMode: string } = {
+    id: "room-1",
+    creator: "host",
+    playbackMode: "app-controlled",
+  }
+  type EnqueueResult = { success: boolean; message?: string; queued?: unknown[]; skipped?: unknown[] }
+  const queue = {
+    enqueueTracks: vi.fn(
+      async (..._args: unknown[]): Promise<EnqueueResult> => ({
+        success: true,
+        queued: [{ id: "q1" }],
+        skipped: [],
+      }),
+    ),
+  }
+  const catalog = {
+    listMetadataSources: vi.fn(async () => [{ id: "spotify", label: "Spotify" }]),
+    searchTracks: vi.fn(async () => ({
+      success: true as const,
+      tracks: [
+        {
+          id: "found-1",
+          title: "Space Oddity",
+          artists: ["David Bowie"],
+          durationMs: 1,
+          source: "spotify",
+        },
+      ],
+    })),
+  }
+
   const storage = {
-    getJson: async (key: string) => {
+    getJson: vi.fn(async (key: string) => {
       const raw = kv.get(key) ?? null
       return { raw, value: raw ? JSON.parse(raw) : null }
-    },
+    }),
     setJson: async (key: string, value: unknown) => {
       kv.set(key, JSON.stringify(value))
     },
@@ -234,12 +266,18 @@ function createHarness() {
         })),
       }),
     },
-    getRoom: async () => ({ id: "room-1", creator: "host" }),
+    getRoom: async () => room,
+    queue,
+    catalog,
   } as unknown as PluginContext
 
   return {
     context,
     api,
+    storage,
+    queue,
+    catalog,
+    room,
     wallets,
     holdings,
     modifiers,
@@ -1698,6 +1736,157 @@ describe("RoadTripPlugin", () => {
         expect(h.wallets.ada).toBe(970)
         expect(fund).toMatchObject({ collected: 30 })
       }
+    })
+  })
+
+  describe("stop challenges", () => {
+    const GATED_MAP_JSON = JSON.stringify({
+      ...SAMPLE_TRIP_MAP,
+      sites: SAMPLE_TRIP_MAP.sites
+        .filter((site) => !site.services?.mechanic && !site.services?.gas)
+        .map((site) =>
+          site.id === "farmers-market"
+            ? {
+                ...site,
+                mandatory: true,
+                parkMinutes: 2,
+                beats: [
+                  {
+                    at: "arrival",
+                    narrative: "A troll blocks the road.",
+                    outcomes: [
+                      {
+                        kind: "challenge",
+                        id: "troll-song",
+                        prompt: "Name the song stuck in my head",
+                        resolutions: [
+                          { kind: "answer", acceptedAnswers: ["Space Oddity"] },
+                        ],
+                        onSolve: {
+                          narrative: "The troll steps aside.",
+                          outcomes: [
+                            {
+                              kind: "enqueue",
+                              at: "next",
+                              track: {
+                                source: "spotify",
+                                id: "abc",
+                                title: "Space Oddity",
+                                artist: "David Bowie",
+                              },
+                            },
+                          ],
+                        },
+                      },
+                    ],
+                  },
+                ],
+              }
+            : site,
+        ),
+      events: undefined,
+      route: { ...SAMPLE_TRIP_MAP.route, tanksPerTrip: 0.8 },
+    })
+
+    async function parkAtChallenge() {
+      const { plugin, h } = await setup()
+      await plugin.executeAction("loadMap", ADMIN, { mapJson: GATED_MAP_JSON })
+      await plugin.executeAction("depart", ADMIN)
+      await runUntil(plugin, h, T0 + 8 * MIN)
+      expect(lastTrip(h).live).toMatchObject({ kind: "parked", siteId: "farmers-market" })
+      return { plugin, h }
+    }
+
+    it("does no storage read when no challenge is open", async () => {
+      const { plugin, h } = await setup()
+      await plugin.executeAction("loadMap", ADMIN, { mapJson: BASE_MAP_JSON })
+      h.storage.getJson.mockClear()
+      const result = await plugin.transformChatMessage("room-1", {
+        content: "Space Oddity",
+        user: { userId: "ada", username: "Ada" },
+      } as never)
+      expect(result).toBeNull()
+      expect(h.context.storage.getJson).not.toHaveBeenCalled()
+    })
+
+    it("drops a correct guess, enqueues the pick, and leaves", async () => {
+      const { plugin, h } = await parkAtChallenge()
+      await runUntil(plugin, h, T0 + 10 * MIN)
+      expect(lastTrip(h).live).toMatchObject({ kind: "challenge", siteId: "farmers-market" })
+      expect(JSON.stringify(lastTrip(h))).not.toContain("acceptedAnswers")
+
+      const miss = await plugin.transformChatMessage("room-1", {
+        content: "Heroes",
+        user: { userId: "ada", username: "Ada" },
+      } as never)
+      expect(miss).toBeNull()
+      expect(h.queue.enqueueTracks).not.toHaveBeenCalled()
+
+      const hit = await plugin.transformChatMessage("room-1", {
+        content: "space oddity!",
+        user: { userId: "ada", username: "Ada" },
+      } as never)
+      expect(hit).toEqual({ drop: true, reason: "road-trip-challenge" })
+      expect(h.queue.enqueueTracks).toHaveBeenCalledWith(
+        "room-1",
+        [{ trackId: "abc", mediaSourceType: "spotify" }],
+        expect.objectContaining({
+          at: "next",
+          addedBy: { type: "user", userId: "ada", username: "ADA" },
+        }),
+      )
+      expect(lastTrip(h).sites.find((site) => site.id === "farmers-market")?.state).toBe("visited")
+    })
+
+    it("Leave now leaves without enqueueing", async () => {
+      const { plugin, h } = await parkAtChallenge()
+      const left = await plugin.executeAction("leaveNow", ADMIN)
+      expect(left.success).toBe(true)
+      expect(h.queue.enqueueTracks).not.toHaveBeenCalled()
+      expect(lastTrip(h).sites.find((site) => site.id === "farmers-market")?.state).toBe("visited")
+    })
+
+    it("falls back to catalog search when the authored id fails to queue", async () => {
+      const { plugin, h } = await parkAtChallenge()
+      h.queue.enqueueTracks.mockResolvedValueOnce({ success: false, message: "missing" })
+      const hit = await plugin.transformChatMessage("room-1", {
+        content: "Space Oddity",
+        user: { userId: "bo", username: "Bo" },
+      } as never)
+      expect(hit).toMatchObject({ drop: true })
+      expect(h.catalog.searchTracks).toHaveBeenCalled()
+      expect(h.queue.enqueueTracks).toHaveBeenCalledTimes(2)
+      expect(h.queue.enqueueTracks.mock.calls.map((call) => call[2])).toEqual([
+        expect.objectContaining({ at: "next" }),
+        expect.objectContaining({ at: "next" }),
+      ])
+      expect(h.queue.enqueueTracks.mock.calls[1]?.[1]).toEqual([
+        { trackId: "found-1", mediaSourceType: "spotify" },
+      ])
+    })
+
+    it("warns and still leaves when nothing can be queued", async () => {
+      const { plugin, h } = await parkAtChallenge()
+      h.queue.enqueueTracks.mockResolvedValue({ success: false, message: "missing" })
+      await plugin.transformChatMessage("room-1", {
+        content: "Space Oddity",
+        user: { userId: "bo", username: "Bo" },
+      } as never)
+      expect(h.signs.some((sign) => sign.title === "Couldn't queue the track")).toBe(true)
+      await runUntil(plugin, h, T0 + 10 * MIN)
+      expect(lastTrip(h).sites.find((site) => site.id === "farmers-market")?.state).toBe("visited")
+    })
+
+    it("queues at the end in a room that isn't app-controlled", async () => {
+      const { plugin, h } = await parkAtChallenge()
+      h.room.playbackMode = "spotify-controlled"
+      await plugin.transformChatMessage("room-1", {
+        content: "Space Oddity",
+        user: { userId: "bo", username: "Bo" },
+      } as never)
+      expect(h.queue.enqueueTracks).toHaveBeenCalledTimes(1)
+      expect(h.queue.enqueueTracks.mock.calls[0]?.[2]).toMatchObject({ at: "end" })
+      expect(h.signs.some((sign) => sign.title === "Queued at the end")).toBe(true)
     })
   })
 })

@@ -104,28 +104,48 @@ export function outcomeSources(map: TripMap): OutcomeSourceRef[] {
   const out: OutcomeSourceRef[] = []
   map.sites.forEach((site, index) => {
     ;(site.beats ?? []).forEach((beat, b) => {
-      ;(beat.outcomes ?? []).forEach((outcome, i) =>
+      ;(beat.outcomes ?? []).forEach((outcome, i) => {
+        const path = `sites.${index}.beats.${b}.outcomes.${i}`
+        const name = beat.at === "arrival" ? site.name : `${site.name}, ${beatAtLabel(beat.at)}`
         out.push({
           outcome,
-          path: `sites.${index}.beats.${b}.outcomes.${i}`,
-          name: beat.at === "arrival" ? site.name : `${site.name}, ${beatAtLabel(beat.at)}`,
+          path,
+          name,
           route: siteRoute(site),
           mile: site.mile,
-        }),
-      )
+        })
+        if (outcome.kind === "challenge") {
+          ;(outcome.onSolve?.outcomes ?? []).forEach((nested, n) =>
+            out.push({
+              outcome: nested,
+              path: `${path}.onSolve.outcomes.${n}`,
+              name: `${name} (on solve)`,
+              route: siteRoute(site),
+              mile: site.mile,
+            }),
+          )
+        }
+      })
     })
   })
   ;(map.events ?? []).forEach((event, index) => {
     const at = event.mile !== undefined ? { route: siteRoute(event), mile: event.mile } : {}
     ;(event.beats ?? []).forEach((beat, b) => {
-      ;(beat.outcomes ?? []).forEach((outcome, i) =>
-        out.push({
-          outcome,
-          path: `events.${index}.beats.${b}.outcomes.${i}`,
-          name: beat.at === "arrival" ? event.name : `${event.name}, ${beatAtLabel(beat.at)}`,
-          ...at,
-        }),
-      )
+      ;(beat.outcomes ?? []).forEach((outcome, i) => {
+        const path = `events.${index}.beats.${b}.outcomes.${i}`
+        const name = beat.at === "arrival" ? event.name : `${event.name}, ${beatAtLabel(beat.at)}`
+        out.push({ outcome, path, name, ...at })
+        if (outcome.kind === "challenge") {
+          ;(outcome.onSolve?.outcomes ?? []).forEach((nested, n) =>
+            out.push({
+              outcome: nested,
+              path: `${path}.onSolve.outcomes.${n}`,
+              name: `${name} (on solve)`,
+              ...at,
+            }),
+          )
+        }
+      })
     })
     ;(event.resolution ?? []).forEach((entry, r) => {
       if (entry.kind !== "choice") return
@@ -209,11 +229,19 @@ export type TripFlowKeyItem = {
   readBy: string[]
 }
 
+/** A stop challenge that holds the van (ADR 0274). */
+export type TripFlowChallenge = {
+  id: string
+  site: string
+  prompt?: string
+}
+
 export type TripFlowOutline = {
   routes: TripFlowRoute[]
   layers: TripFlowLayer[]
   maps: TripFlowMap[]
   keyItems: TripFlowKeyItem[]
+  challenges: TripFlowChallenge[]
   paths: TripFlowPath[]
   /** Too many fork combinations: `paths` lists the main road only. */
   capped: boolean
@@ -272,6 +300,21 @@ export function describeTripFlow(map: TripMap): TripFlowOutline {
       }
     }),
     keyItems: describeKeyItems(map, sources),
+    challenges: map.sites.flatMap((site) =>
+      (site.beats ?? []).flatMap((beat) =>
+        (beat.outcomes ?? []).flatMap((outcome) =>
+          outcome.kind === "challenge"
+            ? [
+                {
+                  id: outcome.id,
+                  site: site.name,
+                  ...(outcome.prompt ? { prompt: outcome.prompt } : {}),
+                },
+              ]
+            : [],
+        ),
+      ),
+    ),
     capped,
     paths: paths.map(({ decisions, path }) => {
       const destination = path.map.sites.find((s) => s.role === "destination")

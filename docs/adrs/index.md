@@ -279,6 +279,7 @@ This directory contains Architectural Decision Records (ADRs) for the Listening 
 | [0271](0271-trip-exit-polls-export-once.md) | Trip exit polls appear once in the room export (timeline only; `omitPollIds`; amends [0219](0219-trip-timeline-room-export.md)) | Accepted |
 | [0272](0272-trip-summary-speech-quotes.md) | Trip summary spoken lines are blockquotes a page can render as portrait bubbles (amends [0219](0219-trip-timeline-room-export.md)) | Accepted |
 | [0273](0273-trip-summary-beat-timestamps.md) | Trip summary story-beat lines carry the fire clock (`at` on the line; amends [0256](0256-trip-history-dialogue.md) / [0272](0272-trip-summary-speech-quotes.md)) | Accepted |
+| [0274](0274-stop-challenges-and-queued-tracks.md) | Stop challenges and queued tracks (`challenge` / `enqueue` outcomes, `{ solved }` condition, challenge hold, chat solve in `transformChatMessage`; amends 0245, 0252, 0253) | Accepted |
 
 ## Creating a New ADR
 
