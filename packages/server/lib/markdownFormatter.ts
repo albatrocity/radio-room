@@ -6,6 +6,7 @@ import type {
   MetadataSourceType,
   RoomExportMarkdownOptions,
 } from "@repo/types"
+import { exportH2 } from "@repo/utils"
 import type { PluginRegistry } from "./plugins/PluginRegistry"
 
 /**
@@ -152,7 +153,7 @@ function formatHeader(data: RoomExportData): string {
 }
 
 function formatRoomInfo(data: RoomExportData): string {
-  const lines = ["## Room Info", ""]
+  const lines = [exportH2("Room Info"), ""]
 
   const typeLabels: Record<string, string> = { jukebox: "Jukebox", radio: "Radio", live: "Live" }
   lines.push(`- **Type:** ${typeLabels[data.room.type] || data.room.type}`)
@@ -170,7 +171,7 @@ function formatListeningTransportSnapshot(snapshot: {
   webrtc: number
 }): string {
   return [
-    "## Listening transport (snapshot)",
+    exportH2("Listening transport (snapshot)"),
     "",
     `_Counted users in listening mode when the export was generated._`,
     "",
@@ -181,10 +182,10 @@ function formatListeningTransportSnapshot(snapshot: {
 
 function formatUsers(users: User[]): string {
   if (users.length === 0) {
-    return "## Users\n\n*No users currently in room*"
+    return `${exportH2("Users")}\n\n*No users currently in room*`
   }
 
-  const lines = ["## Users", ""]
+  const lines = [exportH2("Users"), ""]
 
   for (const user of users) {
     const roles: string[] = []
@@ -203,7 +204,7 @@ function formatUsers(users: User[]): string {
 
 function formatUserHistory(users: User[]): string {
   const lines = [
-    "## User History",
+    exportH2("User History"),
     "",
     `*${users.length} unique user${users.length === 1 ? "" : "s"} joined this room*`,
     "",
@@ -223,10 +224,10 @@ function formatPlaylist(
   roomId: string,
 ): string {
   if (data.playlist.length === 0) {
-    return "## Playlist\n\n*No tracks played yet*"
+    return `${exportH2("Playlist")}\n\n*No tracks played yet*`
   }
 
-  const lines = ["## Playlist", ""]
+  const lines = [exportH2("Playlist"), ""]
 
   // Table header
   lines.push("| # | Track | Artist | Album | Added By | Added At | Reactions | Links | Notes |")
@@ -270,10 +271,10 @@ function formatChat(
   roomId: string,
 ): string {
   if (data.chat.length === 0) {
-    return "## Chat\n\n*No messages*"
+    return `${exportH2("Chat")}\n\n*No messages*`
   }
 
-  const lines = ["## Chat", ""]
+  const lines = [exportH2("Chat"), ""]
 
   // Sort messages by timestamp (oldest first for reading order)
   const sortedMessages = [...data.chat].sort(
@@ -310,10 +311,10 @@ function formatChat(
 
 function formatPolls(data: RoomExportData): string {
   if (data.polls.length === 0) {
-    return "## Polls\n\n*No polls*"
+    return `${exportH2("Polls")}\n\n*No polls*`
   }
 
-  const lines = ["## Polls", ""]
+  const lines = [exportH2("Polls"), ""]
 
   for (const entry of data.polls) {
     const { poll, results } = entry
@@ -340,10 +341,10 @@ function formatPolls(data: RoomExportData): string {
 function formatFeedback(data: RoomExportData): string {
   const topics = data.feedback?.topics ?? []
   if (topics.length === 0) {
-    return "## Feedback\n\n*No feedback*"
+    return `${exportH2("Feedback")}\n\n*No feedback*`
   }
 
-  const lines = ["## Feedback", ""]
+  const lines = [exportH2("Feedback"), ""]
 
   for (const entry of topics) {
     const { topic, upCount, downCount, responses } = entry
@@ -373,7 +374,7 @@ function formatQueue(
   pluginRegistry: PluginRegistry | undefined,
   roomId: string,
 ): string {
-  const lines = ["## Queue (Upcoming)", ""]
+  const lines = [exportH2("Queue (Upcoming)"), ""]
 
   lines.push("| # | Track | Artist | Added By | Notes |")
   lines.push("|---|-------|--------|----------|-------|")

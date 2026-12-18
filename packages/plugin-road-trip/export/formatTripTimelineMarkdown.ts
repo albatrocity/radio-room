@@ -1,3 +1,4 @@
+import { exportH2 } from "@repo/utils"
 import type { TripMap } from "@repo/road-trip-map"
 import { FUND_PURPOSE_LABELS, resolveSiteSettings, vanPart } from "@repo/road-trip-map"
 import {
@@ -31,7 +32,7 @@ export function formatTripTimelineMarkdown({
   const departedAt = state.departedAt
   const sitesById = new Map(map.sites.map((site) => [site.id, site]))
 
-  const lines: string[] = ["## Road Trip Timeline", "", "| | |", "|---|---|"]
+  const lines: string[] = [exportH2("Road Trip Timeline"), "", "| | |", "|---|---|"]
   lines.push(`| Map | ${escapeCell(map.title)} (rev ${map.revision}) |`)
 
   if (departedAt !== undefined) {

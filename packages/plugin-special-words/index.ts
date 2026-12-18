@@ -10,7 +10,7 @@ import type {
   User,
 } from "@repo/types"
 import { BasePlugin, createLeaderboard, fetchTopZsetEntries, HOT_LEADERBOARD_TOP_N, isSystemChatMessage, normalizeToken } from "@repo/plugin-base"
-import { interpolateTemplate } from "@repo/utils"
+import { exportH2, interpolateTemplate } from "@repo/utils"
 import packageJson from "./package.json"
 import {
   specialWordsConfigSchema,
@@ -441,7 +441,7 @@ export class SpecialWordsPlugin extends BasePlugin<SpecialWordsConfig> {
 
       // Additional markdown sections appended to export
       markdownSections: [
-        `## ${title}\n\n` +
+        `${exportH2(title)}\n\n` +
           `### Users Leaderboard \n${hydratedUserLeaderboard.map((item, index) => `${index + 1}. ${item.username}: ${item.wordCount}`).join("\n")}\n` +
           `### All Words Leaderboard \n${state.allWordsLeaderboard.map((item, index) => `${index + 1}. ${item.value}: ${item.score}`).join("\n")}\n`,
       ],

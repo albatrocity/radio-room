@@ -10,6 +10,7 @@ import type {
   PluginAugmentationData,
 } from "@repo/types"
 import { BasePlugin, createLeaderboard, TrackAnnotations, parseSkipData, shouldSkipGivenQueue, skipStorageKey } from "@repo/plugin-base"
+import { exportH2 } from "@repo/utils"
 import packageJson from "./package.json"
 import {
   playlistDemocracyConfigSchema,
@@ -649,7 +650,7 @@ export class PlaylistDemocracyPlugin extends BasePlugin<PlaylistDemocracyConfig>
 
       // Additional markdown sections appended to export
       markdownSections: [
-        `## Playlist Democracy Stats\n\n` +
+        `${exportH2("Playlist Democracy Stats")}\n\n` +
           `- **Tracks Skipped:** ${totalSkipped}\n` +
           `- **Total Votes Cast:** ${totalVotes}\n` +
           `- **Average Votes per Skip:** ${(totalVotes / totalSkipped).toFixed(1)}`,

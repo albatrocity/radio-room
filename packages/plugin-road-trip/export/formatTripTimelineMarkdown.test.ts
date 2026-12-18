@@ -26,7 +26,7 @@ describe("formatTripTimelineMarkdown", () => {
       timeZone: "America/Chicago",
     })
     expect(markdown).toMatchInlineSnapshot(`
-      "## Road Trip Timeline
+      "<h2 id=\"road-trip-timeline\">Road Trip Timeline</h2>
 
       | | |
       |---|---|

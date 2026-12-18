@@ -130,106 +130,99 @@ export async function tidalFetch<T>(
   }
 }
 
+type TidalResourceRef = {
+  id?: string
+  type?: string
+  relationships?: {
+    directHits?: { data?: TidalResourceRef[] }
+  }
+}
+
 /**
- * Search for tracks using Tidal's searchSuggestions API
- *
- * This endpoint works better for combined "artist + track" searches.
- * Reference: https://tidal-music.github.io/tidal-api-reference/#/searchSuggestions
+ * Track ids from a searchSuggestions or searchResults document.
+ * Suggestions nest hits under relationships.directHits; results may list
+ * tracks on data or included.
+ */
+export function trackIdsFromTidalSearch(
+  body: { data?: TidalResourceRef[]; included?: TidalResourceRef[] },
+  limit: number,
+): string[] {
+  const ids: string[] = []
+  const push = (items?: TidalResourceRef[]) => {
+    for (const item of items ?? []) {
+      if (item?.type === "tracks" && item.id && !ids.includes(item.id)) ids.push(item.id)
+      if (ids.length >= limit) return
+    }
+  }
+  for (const suggestion of body.data ?? []) {
+    push(suggestion.relationships?.directHits?.data)
+    if (ids.length >= limit) return ids
+  }
+  push(body.included)
+  if (ids.length < limit) push(body.data)
+  return ids
+}
+
+function tidalSearchQuery(value: string): string {
+  return value
+    .replace(/[“”„«»]/g, " ")
+    .replace(/[‘’]/g, "'")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 120)
+}
+
+/**
+ * Search for tracks. Tidal's path-style relationship URLs
+ * (`/searchSuggestions/{query}/relationships/directHits`) no longer resolve;
+ * the catalog search is `filter[query]` on searchSuggestions, then searchResults.
  */
 export async function searchTracks(
   client: TidalApiClient,
-  query: string,
+  rawQuery: string,
   limit = 10,
 ): Promise<unknown> {
-  console.log(`[Tidal Search] Searching for: "${query}"`)
+  const query = tidalSearchQuery(rawQuery)
+  if (!query) return { data: [], included: [] }
 
-  // Try searchSuggestions with directHits relationship
+  const encoded = encodeURIComponent(query)
+  const country = client.countryCode
+  let trackIds: string[] = []
+
   try {
-    const encodedQuery = encodeURIComponent(query)
-    console.log(`[Tidal Search] Trying directHits for: "${query}"`)
-
-    // Relationship primary data is already the hits; include=tracks is not allowed on this endpoint.
-    const directHitsResponse = await tidalFetch<{
-      data?: Array<{ id: string; type: string }>
-      included?: Array<{ id: string; type: string }>
+    const suggestions = await tidalFetch<{
+      data?: TidalResourceRef[]
+      included?: TidalResourceRef[]
     }>(
       client,
-      `/searchSuggestions/${encodedQuery}/relationships/directHits?countryCode=${client.countryCode}`,
+      `/searchSuggestions?filter[query]=${encoded}&include=directHits&countryCode=${country}`,
     )
-
-    console.log(`[Tidal Search] directHits response keys:`, Object.keys(directHitsResponse))
-
-    // Get track IDs from directHits
-    let trackIds: string[] = []
-
-    if (Array.isArray(directHitsResponse.data)) {
-      const tracks = directHitsResponse.data.filter((item) => item.type === "tracks")
-      if (tracks.length > 0) {
-        console.log(`[Tidal Search] ✓ Found ${tracks.length} tracks in directHits`)
-        trackIds = tracks.slice(0, limit).map((t) => t.id)
-      }
-    }
-
-    // Also check included
-    if (trackIds.length === 0 && Array.isArray(directHitsResponse.included)) {
-      const tracks = directHitsResponse.included.filter((item) => item.type === "tracks")
-      if (tracks.length > 0) {
-        console.log(`[Tidal Search] ✓ Found ${tracks.length} tracks in included`)
-        trackIds = tracks.slice(0, limit).map((t) => t.id)
-      }
-    }
-
-    if (trackIds.length > 0) {
-      console.log(`[Tidal Search] Fetching full details for tracks: ${trackIds.join(",")}`)
-
-      // Use getTracks to also fetch album cover art
-      const tracksResponse = await getTracks(client, trackIds)
-
-      console.log(`[Tidal Search] Got full track details`)
-      return tracksResponse
-    }
-
-    console.log(`[Tidal Search] ✗ No directHits for: "${query}"`)
+    trackIds = trackIdsFromTidalSearch(suggestions, limit)
   } catch (error) {
-    console.log(`[Tidal Search] directHits failed:`, (error as Error).message)
+    console.log(`[Tidal Search] suggestions failed:`, (error as Error).message.slice(0, 180))
   }
 
-  // Fallback: try searchResults with just the track title
-  const parts = query.split(" ")
-  const queriesToTry =
-    parts.length > 2 ? [parts.slice(-2).join(" "), parts.slice(-3).join(" ")] : [query]
-
-  for (const searchQuery of queriesToTry) {
-    const encodedQuery = encodeURIComponent(searchQuery)
-
+  if (trackIds.length === 0) {
     try {
-      console.log(`[Tidal Search] Fallback trying: "${searchQuery}"`)
-
-      const searchResponse = await tidalFetch<{ data?: Array<{ id: string; type: string }> }>(
+      const results = await tidalFetch<{
+        data?: TidalResourceRef[]
+        included?: TidalResourceRef[]
+      }>(
         client,
-        `/searchResults/${encodedQuery}/relationships/tracks?countryCode=${client.countryCode}&page[limit]=${limit}`,
+        `/searchResults?filter[query]=${encoded}&include=tracks&countryCode=${country}`,
       )
-
-      const trackRefs = searchResponse?.data
-      if (!trackRefs || trackRefs.length === 0) {
-        console.log(`[Tidal Search] ✗ No results for: "${searchQuery}"`)
-        continue
-      }
-
-      console.log(`[Tidal Search] ✓ Found ${trackRefs.length} track refs`)
-
-      const trackIdList = trackRefs.slice(0, 5).map((t) => t.id)
-      // Use getTracks to also fetch album cover art
-      const tracksResponse = await getTracks(client, trackIdList)
-
-      return tracksResponse
+      trackIds = trackIdsFromTidalSearch(results, limit)
     } catch (error) {
-      console.log(`[Tidal Search] ✗ Fallback error for "${searchQuery}":`, (error as Error).message)
+      console.log(`[Tidal Search] results failed:`, (error as Error).message.slice(0, 180))
     }
   }
 
-  console.log(`[Tidal Search] No results found`)
-  return { data: [], included: [] }
+  if (trackIds.length === 0) {
+    console.log(`[Tidal Search] No results for: "${query}"`)
+    return { data: [], included: [] }
+  }
+
+  return getTracks(client, trackIds)
 }
 
 /**

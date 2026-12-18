@@ -110,6 +110,7 @@ Add summary data and/or additional markdown sections to exports:
 
 ```typescript
 import type { RoomExportData, PluginExportAugmentation } from "@repo/types"
+import { exportH2 } from "@repo/utils"
 
 async augmentRoomExport(exportData: RoomExportData): Promise<PluginExportAugmentation> {
   // Count tracks that were skipped by this plugin
@@ -134,7 +135,7 @@ async augmentRoomExport(exportData: RoomExportData): Promise<PluginExportAugment
 
     // Additional markdown sections appended to export
     markdownSections: [
-      `## Playlist Democracy Stats\n\n` +
+      `${exportH2("Playlist Democracy Stats")}\n\n` +
       `- **Tracks Skipped:** ${totalSkipped}\n` +
       `- **Total Votes Cast:** ${totalVotes}\n` +
       `- **Average Votes per Skip:** ${(totalVotes / totalSkipped).toFixed(1)}`,

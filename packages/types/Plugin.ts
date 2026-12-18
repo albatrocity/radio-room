@@ -2116,7 +2116,7 @@ export interface Plugin {
    *   ).length
    *   return {
    *     data: { totalSkipped: skippedCount },
-   *     markdownSections: [`## Playlist Democracy\n\n${skippedCount} tracks were skipped by vote.`]
+   *     markdownSections: [`<h2 id="playlist-democracy">Playlist Democracy</h2>\n\n${skippedCount} tracks were skipped by vote.`]
    *   }
    * }
    */

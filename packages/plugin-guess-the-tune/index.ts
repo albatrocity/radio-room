@@ -25,7 +25,7 @@ import {
   HOT_LEADERBOARD_TOP_N,
   isSystemChatMessage,
 } from "@repo/plugin-base"
-import { interpolateTemplate } from "@repo/utils"
+import { exportH2, interpolateTemplate } from "@repo/utils"
 import packageJson from "./package.json"
 import {
   guessTheTuneConfigSchema,
@@ -458,7 +458,7 @@ export class GuessTheTunePlugin extends BasePlugin<GuessTheTuneConfig> {
     return {
       data: { usersLeaderboard: hydrated },
       markdownSections: [
-        `## Guess the Tune Leaderboard\n\n${hydrated.map((r) => `${r.rank}. ${r.username}: ${r.score} points`).join("\n")}\n`,
+        `${exportH2("Guess the Tune Leaderboard")}\n\n${hydrated.map((r) => `${r.rank}. ${r.username}: ${r.score} points`).join("\n")}\n`,
       ],
     }
   }
