@@ -15,8 +15,11 @@ export const ROAD_TRIP_VAN_TAB_ID = "van"
  */
 export const roadTripConfigSchema = z.object({
   enabled: z.boolean().default(false),
-  /** IANA zone for clock times in the room-export timeline. */
-  exportTimeZone: z.string().min(1).default("UTC"),
+  /**
+   * IANA zone for clock times in the room-export timeline.
+   * Matches the archive clock used for playlist, chat, and polls.
+   */
+  exportTimeZone: z.string().min(1).default("America/Chicago"),
   tripProgress: z.string().default("No map loaded"),
   tripEta: z.string().default("—"),
   tripNextSite: z.string().default("—"),
@@ -28,7 +31,7 @@ export type RoadTripConfig = z.infer<typeof roadTripConfigSchema>
 
 export const defaultRoadTripConfig: RoadTripConfig = {
   enabled: false,
-  exportTimeZone: "UTC",
+  exportTimeZone: "America/Chicago",
   tripProgress: "No map loaded",
   tripEta: "—",
   tripNextSite: "—",

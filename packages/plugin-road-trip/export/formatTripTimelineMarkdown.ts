@@ -15,7 +15,7 @@ export type TripTimelineInput = {
   state: TripState
   /** Chronological (oldest first). */
   log: TripLogEntry[]
-  /** IANA zone for clock times (the show's timezone); defaults to UTC. */
+  /** IANA zone for clock times. Defaults to America/Chicago, the room-export archive clock. */
   timeZone?: string
 }
 
@@ -24,7 +24,7 @@ export function formatTripTimelineMarkdown({
   map,
   state,
   log,
-  timeZone = "UTC",
+  timeZone = "America/Chicago",
 }: TripTimelineInput): string {
   const clock = (at: number) =>
     new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", timeZone }).format(at)

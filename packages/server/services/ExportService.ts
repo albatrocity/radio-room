@@ -49,11 +49,7 @@ export class ExportService {
 
     // Let plugins augment the export
     const pluginAugmentations = await this.getPluginAugmentations(roomId, exportData)
-
-    // Merge plugin exports into the data
-    if (Object.keys(pluginAugmentations.data).length > 0) {
-      exportData.pluginExports = pluginAugmentations.data
-    }
+    this.applyPluginAugmentations(exportData, pluginAugmentations)
 
     // Format based on requested output
     if (format === "markdown") {
@@ -81,9 +77,7 @@ export class ExportService {
   ): Promise<string> {
     const exportData = await this.buildExportData(roomId, playlistOverride)
     const pluginAugmentations = await this.getPluginAugmentations(roomId, exportData)
-    if (Object.keys(pluginAugmentations.data).length > 0) {
-      exportData.pluginExports = pluginAugmentations.data
-    }
+    this.applyPluginAugmentations(exportData, pluginAugmentations)
     return formatRoomExportAsMarkdown(
       exportData,
       pluginAugmentations.markdownSections,
@@ -175,19 +169,37 @@ export class ExportService {
   }
 
   /**
-   * Collect augmentations from all plugins.
+   * Fold plugin export data into the room export.
+   * Polls a plugin already recorded in its markdown are dropped from `polls` (ADR 0271).
    */
+  private applyPluginAugmentations(
+    exportData: RoomExportData,
+    pluginAugmentations: {
+      data: Record<string, unknown>
+      omitPollIds: string[]
+    },
+  ): void {
+    if (Object.keys(pluginAugmentations.data).length > 0) {
+      exportData.pluginExports = pluginAugmentations.data
+    }
+    if (pluginAugmentations.omitPollIds.length > 0) {
+      const omit = new Set(pluginAugmentations.omitPollIds)
+      exportData.polls = exportData.polls.filter((entry) => !omit.has(entry.poll.id))
+    }
+  }
+
   private async getPluginAugmentations(
     roomId: string,
     exportData: RoomExportData,
-  ): Promise<{ data: Record<string, unknown>; markdownSections: string[] }> {
+  ): Promise<{ data: Record<string, unknown>; markdownSections: string[]; omitPollIds: string[] }> {
     const pluginData: Record<string, unknown> = {}
     const markdownSections: string[] = []
+    const omitPollIds: string[] = []
 
     // Get the plugin registry
     const registry = this.context.pluginRegistry
     if (!registry) {
-      return { data: pluginData, markdownSections }
+      return { data: pluginData, markdownSections, omitPollIds }
     }
 
     // Get all active plugins for this room
@@ -209,12 +221,15 @@ export class ExportService {
           if (augmentation.markdownSections) {
             markdownSections.push(...augmentation.markdownSections)
           }
+          if (augmentation.omitPollIds) {
+            omitPollIds.push(...augmentation.omitPollIds)
+          }
         }
       } catch (error) {
         console.error(`[ExportService] Error calling augmentRoomExport for ${pluginName}:`, error)
       }
     }
 
-    return { data: pluginData, markdownSections }
+    return { data: pluginData, markdownSections, omitPollIds }
   }
 }

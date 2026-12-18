@@ -19,7 +19,7 @@ A road trip ([0213](0213-road-trips-v1.md)) is part of the show's story: where t
    - A timeline table with time, T+ from departure, mile, and event.
    - "revealed" entries are logged but not shown as rows.
 3. **`augmentRoomExport`.** It returns the Markdown section and `{ summary, log }` as `pluginExports["road-trip"]`. It returns nothing before departure. On failure it logs a warning and returns nothing, so the export itself never fails.
-4. **Timezone from config.** Clock times use the new `exportTimeZone` config field (IANA zone, default `UTC`). Road-trip has no show context of its own.
+4. **Timezone from config.** Clock times use the `exportTimeZone` config field (IANA zone). The default is `America/Chicago`, the same zone the room export uses for playlist, chat, and poll times. A room can set another zone. Road-trip has no show context of its own.
 5. **Retention.** `trip:legs`, `trip:log`, and `trip:map` survive session end and arrival and have no TTL. They are cleared by "New trip", "Unload map", or deleting the room. Every plugin is initialized in every room, so the section is included even after a `replace` activation disabled road-trip.
 
 ## Consequences
@@ -35,3 +35,4 @@ A road trip ([0213](0213-road-trips-v1.md)) is part of the show's story: where t
   - The summary's Money row counts incident costs, and a new Incidents row counts incidents and tows.
   - The Travelers table gains a Parts column listing who installed what.
 - The timezone is a per-room config value. If shows ever carry a timezone, the formatter should prefer it.
+- Exit and junction polls are left out of the Polls section when this timeline is included ([0271](0271-trip-exit-polls-export-once.md)).

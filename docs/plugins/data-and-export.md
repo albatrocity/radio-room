@@ -143,6 +143,8 @@ async augmentRoomExport(exportData: RoomExportData): Promise<PluginExportAugment
 }
 ```
 
+`omitPollIds` drops closed polls the plugin's markdown already records. The export removes them from `polls` before JSON or Markdown is written, including the poll count. Road-trip does this for pull-off and junction polls when the trip timeline is included ([ADR 0271](../adrs/0271-trip-exit-polls-export-once.md)). Story-beat polls stay in the Polls section.
+
 ### Per-Item Markdown Formatting
 
 Format your plugin's augmented data as markdown for playlist items, chat messages, etc.:

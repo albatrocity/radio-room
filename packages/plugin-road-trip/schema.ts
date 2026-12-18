@@ -112,7 +112,7 @@ export function getConfigSchema(): PluginConfigSchema {
         type: "string",
         label: "Export time zone",
         description:
-          "IANA zone for clock times in the room export timeline (e.g. America/Chicago).",
+          "IANA zone for clock times in the room export timeline. Defaults to America/Chicago, the same zone as playlist, chat, and poll times.",
       },
       tripProgress: { type: "string", label: "Trip" },
       tripEta: { type: "string", label: "Arrival" },

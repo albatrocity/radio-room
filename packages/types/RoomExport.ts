@@ -141,4 +141,10 @@ export interface PluginExportAugmentation {
 
   /** Additional markdown sections to append to the export */
   markdownSections?: string[]
+
+  /**
+   * Closed polls this plugin's markdown already records.
+   * The export drops them from `polls` before JSON or Markdown is written (ADR 0271).
+   */
+  omitPollIds?: string[]
 }

@@ -1122,7 +1122,31 @@ describe("RoadTripPlugin", () => {
     expect(h.emitted.at(-1)?.tripWarnings).toBe("Arrived at The Concert: activate the next segment")
     expect(h.schedules.size).toBe(0)
 
-    const exported = await plugin.augmentRoomExport({} as never)
+    const exported = await plugin.augmentRoomExport({
+      polls: [
+        {
+          poll: {
+            id: "exit-poll",
+            options: [
+              { id: "stop", label: "Pull off" },
+              { id: "skip", label: "Keep driving" },
+            ],
+            presentation: { theme: "road-trip", footnote: "No votes = keep driving" },
+          },
+        },
+        {
+          poll: {
+            id: "story-poll",
+            options: [
+              { id: "yes", label: "Yes" },
+              { id: "no", label: "No" },
+            ],
+            presentation: { theme: "road-trip", eyebrow: "STORY", footnote: "No votes = Yes" },
+          },
+        },
+      ],
+    } as never)
+    expect(exported.omitPollIds).toEqual(["exit-poll"])
     expect(exported.markdownSections?.[0]).toContain("Dusty Boots Records: skipped (4–1)")
     expect(exported.markdownSections?.[0]).toContain(
       "⛽ Gas 'n' Go: 108 coins from 2 travelers, filled 13.5 gal",

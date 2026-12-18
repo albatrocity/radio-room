@@ -112,6 +112,7 @@ import {
 import { TripFundHost } from "./trip/fundHost"
 import { buildHostBoard, hostBoardCanEdit } from "./trip/hostBoard"
 import { formatTripTimelineMarkdown } from "./export/formatTripTimelineMarkdown"
+import { isTripExitPoll } from "./export/tripExitPolls"
 import { poolCardView } from "./presenters"
 
 /** Car-lock chirp when a trip poll opens. The S3 object is private; this CDN URL is the public copy. */
@@ -1533,7 +1534,7 @@ export class RoadTripPlugin extends BasePlugin<RoadTripConfig> {
   // Room export (ADR 0219)
   // ---------------------------------------------------------------------------
 
-  async augmentRoomExport(_exportData: RoomExportData): Promise<PluginExportAugmentation> {
+  async augmentRoomExport(exportData: RoomExportData): Promise<PluginExportAugmentation> {
     if (!this.context) return {}
     try {
       const state = await this.trips.readState()
@@ -1561,7 +1562,10 @@ export class RoadTripPlugin extends BasePlugin<RoadTripConfig> {
           .map(([siteId]) => siteId),
       }
       const narrative = tripNarrative(stored.map, state.sites)
-      return { data: { summary, log, narrative }, markdownSections: [markdown] }
+      const omitPollIds = (exportData.polls ?? [])
+        .filter((entry) => isTripExitPoll(entry.poll))
+        .map((entry) => entry.poll.id)
+      return { data: { summary, log, narrative }, markdownSections: [markdown], omitPollIds }
     } catch (error) {
       console.warn(`[road-trip] augmentRoomExport failed in ${this.context.roomId}:`, error)
       return {}
