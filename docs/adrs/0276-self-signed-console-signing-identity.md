@@ -9,7 +9,7 @@ macOS binds microphone, System Audio Recording, and Keychain grants to an app's 
 
 ## Decision
 
-1. Sign `Listening Room.app` and nested helpers with a **free self-signed code-signing certificate** created once on the build Mac and kept in Keychain.
+1. Sign `Listening Room.app` and nested helpers with a **free self-signed code-signing certificate** created once on the build Mac with `apps/dj-console/create-signing-identity.sh` and kept in Keychain. It is not added to the trusted certificates, because signing does not need that.
 2. Do not use ad-hoc signing for distributed builds. Ad-hoc remains acceptable for throwaway spikes.
 3. Do not notarize, do not buy Developer ID, and do not submit to the Mac App Store.
 4. A copied or AirDropped app is still quarantined. First launch uses the same Gatekeeper override as today's zip: `xattr -dr com.apple.quarantine`, or System Settings → Privacy & Security → Open Anyway.

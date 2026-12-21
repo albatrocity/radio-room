@@ -132,6 +132,8 @@ impl BridgeSupervisor {
             )
             .env("DEVICE_INGRESS_SECRET", &cfg.device_ingress_secret)
             .env("PATH", gui_augmented_path())
+            // The Mac app ships mpv and ffmpeg beside this binary. Bridge ignores the folder when they are absent.
+            .env("BRIDGE_BUNDLED_BIN_DIR", &exe_dir)
             .stdout(Stdio::inherit())
             .stderr(Stdio::inherit())
             .kill_on_drop(true);

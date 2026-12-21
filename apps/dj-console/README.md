@@ -9,17 +9,17 @@ Native Mac app for Advanced mode ([ADR 0275](../../docs/adrs/0275-native-broadca
 open "apps/dj-console/dist/Listening Room.app"
 ```
 
-The app carries its own `local-remote`, Bridge, Node, and Navidrome. The first build downloads Node and Navidrome and checks them against the publishers' checksums. Useful settings:
+The app carries its own `local-remote`, Bridge, Node, Navidrome, mpv, and ffmpeg. The first build downloads Node and Navidrome, compiles small audio-only copies of mpv and ffmpeg ([ADR 0280](../../docs/adrs/0280-bundled-audio-only-mpv-and-ffmpeg.md)), and checks every download against a known checksum. It needs Xcode, Rust, npm, and Python 3. Useful settings:
 
 - `BUNDLE_RUNTIME=0` leaves them out, so the app uses the services already installed on this Mac.
 - `ARCH=x64` builds for an Intel Mac.
 - `NODE_BIN` and `NAVIDROME_BIN` use local binaries instead of downloading.
 
-mpv, Chrome, and TIDAL are not included. Checks says when mpv is missing and something needs it (`brew install mpv`). Quit the app before rebuilding.
+Chrome and TIDAL are not included. To use another mpv, set its path in Settings → Advanced. Quit the app before rebuilding.
 
 Run the tests with `swift test --package-path apps/dj-console`.
 
-Sign with a self-signed identity named `Listening Room Console` when that certificate exists ([ADR 0276](../../docs/adrs/0276-self-signed-console-signing-identity.md)). Otherwise the build is ad-hoc signed for local testing.
+Run `./apps/dj-console/create-signing-identity.sh` once on the Mac that builds the app. It makes a self-signed certificate named `Listening Room Console`, so macOS keeps the app's permissions after an update ([ADR 0276](../../docs/adrs/0276-self-signed-console-signing-identity.md)). Without it the build is ad-hoc signed.
 
 If Gatekeeper blocks a copied app: `xattr -dr com.apple.quarantine "Listening Room.app"`, or System Settings → Privacy & Security → Open Anyway.
 

@@ -7,6 +7,8 @@ export const MAC_GUI_BIN_DIRS = ["/opt/homebrew/bin", "/usr/local/bin"] as const
 export type ResolveMacBinaryDeps = {
   exists?: (path: string) => boolean
   which?: (bin: string) => string | undefined
+  /** Folder of programs shipped with the app. local-remote sets BRIDGE_BUNDLED_BIN_DIR. */
+  bundledDir?: string
 }
 
 function defaultWhich(bin: string): string | undefined {
@@ -19,6 +21,8 @@ function defaultWhich(bin: string): string | undefined {
 }
 
 /**
+ * A configured path wins, then the copy shipped with the app, then Homebrew.
+ *
  * Resolve a Homebrew/MacPorts-style binary when the process was started by
  * Audio Hijack or another GUI app (PATH is often `/usr/bin:/bin:/usr/sbin:/sbin`).
  */
@@ -33,7 +37,8 @@ export function resolveMacBinary(
 
   if (trimmed.includes("/") && exists(trimmed)) return trimmed
 
-  for (const dir of MAC_GUI_BIN_DIRS) {
+  const bundledDir = (deps.bundledDir ?? process.env.BRIDGE_BUNDLED_BIN_DIR)?.trim()
+  for (const dir of [...(bundledDir ? [bundledDir] : []), ...MAC_GUI_BIN_DIRS]) {
     const candidate = `${dir}/${name}`
     if (exists(candidate)) return candidate
   }

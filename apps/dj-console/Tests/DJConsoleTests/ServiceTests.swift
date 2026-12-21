@@ -97,6 +97,7 @@ final class ServiceTests: XCTestCase {
         XCTAssertEqual(MpvPlayer.find(configured: "/gone/mpv", exists: homebrew), "/opt/homebrew/bin/mpv")
         XCTAssertEqual(MpvPlayer.find(configured: "/custom/mpv", exists: { _ in true }), "/custom/mpv")
         XCTAssertNil(MpvPlayer.find(configured: "mpv", exists: { _ in false }))
+        XCTAssertEqual(MpvPlayer.find(configured: "mpv", bundled: "/App/dj-runtime", exists: { _ in true }), "/App/dj-runtime/mpv")
     }
 
     func testNowPlayingComesFromBridgeWhileItRuns() {

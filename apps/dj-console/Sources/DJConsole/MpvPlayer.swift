@@ -1,6 +1,7 @@
 import Foundation
 
-/// mpv plays the local library, speech, voicemail, and segment themes. It is not in the app, so say when it is missing.
+/// mpv plays the local library, speech, voicemail, and segment themes. The app carries a copy. A build without the
+/// runtime needs one from Homebrew, so say when it is missing.
 enum MpvPlayer {
     static func check(
         bridgeConfig: [String: Any],
@@ -20,11 +21,15 @@ enum MpvPlayer {
     }
 
     /// The same search as Bridge's resolveMacBinary, so this check and Bridge agree.
-    static func find(configured: String, exists: (String) -> Bool) -> String? {
+    static func find(
+        configured: String,
+        bundled: String? = ConfigStore.bundledRuntime?.path,
+        exists: (String) -> Bool
+    ) -> String? {
         let configured = configured.trimmed
         if configured.contains("/"), exists(configured) { return configured }
         let path = ProcessInfo.processInfo.environment["PATH"] ?? ""
-        let folders = ["/opt/homebrew/bin", "/usr/local/bin"] + path.split(separator: ":").map(String.init)
+        let folders = [bundled].compactMap { $0 } + ["/opt/homebrew/bin", "/usr/local/bin"] + path.split(separator: ":").map(String.init)
         return folders.map { $0 + "/mpv" }.first(where: exists)
     }
 }

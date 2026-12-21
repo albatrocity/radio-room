@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build Listening Room.app, with local-remote, Bridge, Node, and Navidrome inside it.
+# Build Listening Room.app, with local-remote, Bridge, Node, Navidrome, mpv, and ffmpeg inside it.
 #
 # Usage: ./apps/dj-console/build.sh
 #
@@ -40,15 +40,17 @@ cp "$BIN" "${NEXT}/Contents/MacOS/DJConsole"
 cp "${ROOT}/Info.plist" "${NEXT}/Contents/Info.plist"
 
 if [[ "${BUNDLE_RUNTIME:-1}" == 1 ]]; then
-  WITH_NAVIDROME=1 "${ROOT}/../../scripts/stage-dj-runtime.sh" "${NEXT}/Contents/Resources/dj-runtime" "$ARCH"
+  WITH_NAVIDROME=1 WITH_MEDIA_TOOLS=1 "${ROOT}/../../scripts/stage-dj-runtime.sh" "${NEXT}/Contents/Resources/dj-runtime" "$ARCH"
 fi
 
 if [[ -z "$IDENTITY" ]]; then
-  IDENTITY="$(security find-identity -v -p codesigning 2>/dev/null | awk -F'"' '/Listening Room Console/ { print $2; exit }')"
+  # Without -v, because a self-signed certificate is never on the list of trusted ones.
+  IDENTITY="$(security find-identity -p codesigning 2>/dev/null | awk -F'"' '/Listening Room Console/ { print $2; exit }')"
 fi
 if [[ -z "$IDENTITY" ]]; then
   IDENTITY="-"
-  echo "warning: no 'Listening Room Console' identity found; ad-hoc signing this build" >&2
+  echo "warning: no 'Listening Room Console' identity found; ad-hoc signing this build." >&2
+  echo "         Create one with apps/dj-console/create-signing-identity.sh so permissions survive an update." >&2
 fi
 
 # Sign the programs inside first. The app's signature covers theirs.

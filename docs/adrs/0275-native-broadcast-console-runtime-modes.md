@@ -1,7 +1,7 @@
 # 0275. Native broadcast console with Advanced and Simple runtime modes
 
 **Date:** 2026-12-21
-**Status:** Partially superseded by [0278](0278-optional-console-room-web-view.md) (room web view is optional)
+**Status:** Partially superseded by [0278](0278-optional-console-room-web-view.md) (room web view is optional) and [0280](0280-bundled-audio-only-mpv-and-ffmpeg.md) (mpv is bundled)
 
 ## Context
 
@@ -29,7 +29,7 @@ Both modes still talk to the hosted Listening Room API. The operator surface sho
 6. **Room web view** — The existing web room loads in a `WKWebView` beside the console. The app copies the Better Auth cookies into that web view and writes the Listening Room `clientSession` keys so the operator is the room admin ([0058](0058-client-session-localstorage.md), [0071](0071-admin-platform-identity-for-room-creation.md)).
 
 7. **Partially supersedes**
-   - [0084](0084-dj-mac-single-zip-supervised-bridge.md): the native app is the operator entrypoint and distribution surface. It carries `local-remote`, Node, Bridge, and Navidrome in `Contents/Resources/dj-runtime`. mpv, Chrome, and TIDAL stay separate installs. The zip remains a fallback pack for `local-remote` + Bridge.
+   - [0084](0084-dj-mac-single-zip-supervised-bridge.md): the native app is the operator entrypoint and distribution surface. It carries `local-remote`, Node, Bridge, and Navidrome in `Contents/Resources/dj-runtime`. Chrome and TIDAL stay separate installs. mpv and ffmpeg are bundled too since [0280](0280-bundled-audio-only-mpv-and-ffmpeg.md). The zip remains a fallback pack for `local-remote` + Bridge.
    - [0079](0079-bridge-daemon-local-control-ui.md): the native console is the operator UI. `:18766` stays a child escape hatch.
 
 ## Consequences

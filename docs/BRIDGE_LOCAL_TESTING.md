@@ -112,7 +112,7 @@ Tokens: `wcom`, `wpay`, `woaf`, `woas`, `wxxx`, `woar`, `purchaseurl`, `bandcamp
 
 **Track previews (ADR 0103):** Physical Media / Local track previews encode a ~15s mid-track MP3 clip with **ffmpeg** from the file on disk. This is separate from mpv playback (which uses Navidrome `stream.view` and does not require `musicFolder`). For previews you must:
 
-1. Install **ffmpeg** on the DJ Mac and ensure it is on `PATH` (`ffmpeg -version`).
+1. Install **ffmpeg** on the DJ Mac and ensure it is on `PATH` (`ffmpeg -version`). The Mac app includes its own copy, along with mpv ([ADR 0280](adrs/0280-bundled-audio-only-mpv-and-ffmpeg.md)).
 2. Set **`navidrome.musicFolder`** to the same absolute MusicFolder Navidrome scans (required so the daemon can resolve each song’s `path` to a file).
 
 If either is missing, preview RPC returns a clear host-facing error instead of falling back to streaming.

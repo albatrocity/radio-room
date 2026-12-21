@@ -29,6 +29,12 @@ describe("resolveMacBinary", () => {
     ).toBe("/usr/local/bin/mpv")
   })
 
+  test("prefers the copy shipped with the app over Homebrew, but not over a configured path", () => {
+    const deps = { exists: () => true, which: () => undefined, bundledDir: "/App/dj-runtime" }
+    expect(resolveMacBinary("mpv", "mpv", deps)).toBe("/App/dj-runtime/mpv")
+    expect(resolveMacBinary("mpv", "/custom/mpv", deps)).toBe("/custom/mpv")
+  })
+
   test("falls back to which when Homebrew dirs miss", () => {
     expect(
       resolveMacBinary("ffmpeg", "ffmpeg", {

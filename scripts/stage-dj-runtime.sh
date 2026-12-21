@@ -10,6 +10,7 @@
 #   WITH_NAVIDROME=1     Also stage Navidrome and its license notice.
 #   NAVIDROME_VERSION    Navidrome to download (default 0.65.0), checked against the release checksums.
 #   NAVIDROME_BIN        Use this Navidrome binary and skip the download.
+#   WITH_MEDIA_TOOLS=1   Also build and stage mpv and ffmpeg (scripts/build-media-tools.sh).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -104,6 +105,12 @@ NOTICE
   if [[ -f "$(dirname "$NAVIDROME_BIN")/LICENSE" ]]; then
     cp "$(dirname "$NAVIDROME_BIN")/LICENSE" "${OUT}/licenses/NAVIDROME-LICENSE.txt"
   fi
+fi
+
+if [[ "${WITH_MEDIA_TOOLS:-0}" == 1 ]]; then
+  "${ROOT}/scripts/build-media-tools.sh" "$OUT" "$ARCH"
+  require_arch "${OUT}/mpv"
+  require_arch "${OUT}/ffmpeg"
 fi
 
 echo "==> Staged ${OUT}"
