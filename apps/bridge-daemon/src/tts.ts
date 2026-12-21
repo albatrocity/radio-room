@@ -9,6 +9,7 @@ import {
   sanitizeBridgeSayText,
   type BridgeSayVoice,
 } from "@repo/adapter-bridge"
+import { stopWithBridge } from "./playerProcesses"
 import { resolveMacBinary } from "./resolveMacBinary"
 
 export type TtsConfigSlice = {
@@ -219,6 +220,7 @@ export class TtsService {
         cleanup()
         return
       }
+      stopWithBridge(child)
       console.log(`[tts] mpv started pid=${child.pid} device=${audioDevice}`)
       let stderr = ""
       child.stderr?.on("data", (c: Buffer) => {

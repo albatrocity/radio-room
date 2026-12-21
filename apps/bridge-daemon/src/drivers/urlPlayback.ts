@@ -1,3 +1,4 @@
+import { stopWithBridge } from "../playerProcesses"
 import { spawn, type ChildProcess } from "node:child_process"
 import { createConnection, type Socket } from "node:net"
 import { existsSync, mkdirSync, unlinkSync } from "node:fs"
@@ -138,7 +139,7 @@ export class UrlPlayback {
     if (audioDevice) args.push(`--audio-device=${audioDevice}`)
 
     let stderr = ""
-    this.mpv = spawn(mpvPath, args, { stdio: ["ignore", "ignore", "pipe"] })
+    this.mpv = stopWithBridge(spawn(mpvPath, args, { stdio: ["ignore", "ignore", "pipe"] }))
     this.mpv.stderr?.on("data", (chunk: Buffer) => {
       stderr += chunk.toString("utf8")
     })

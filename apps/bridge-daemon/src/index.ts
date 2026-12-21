@@ -312,7 +312,14 @@ async function status() {
 }
 
 function installSignalHandlers() {
+  let stopping = false
   const shutdown = () => {
+    if (stopping) return
+    stopping = true
+    // Still connecting: there is no room to leave, and players stop with the process.
+    if (!session) process.exit(0)
+    // local-remote kills Bridge after 6 seconds, which would leave mpv running.
+    setTimeout(() => process.exit(0), 5000)
     void disconnect()
       .then(() => stopDevice())
       .then(() => urlSidechain.shutdown().catch(() => {}))
@@ -350,6 +357,8 @@ program
   .option("-r, --room <roomId>", "Room id to connect on startup")
   .option("--no-open", "Do not print the UI URL prominently")
   .action(async (opts: { room?: string }) => {
+    // First, because connecting takes seconds and local-remote may stop or restart Bridge before it ends.
+    installSignalHandlers()
     activeConfig = ensureDaemonId(loadConfig())
     // Bind HTTP first so local-remote health checks succeed even if the API is slow.
     startUiServer()
@@ -371,7 +380,6 @@ program
     } else if (!roomId) {
       console.log("No default room — pick one in the UI or use Link to Media Bridge from the web app")
     }
-    installSignalHandlers()
   })
 
 program
@@ -379,6 +387,7 @@ program
   .option("-r, --room <roomId>", "Room id to connect to")
   .option("--ui", "Also start the local config UI + device socket standby")
   .action(async (opts: { room?: string; ui?: boolean }) => {
+    installSignalHandlers()
     activeConfig = ensureDaemonId(loadConfig())
     const roomId = opts.room ?? activeConfig.defaultRoomId
     if (!roomId) {
@@ -392,7 +401,6 @@ program
       ensureDevice(activeConfig)
     }
     await connect(roomId, activeConfig)
-    installSignalHandlers()
   })
 
 program.command("disconnect").action(async () => {
