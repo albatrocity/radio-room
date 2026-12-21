@@ -1,7 +1,7 @@
 # 0079. Bridge Daemon Local Control UI (Room Discovery + Config)
 
 **Date:** 2026-07-20  
-**Status:** Partially superseded by [0084](0084-dj-mac-single-zip-supervised-bridge.md) and [0204](0204-device-trust-boundary.md) (room list is `GET /api/device/rooms`; the daemon config no longer has `redisUrl`)
+**Status:** Partially superseded by [0084](0084-dj-mac-single-zip-supervised-bridge.md), [0204](0204-device-trust-boundary.md), and [0275](0275-native-broadcast-console-runtime-modes.md) (native console is the operator UI; `:18766` stays a child escape hatch)
 
 ## Context
 

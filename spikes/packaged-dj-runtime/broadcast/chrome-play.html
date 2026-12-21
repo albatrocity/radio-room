@@ -1,0 +1,11 @@
+<!DOCTYPE html>
+<html>
+  <body>
+    <audio id="a" src="programme.wav" autoplay loop></audio>
+    <script>
+      const a = document.getElementById('a');
+      a.volume = 0.8;
+      a.play().catch(() => {});
+    </script>
+  </body>
+</html>

@@ -1,0 +1,8 @@
+out/
+out-*/
+*.app/
+chrome-profile/
+token
+*.wav
+*.mp3
+*.log

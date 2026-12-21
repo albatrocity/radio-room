@@ -1,0 +1,68 @@
+# Listening Room console
+
+Native Mac app for Advanced mode ([ADR 0275](../../docs/adrs/0275-native-broadcast-console-runtime-modes.md)). It creates a Bridge radio room, starts `local-remote` / Bridge / Navidrome, links Media Bridge, and can put the room web view beside a native console. Audio Hijack, Loopback, and Farrago still own capture, mix, ducking, encode, and recording. The room view is optional ([ADR 0278](../../docs/adrs/0278-optional-console-room-web-view.md)): leave it off when you manage the room from another machine so the DJ Mac does not join as a listener.
+
+## Build
+
+```bash
+./apps/dj-console/build.sh
+open "apps/dj-console/dist/Listening Room.app"
+```
+
+The app carries its own `local-remote`, Bridge, Node, and Navidrome. The first build downloads Node and Navidrome and checks them against the publishers' checksums. Useful settings:
+
+- `BUNDLE_RUNTIME=0` leaves them out, so the app uses the services already installed on this Mac.
+- `ARCH=x64` builds for an Intel Mac.
+- `NODE_BIN` and `NAVIDROME_BIN` use local binaries instead of downloading.
+
+mpv, Chrome, and TIDAL are not included. Checks says when mpv is missing and something needs it (`brew install mpv`). Quit the app before rebuilding.
+
+Run the tests with `swift test --package-path apps/dj-console`.
+
+Sign with a self-signed identity named `Listening Room Console` when that certificate exists ([ADR 0276](../../docs/adrs/0276-self-signed-console-signing-identity.md)). Otherwise the build is ad-hoc signed for local testing.
+
+If Gatekeeper blocks a copied app: `xattr -dr com.apple.quarantine "Listening Room.app"`, or System Settings → Privacy & Security → Open Anyway.
+
+## First run
+
+Setup has three steps:
+
+1. **Account**: pick the server, then sign in with Google (passkeys work) or email.
+2. **Sources**: turn on what this Mac plays, connect Spotify and TIDAL, and choose the music folder.
+3. **Room**: create a Bridge radio room or use an existing one. The app then starts `local-remote` if `:9876` is down and links Bridge.
+
+## Where things are
+
+| Place | What it is for |
+| --- | --- |
+| Show (⌘1) | Current track and any check that is failing |
+| Soundboard (⌘2) | Farrago tiles, fired through local-remote |
+| Ducking (⌘3) | On, bypass, threshold, and levels |
+| Checks (⌘4) | Bridge, local library, audio apps, and accounts |
+| Room menu (toolbar) | Lobby listing, open in browser, link Bridge again, switch or delete the room |
+| Room View (toolbar) | The room beside the current page. This Mac counts as a listener while it is open |
+| Settings (⌘,) | Bridge, Library, Farrago, Ducking, and Advanced. One Save writes whichever daemon changed |
+
+Segment themes are uploaded in the Scheduler and play through Bridge, on the output set in Settings → Bridge. They no longer fire Farrago tiles ([ADR 0279](../../docs/adrs/0279-remove-segment-farrago-cues.md)).
+
+## Services
+
+- The app uses `local-remote` and Navidrome if they are already running. Otherwise it starts its own copies. To use other binaries, set their paths in Settings → Advanced.
+- If a service the app started crashes, the app restarts it, up to three times in five minutes. It leaves alone anything started another way.
+- Quitting the app stops the services it started, after asking. That stops playback from this Mac. Services started another way keep running.
+- If the app itself crashes, its services keep running and the app picks them up when it is reopened. After that it cannot tell a crash from a normal quit of those services, so it restarts that service either way.
+- Logs are in `~/Library/Logs/ListeningRoomConsole/`.
+- On a new Navidrome library, the app creates the account and gives it to Bridge. If Navidrome already has an account, enter it in Settings → Library.
+
+`:9876` remains available for debugging.
+
+## Audio Hijack session
+
+Today the Audio Hijack session starts `local-remote`. Advanced mode starts that process from this app instead. Edit the session once:
+
+1. Open the show session in Audio Hijack.
+2. Remove the Run Script / Launch action that starts `local-remote`.
+3. Leave capture, mix, encode, Now Playing, and recording blocks as they are.
+4. Start `Listening Room.app` before the show so it can launch `local-remote` if needed.
+
+Do not quit Audio Hijack to close the console. Quitting this app stops playback from Bridge.

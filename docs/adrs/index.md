@@ -84,12 +84,12 @@ This directory contains Architectural Decision Records (ADRs) for the Listening 
 | [0076](0076-admin-ui-code-splitting-for-non-admins.md) | Role-gated admin UI code splitting so non-admins do not download settings/config form | Accepted |
 | [0077](0077-bridge-composite-playback-controller.md) | Bridge composite playback controller and Mac daemon | Partially superseded by [0078](0078-spotify-web-playback-sdk-device.md) |
 | [0078](0078-spotify-web-playback-sdk-device.md) | Spotify Web Playback SDK device in bridge Chrome | Accepted |
-| [0079](0079-bridge-daemon-local-control-ui.md) | Bridge daemon local control UI (room discovery + config) | Partially superseded by [0084](0084-dj-mac-single-zip-supervised-bridge.md) and [0204](0204-device-trust-boundary.md) |
+| [0079](0079-bridge-daemon-local-control-ui.md) | Bridge daemon local control UI (room discovery + config) | Partially superseded by [0084](0084-dj-mac-single-zip-supervised-bridge.md), [0204](0204-device-trust-boundary.md), and [0275](0275-native-broadcast-console-runtime-modes.md) |
 | [0080](0080-now-playing-seek-and-volume-transport.md) | Now Playing seek and volume transport controls | Partially superseded by [0081](0081-volume-ui-via-volume-manager-plugin.md) |
 | [0081](0081-volume-ui-via-volume-manager-plugin.md) | Live volume UI via Volume Manager plugin | Accepted |
 | [0082](0082-media-bridge-link-via-redis-pubsub.md) | Media Bridge link via Redis Pub/Sub | Partially superseded by [0204](0204-device-trust-boundary.md) |
 | [0083](0083-media-bridge-connection-status-to-clients.md) | Media Bridge connection status to clients | Accepted |
-| [0084](0084-dj-mac-single-zip-supervised-bridge.md) | DJ Mac single-zip distribution with supervised Media Bridge | Partially superseded by [0204](0204-device-trust-boundary.md) (Redis URL injection) |
+| [0084](0084-dj-mac-single-zip-supervised-bridge.md) | DJ Mac single-zip distribution with supervised Media Bridge | Partially superseded by [0204](0204-device-trust-boundary.md) (Redis URL injection) and [0275](0275-native-broadcast-console-runtime-modes.md) (native app entrypoint) |
 | [0085](0085-multi-source-search-relevance-ranking.md) | Multi-source DJ search relevance ranking | Accepted |
 | [0086](0086-metadata-search-result-cache.md) | Metadata search result cache (SimpleCache + YouTube first) | Accepted |
 | [0087](0087-room-bridge-media-source-policy.md) | Room-level Media Bridge source policy (metadataSourceIds toggles) | Accepted |
@@ -214,7 +214,7 @@ This directory contains Architectural Decision Records (ADRs) for the Listening 
 | [0206](0206-skipper-persona-plugin.md) | Skipper persona plugin (delegated skip with a waiting track) | Partially superseded by [0210](0210-skipper-own-track-skip.md) (own-track skip) |
 | [0207](0207-single-adapter-bridge-module-instance.md) | One `@repo/adapter-bridge` module instance in the API (static imports only) | Accepted |
 | [0208](0208-round-robin-roster-opt-out-and-reset.md) | Round Robin roster opt-out and reset rounds | Accepted |
-| [0209](0209-segment-cue-delivery.md) | Segment cues fan out on the local device sockets and across API processes | Accepted |
+| [0209](0209-segment-cue-delivery.md) | Segment cues fan out on the local device sockets and across API processes | Partially superseded by [0279](0279-remove-segment-farrago-cues.md) |
 | [0210](0210-skipper-own-track-skip.md) | Skipper own-track skip (`skipOwnTracks` without persona) | Accepted |
 | [0211](0211-user-pause-and-play-start-hold.md) | User pause and play-start hold for app-controlled advance | Accepted |
 | [0212](0212-show-voicemail.md) | Show voicemail (anonymous recorder, segment role, bridge URL sidechain) | Accepted |
@@ -247,7 +247,7 @@ This directory contains Architectural Decision Records (ADRs) for the Listening 
 | [0239](0239-trip-conditions-and-key-items.md) | Trip conditions (`when` on outcomes, narrative cases, and shop offers; snapshot semantics; `ConditionFacts`) and trip key items (`map.keyItems`, `road-trip:key-{id}`, held by the van; `give-key`, `take-key`, `give-item` outcomes) | Partially superseded by [0245](0245-story-beats.md) (decision 11, first-match cases) |
 | [0240](0240-narrative-sound-effects.md) | Narrative sound effects (`narrativeSounds` on sites and the trip map; Game Studio CDN upload for mp3/wav/ogg) | Accepted |
 | [0241](0241-scheduler-voicemail-inbox.md) | Scheduler voicemail inbox (platform-admin REST list/hide, shared `@repo/voicemail-inbox`) | Accepted |
-| [0242](0242-segment-theme-audio.md) | Segment theme audio (public CDN `themeAudioUrl`, activation hook via bridge `playUrl` ducked sidechain) | Accepted |
+| [0242](0242-segment-theme-audio.md) | Segment theme audio (public CDN `themeAudioUrl`, activation hook via bridge `playUrl` ducked sidechain) | Partially superseded by [0279](0279-remove-segment-farrago-cues.md) |
 | [0243](0243-studio-navidrome-login.md) | Game Studio saves one Navidrome login in `studio-library.json`, edited from a header popover; env and daemon config remain the fallback (partially supersedes [0230](0230-studio-navidrome-snapshot.md)) | Accepted |
 | [0244](0244-trip-sim-rewind-and-auto-pace.md) | Trip simulator checkpoint rewind (`capture`/`restore`) and timed auto-play pace (`1x`–`8x`) on the sim page (amends [0221](0221-game-studio-trip-simulator.md)) | Accepted |
 | [0245](0245-story-beats.md) | Unified story beats (`beats`) on sites and events: arrival, elapsed minutes, and departure with `when`, `narrative`, and `outcomes` (partially supersedes [0228](0228-trip-events.md), [0232](0232-site-departure-outcomes.md), [0235](0235-site-departure-narrative.md), [0239](0239-trip-conditions-and-key-items.md)) | Accepted |
@@ -280,6 +280,11 @@ This directory contains Architectural Decision Records (ADRs) for the Listening 
 | [0272](0272-trip-summary-speech-quotes.md) | Trip summary spoken lines are blockquotes a page can render as portrait bubbles (amends [0219](0219-trip-timeline-room-export.md)) | Accepted |
 | [0273](0273-trip-summary-beat-timestamps.md) | Trip summary story-beat lines carry the fire clock (`at` on the line; amends [0256](0256-trip-history-dialogue.md) / [0272](0272-trip-summary-speech-quotes.md)) | Accepted |
 | [0274](0274-stop-challenges-and-queued-tracks.md) | Stop challenges and queued tracks (`challenge` / `enqueue` outcomes, `{ solved }` condition, challenge hold, chat solve in `transformChatMessage`; amends 0245, 0252, 0253) | Accepted |
+| [0275](0275-native-broadcast-console-runtime-modes.md) | Native broadcast console with Advanced and Simple runtime modes | Partially superseded by [0278](0278-optional-console-room-web-view.md) (room web view is optional) |
+| [0276](0276-self-signed-console-signing-identity.md) | Self-signed signing identity for the broadcast console | Accepted |
+| [0277](0277-console-google-signin-system-session.md) | Console Google sign-in uses the system authentication session and a one-time cookie handoff | Accepted |
+| [0278](0278-optional-console-room-web-view.md) | Console room web view is optional so the DJ Mac need not join as a listener | Accepted |
+| [0279](0279-remove-segment-farrago-cues.md) | local-remote no longer fires Farrago tiles from segments | Accepted |
 
 ## Creating a New ADR
 
