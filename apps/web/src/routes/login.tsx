@@ -16,13 +16,18 @@ import {
 import Layout from "../components/layout"
 import { authClient } from "@repo/auth/client"
 import { LuChrome } from "react-icons/lu"
+import { safeNextPath } from "../lib/safeNextPath"
 
 export const Route = createFileRoute("/login")({
+  validateSearch: (search: Record<string, unknown>): { next?: string } =>
+    typeof search.next === "string" ? { next: search.next } : {},
   component: LoginPage,
 })
 
 function LoginPage() {
   const navigate = useNavigate()
+  const { next } = Route.useSearch()
+  const nextPath = safeNextPath(next)
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
   const [error, setError] = useState<string | null>(null)
@@ -42,7 +47,7 @@ function LoginPage() {
     if (error) {
       setError(error.message ?? "Invalid email or password")
     } else {
-      navigate({ to: "/admin", replace: true })
+      navigate({ href: nextPath, replace: true })
     }
   }
 
@@ -50,7 +55,7 @@ function LoginPage() {
     await authClient.signIn.social({
       provider: "google",
       // Absolute URL: Better Auth baseURL is the API; relative paths would redirect to api.* .
-      callbackURL: `${window.location.origin}/admin`,
+      callbackURL: `${window.location.origin}${nextPath}`,
     })
   }
 
