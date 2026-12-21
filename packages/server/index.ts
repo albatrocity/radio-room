@@ -60,6 +60,7 @@ import {
   presignVoicemailHandler,
   completeVoicemailHandler,
 } from "./controllers/voicemailController"
+import { createConsoleAuthHandlers } from "./controllers/consoleAuthController"
 import { getTrackStatsHandler } from "./controllers/trackStatsController"
 import { getPublicReadyShowById, getPublicReadyShows } from "./routes/publicSchedulingRoutes"
 import { createSchedulingRouter, getSchedulingShowByIdHandler } from "./routes/schedulingRouter"
@@ -228,6 +229,11 @@ export class RadioRoomServer {
       )
       // 1 MB so an 800 KB trip map JSON body is accepted (ADR 0215 / 0263).
       .use(express.json({ limit: "1mb" }))
+    const consoleAuth = createConsoleAuthHandlers(this.context)
+    this.app.post("/api/console-auth/handoff", requireAdmin ?? noopMiddleware, consoleAuth.handoff)
+    this.app.post("/api/console-auth/redeem", consoleAuth.redeem)
+    this.app.get("/api/console-auth/services", requireAdmin ?? noopMiddleware, consoleAuth.services)
+    this.app
       .get("/me", me)
       .get("/rooms/", requireAdmin ?? noopMiddleware, findRooms)
       .get("/rooms/all", findAllRooms)
