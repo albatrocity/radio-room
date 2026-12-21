@@ -2,7 +2,6 @@
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
 
@@ -297,13 +296,6 @@ pub struct OscFeature {
     /// UDP port (must match listener, e.g. Farrago OSC Input).
     #[serde(default)]
     pub port: u16,
-    /// Map segment id → full OSC path (e.g. `/set/selected/tile/0/0/play`).
-    #[serde(default)]
-    pub segment_map: HashMap<String, String>,
-    /// Extra numeric arguments. Farrago `/play` and `/select` are sent as one
-    /// OSC integer (`1` when this list is empty). Other paths stay float32.
-    #[serde(default)]
-    pub default_args: Vec<f32>,
 }
 
 fn default_osc_host() -> String {
@@ -316,8 +308,6 @@ impl Default for OscFeature {
             enabled: false,
             host: default_osc_host(),
             port: 0,
-            segment_map: HashMap::new(),
-            default_args: Vec::new(),
         }
     }
 }
@@ -335,17 +325,6 @@ impl Default for Config {
     }
 }
 
-fn validate_osc_address(path: &str) -> Result<()> {
-    let t = path.trim();
-    if t.is_empty() {
-        anyhow::bail!("OSC address must be non-empty");
-    }
-    if !t.starts_with('/') {
-        anyhow::bail!("OSC address must start with '/': {path:?}");
-    }
-    Ok(())
-}
-
 impl Config {
     pub fn validate(&self) -> Result<()> {
         let o = &self.features.osc;
@@ -355,10 +334,6 @@ impl Config {
             }
             if o.host.trim().is_empty() {
                 anyhow::bail!("features.osc.host must be set when OSC is enabled");
-            }
-            for (seg, path) in &o.segment_map {
-                validate_osc_address(path)
-                    .with_context(|| format!("invalid OSC path for segment {seg}"))?;
             }
         }
         let sb = &self.features.soundboard;
@@ -484,5 +459,32 @@ mod tests {
         let a = DuckingFeature::default();
         let b = a.clone();
         assert_eq!(a, b);
+    }
+
+    #[test]
+    fn config_with_removed_segment_map_still_loads() {
+        let cfg: OscFeature = serde_json::from_str(
+            r#"{"enabled":true,"port":8090,"segmentMap":{"4":"/set/0/tile/0/0/play"},"defaultArgs":[1.0]}"#,
+        )
+        .expect("older config");
+        assert_eq!(cfg.port, 8090);
+    }
+
+    #[test]
+    fn validate_soundboard_requires_osc() {
+        let mut cfg = Config::default();
+        cfg.features.soundboard.enabled = true;
+        cfg.features.soundboard.osc_listen_port = 9877;
+        assert!(cfg.validate().is_err());
+    }
+
+    #[test]
+    fn validate_soundboard_ok_when_osc_enabled() {
+        let mut cfg = Config::default();
+        cfg.features.osc.enabled = true;
+        cfg.features.osc.port = 8000;
+        cfg.features.soundboard.enabled = true;
+        cfg.features.soundboard.osc_listen_port = 9877;
+        assert!(cfg.validate().is_ok());
     }
 }

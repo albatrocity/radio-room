@@ -3,7 +3,6 @@ use crate::config::Config;
 use crate::ducking::DuckingSupervisor;
 use crate::farrago::{FarragoBoard, FarragoBoardSnapshot};
 use rosc::OscType;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock};
 use tokio::sync::{broadcast, Notify};
 
@@ -18,15 +17,9 @@ pub struct NowPlayingSnapshot {
 
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct StatusSnapshot {
-    pub segment_socket_connected: bool,
-    pub segment_socket_last_error: Option<String>,
-    pub last_channel: Option<String>,
-    pub last_payload_preview: Option<String>,
-    pub last_osc_address: Option<String>,
-    pub last_osc_error: Option<String>,
-    pub last_osc_at_ms: Option<u128>,
-    pub last_segment_note: Option<String>,
     pub last_farrago_ping_at_ms: Option<u128>,
+    /// Last OSC message received from Farrago. A ping only proves that a datagram was sent.
+    pub last_farrago_message_at_ms: Option<u128>,
     pub now_playing: NowPlayingSnapshot,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bridge: Option<BridgeSupervisorSnapshot>,
@@ -34,15 +27,8 @@ pub struct StatusSnapshot {
 
 pub struct AppState {
     pub config: RwLock<Config>,
-    pub segment_socket_connected: AtomicBool,
-    pub segment_socket_last_error: RwLock<Option<String>>,
-    pub last_channel: RwLock<Option<String>>,
-    pub last_payload_preview: RwLock<Option<String>>,
-    pub last_osc_address: RwLock<Option<String>>,
-    pub last_osc_error: RwLock<Option<String>>,
-    pub last_osc_at_ms: RwLock<Option<u128>>,
-    pub last_segment_note: RwLock<Option<String>>,
     pub last_farrago_ping_at_ms: RwLock<Option<u128>>,
+    pub last_farrago_message_at_ms: RwLock<Option<u128>>,
     pub farrago_board: RwLock<FarragoBoard>,
     pub reconnect: Notify,
     /// Wake bridge supervisor after config changes (enable/disable/paths).
@@ -67,15 +53,8 @@ impl AppState {
         let (board_tx, _) = broadcast::channel(64);
         Self {
             config: RwLock::new(cfg),
-            segment_socket_connected: AtomicBool::new(false),
-            segment_socket_last_error: RwLock::new(None),
-            last_channel: RwLock::new(None),
-            last_payload_preview: RwLock::new(None),
-            last_osc_address: RwLock::new(None),
-            last_osc_error: RwLock::new(None),
-            last_osc_at_ms: RwLock::new(None),
-            last_segment_note: RwLock::new(None),
             last_farrago_ping_at_ms: RwLock::new(None),
+            last_farrago_message_at_ms: RwLock::new(None),
             farrago_board: RwLock::new(FarragoBoard::default()),
             reconnect: Notify::new(),
             bridge_apply: Notify::new(),
@@ -93,24 +72,13 @@ impl AppState {
 
     pub fn snapshot(&self) -> StatusSnapshot {
         StatusSnapshot {
-            segment_socket_connected: self.segment_socket_connected.load(Ordering::SeqCst),
-            segment_socket_last_error: self
-                .segment_socket_last_error
-                .read()
-                .ok()
-                .and_then(|g| g.clone()),
-            last_channel: self.last_channel.read().ok().and_then(|g| g.clone()),
-            last_payload_preview: self
-                .last_payload_preview
-                .read()
-                .ok()
-                .and_then(|g| g.clone()),
-            last_osc_address: self.last_osc_address.read().ok().and_then(|g| g.clone()),
-            last_osc_error: self.last_osc_error.read().ok().and_then(|g| g.clone()),
-            last_osc_at_ms: self.last_osc_at_ms.read().ok().and_then(|g| *g),
-            last_segment_note: self.last_segment_note.read().ok().and_then(|g| g.clone()),
             last_farrago_ping_at_ms: self
                 .last_farrago_ping_at_ms
+                .read()
+                .ok()
+                .and_then(|g| *g),
+            last_farrago_message_at_ms: self
+                .last_farrago_message_at_ms
                 .read()
                 .ok()
                 .and_then(|g| *g),
@@ -133,58 +101,17 @@ impl AppState {
         snap
     }
 
-    pub fn set_segment_socket_connected(&self, ok: bool) {
-        self.segment_socket_connected.store(ok, Ordering::SeqCst);
-    }
-
-    pub fn set_segment_note(&self, note: impl Into<String>) {
-        if let Ok(mut w) = self.last_segment_note.write() {
-            *w = Some(note.into());
-        }
-    }
-
-    pub fn set_segment_socket_error(&self, msg: Option<String>) {
-        if let Ok(mut w) = self.segment_socket_last_error.write() {
-            *w = msg;
-        }
-    }
-
-    pub fn record_incoming(&self, channel: &str, payload: &str) {
-        let prev = payload.chars().take(200).collect::<String>();
-        if let Ok(mut w) = self.last_channel.write() {
-            *w = Some(channel.to_string());
-        }
-        if let Ok(mut w) = self.last_payload_preview.write() {
-            *w = Some(prev);
-        }
-    }
-
-    pub fn record_osc_ok(&self, address: &str) {
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_millis())
-            .unwrap_or(0);
-        if let Ok(mut w) = self.last_osc_address.write() {
-            *w = Some(address.to_string());
-        }
-        if let Ok(mut w) = self.last_osc_error.write() {
-            *w = None;
-        }
-        if let Ok(mut w) = self.last_osc_at_ms.write() {
-            *w = Some(now);
-        }
-    }
-
-    pub fn record_osc_error(&self, err: String) {
-        if let Ok(mut w) = self.last_osc_error.write() {
-            *w = Some(err);
-        }
-    }
-
     /// Apply one OSC message to the Farrago board model and notify WS clients.
     pub fn apply_farrago_osc(&self, addr: &str, args: &[OscType]) {
         if let Ok(mut w) = self.farrago_board.write() {
             w.apply_message(addr, args);
+        }
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or(0);
+        if let Ok(mut w) = self.last_farrago_message_at_ms.write() {
+            *w = Some(now);
         }
         let _ = self.board_changed.send(());
     }
@@ -228,3 +155,17 @@ impl AppState {
 }
 
 pub type SharedState = Arc<AppState>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_received_message_counts_as_hearing_from_farrago() {
+        let state = AppState::new(Config::default());
+        state.record_farrago_ping();
+        assert!(state.snapshot().last_farrago_message_at_ms.is_none());
+        state.apply_farrago_osc("/set/0/tile/0/0/title", &[]);
+        assert!(state.snapshot().last_farrago_message_at_ms.is_some());
+    }
+}

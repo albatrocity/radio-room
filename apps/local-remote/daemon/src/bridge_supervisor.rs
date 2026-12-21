@@ -13,6 +13,9 @@ use tokio::process::{Child, Command};
 use tokio::sync::Mutex;
 use tracing::{info, warn};
 
+/// How long Bridge gets to disconnect and close its players before it is killed.
+const STOP_GRACE: Duration = Duration::from_secs(6);
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BridgeSupervisorSnapshot {
@@ -63,8 +66,14 @@ impl BridgeSupervisor {
         self.stop_requested.store(true, Ordering::SeqCst);
         let mut guard = self.child.lock().await;
         if let Some(mut child) = guard.take() {
-            let _ = child.kill().await;
-            let _ = child.wait().await;
+            // Ask first: Bridge stops its mpv and Chrome processes on SIGTERM. SIGKILL would leave them behind.
+            if let Some(pid) = child.id() {
+                unsafe { libc::kill(pid as libc::pid_t, libc::SIGTERM) };
+            }
+            if tokio::time::timeout(STOP_GRACE, child.wait()).await.is_err() {
+                warn!("bridge-daemon child did not stop in time; killing it");
+                let _ = child.kill().await;
+            }
             info!("bridge-daemon child stopped");
         }
         self.running.store(false, Ordering::SeqCst);

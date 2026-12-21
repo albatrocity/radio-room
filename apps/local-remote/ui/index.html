@@ -141,35 +141,6 @@
         opacity: 0.55;
         pointer-events: none;
       }
-      .maps {
-        margin-top: 0.5rem;
-      }
-      .map-row {
-        display: flex;
-        gap: 0.5rem;
-        margin-bottom: 0.35rem;
-        align-items: center;
-      }
-      .map-row input.seg {
-        max-width: 8rem;
-      }
-      .map-row .tile-picker-wrap {
-        flex: 1;
-        min-width: 8rem;
-        max-width: 22rem;
-        display: flex;
-        flex-direction: column;
-        gap: 0.25rem;
-      }
-      .map-row .tile-picker-wrap select,
-      .map-row .tile-picker-wrap input {
-        width: 100%;
-        box-sizing: border-box;
-        padding: 0.45rem 0.5rem;
-      }
-      .map-row button.test {
-        flex-shrink: 0;
-      }
       .err {
         color: #c33;
         margin-top: 0.5rem;
@@ -178,43 +149,6 @@
         font-size: 0.9rem;
         opacity: 0.85;
         margin: 0.25rem 0 0.5rem;
-      }
-      .segment-pick-list {
-        margin: 0.5rem 0 0;
-        padding: 0;
-        list-style: none;
-        max-width: 36rem;
-      }
-      .segment-pick-list li {
-        margin-bottom: 0.35rem;
-      }
-      .segment-pick-list button {
-        width: 100%;
-        text-align: left;
-        font: inherit;
-        padding: 0.4rem 0.5rem;
-        border: 1px solid #8884;
-        border-radius: 6px;
-        background: #8881;
-        cursor: pointer;
-      }
-      .segment-pick-list button:hover {
-        background: #8883;
-      }
-      .segment-pick-list button:focus {
-        outline: 2px solid highlight;
-      }
-      .segment-pick-list .meta {
-        display: block;
-        font-size: 0.8rem;
-        opacity: 0.8;
-        font-family: ui-monospace, monospace;
-        margin-top: 0.15rem;
-      }
-      .map-row.map-row--highlight {
-        outline: 2px solid #48c;
-        border-radius: 4px;
-        padding: 2px;
       }
     </style>
   </head>
@@ -231,8 +165,8 @@
       <label for="redisUrl">Redis URL (unused)</label>
       <input id="redisUrl" type="text" autocomplete="off" />
       <p class="hint">
-        Kept so older config files still load. This process does not open Redis. Now playing and
-        segment cues use the platform API below.
+        Kept so older config files still load. This process does not open Redis. Now playing
+        uses the platform API below.
       </p>
 
       <label for="deviceIngressSecret">Device ingress secret</label>
@@ -244,12 +178,12 @@
 
       <label for="roomId">Room ID</label>
       <input id="roomId" type="text" autocomplete="off" />
-      <p class="hint">Required. The device socket watches this room for segment activation.</p>
+      <p class="hint">The room Media Bridge auto-connects to, and the room now playing is reported for.</p>
 
       <label for="httpListen">HTTP listen (restart app to apply)</label>
       <input id="httpListen" type="text" autocomplete="off" />
 
-      <label for="platformApiBaseUrl">Platform API URL (scheduling picks)</label>
+      <label for="platformApiBaseUrl">Platform API URL</label>
       <input
         id="platformApiBaseUrl"
         type="text"
@@ -257,35 +191,12 @@
         placeholder="http://127.0.0.1:3000"
       />
       <p class="hint">
-        Used for <strong>Fetch ready shows</strong>, the segment socket, and now playing. The platform exposes read-only
-        <code>/api/public/scheduling/*</code> endpoints (no login). Production API must allow this
-        origin in CORS (see <code>LOCAL_REMOTE_URL</code> if you change HTTP listen).
+        Used for now playing and passed to the bridge child.
       </p>
     </fieldset>
 
     <fieldset>
-      <legend>Pick segments (ready shows)</legend>
-      <p class="hint">
-        Fetches <strong>ready</strong> shows via the platform’s public scheduling API (no login), then
-        loads segment names. Click a segment to add an OSC mapping row (the segment id is what the
-        segment socket sends). Requests use whatever is currently in
-        <strong>Platform API URL</strong> above.
-      </p>
-      <div class="row">
-        <button type="button" id="fetchReadyShows">Fetch ready shows</button>
-      </div>
-      <label for="schedulingShowSelect">Show</label>
-      <select id="schedulingShowSelect" aria-label="Ready show">
-        <option value="">— Fetch shows first —</option>
-      </select>
-      <label>Segments</label>
-      <ul class="segment-pick-list" id="segmentPickList" hidden aria-live="polite"></ul>
-      <p class="hint" id="schedulingPickerHint" style="margin-top: 0.5rem"></p>
-    </fieldset>
-
-    <fieldset>
-      <legend>OSC (active segment)</legend>
-      <p id="segmentCue" class="hint" aria-live="polite">Segment socket: checking…</p>
+      <legend>Farrago OSC</legend>
       <div class="row">
         <input id="oscEnabled" type="checkbox" />
         <label for="oscEnabled" style="margin: 0">Enabled</label>
@@ -313,26 +224,6 @@
         an integer <code>1</code> (a float is ignored). No save required for this button.
       </p>
 
-      <label for="defaultArgs">Default OSC arguments (comma-separated numbers)</label>
-      <input id="defaultArgs" type="text" placeholder="leave empty for play = 1" />
-      <p class="hint">
-        <code>/play</code> and <code>/select</code> are sent as one OSC integer
-        (<code>1</code> when this is empty, <code>0</code> to force off). Other paths are sent as float32.
-      </p>
-
-      <label>Segment ID → Farrago tile</label>
-      <p class="hint">
-        Select a Farrago tile from the dropdown, or choose <strong>Custom path…</strong> for manual OSC entry.
-        Use <strong>Test</strong> to send that path immediately.
-        <strong>Save &amp; apply</strong> before a live activation: the segment cue uses the saved map, not the
-        unsaved row. Activating a segment plays its tile again, including the one already on.
-        <strong>Refresh tiles</strong> fetches the latest tile list from Farrago.
-      </p>
-      <div class="maps" id="segmentMap"></div>
-      <div class="row">
-        <button type="button" id="addMapRow">Add mapping</button>
-        <button type="button" id="refreshTiles">Refresh tiles</button>
-      </div>
     </fieldset>
 
     <fieldset>
@@ -626,218 +517,6 @@
     <script>
       const $ = (id) => document.getElementById(id);
 
-      const DEFAULT_PLATFORM_API = "http://127.0.0.1:3000";
-
-      function normalizeApiBase(raw) {
-        let s = String(raw || "").trim();
-        while (s.endsWith("/")) s = s.slice(0, -1);
-        return s;
-      }
-
-      function effectiveApiBase() {
-        return normalizeApiBase($("platformApiBaseUrl").value) || DEFAULT_PLATFORM_API;
-      }
-
-      let cachedBoardState = null;
-
-      function tileOscPath(tile) {
-        return "/set/" + tile.setIndex + "/tile/" + tile.x + "/" + tile.y + "/play";
-      }
-
-      function tileLabel(tile) {
-        const parts = [];
-        if (tile.emoji) parts.push(tile.emoji);
-        parts.push(tile.title || "Tile " + tile.x + "," + tile.y);
-        return parts.join(" ");
-      }
-
-      function populateTilePicker(selectEl, currentPath) {
-        selectEl.innerHTML = "";
-        selectEl.appendChild(new Option("— Select a tile —", ""));
-        const sets = cachedBoardState?.sets || [];
-        for (const set of sets) {
-          const tiles = (set.tiles || []).filter(function (t) { return t.title; });
-          if (tiles.length === 0) continue;
-          const group = document.createElement("optgroup");
-          group.label = "Set " + (set.setIndex + 1);
-          for (const t of tiles) {
-            group.appendChild(new Option(tileLabel(t), tileOscPath(t)));
-          }
-          selectEl.appendChild(group);
-        }
-        selectEl.appendChild(new Option("Custom path…", "__custom__"));
-        if (currentPath && currentPath !== "__custom__") {
-          const match = Array.from(selectEl.options).some(function (o) {
-            return o.value === currentPath;
-          });
-          selectEl.value = match ? currentPath : "__custom__";
-        }
-      }
-
-      function getRowPath(row) {
-        const select = row.querySelector(".tile-picker");
-        if (select && select.value && select.value !== "__custom__") return select.value;
-        const custom = row.querySelector(".path-custom");
-        return custom ? custom.value.trim() : "";
-      }
-
-      function syncCustomVisibility(row) {
-        const select = row.querySelector(".tile-picker");
-        const custom = row.querySelector(".path-custom");
-        if (!select || !custom) return;
-        var isCustom = select.value === "__custom__";
-        custom.hidden = !isCustom;
-        if (isCustom && !custom.value) custom.focus();
-      }
-
-      function rebuildAllTilePickers() {
-        for (const row of $("segmentMap").querySelectorAll(".map-row")) {
-          const select = row.querySelector(".tile-picker");
-          const custom = row.querySelector(".path-custom");
-          if (!select) continue;
-          const currentPath = getRowPath(row);
-          populateTilePicker(select, currentPath);
-          if (select.value === "__custom__") {
-            custom.value = currentPath;
-            custom.hidden = false;
-          } else {
-            custom.hidden = true;
-          }
-        }
-      }
-
-      async function fetchFarragoTiles() {
-        try {
-          const r = await fetch("/api/soundboard/state");
-          if (!r.ok) { cachedBoardState = null; return; }
-          cachedBoardState = await r.json();
-        } catch { cachedBoardState = null; }
-        rebuildAllTilePickers();
-      }
-
-      async function pingAndFetchTiles() {
-        try { await fetch("/api/soundboard/ping", { method: "POST" }); } catch {}
-        await new Promise(function (r) { setTimeout(r, 600); });
-        await fetchFarragoTiles();
-      }
-
-      function clearMapRowHighlight() {
-        for (const row of $("segmentMap").querySelectorAll(".map-row--highlight")) {
-          row.classList.remove("map-row--highlight");
-        }
-      }
-
-      function createMapRowEl(segId, path) {
-        const row = document.createElement("div");
-        row.className = "map-row";
-
-        const segInput = document.createElement("input");
-        segInput.className = "seg";
-        segInput.type = "text";
-        segInput.placeholder = "segment id";
-        segInput.value = segId;
-
-        const arrow = document.createElement("span");
-        arrow.textContent = "→";
-
-        const wrap = document.createElement("div");
-        wrap.className = "tile-picker-wrap";
-
-        const select = document.createElement("select");
-        select.className = "tile-picker";
-        populateTilePicker(select, path);
-
-        const customInput = document.createElement("input");
-        customInput.className = "path-custom";
-        customInput.type = "text";
-        customInput.placeholder = "/set/selected/tile/0/0/play";
-        if (select.value === "__custom__" && path) customInput.value = path;
-        customInput.hidden = select.value !== "__custom__";
-
-        select.onchange = function () { syncCustomVisibility(row); };
-
-        wrap.append(select, customInput);
-
-        const testBtn = document.createElement("button");
-        testBtn.type = "button";
-        testBtn.className = "test-osc";
-        testBtn.textContent = "Test";
-
-        const rmBtn = document.createElement("button");
-        rmBtn.type = "button";
-        rmBtn.className = "rm";
-        rmBtn.textContent = "Remove";
-        rmBtn.onclick = function () { row.remove(); clearMapRowHighlight(); };
-
-        row.append(segInput, arrow, wrap, testBtn, rmBtn);
-        return row;
-      }
-
-      function segmentMapRows(container, mapObj) {
-        container.innerHTML = "";
-        const entries = Object.entries(mapObj || {});
-        if (entries.length === 0) entries.push(["", ""]);
-        for (const [k, v] of entries) {
-          container.appendChild(createMapRowEl(k, v));
-        }
-      }
-
-      function findMapRowBySegmentId(segmentId) {
-        const want = segmentId.trim();
-        if (!want) return null;
-        for (const row of $("segmentMap").querySelectorAll(".map-row")) {
-          if (row.querySelector(".seg").value.trim() === want) return row;
-        }
-        return null;
-      }
-
-      function addOrFocusSegmentMapping(segmentId) {
-        const id = String(segmentId || "").trim();
-        if (!id) return;
-        clearMapRowHighlight();
-        const existing = findMapRowBySegmentId(id);
-        if (existing) {
-          existing.classList.add("map-row--highlight");
-          existing.querySelector(".tile-picker").focus();
-          existing.scrollIntoView({ block: "nearest", behavior: "smooth" });
-          return;
-        }
-        const row = createMapRowEl(id, "");
-        $("segmentMap").appendChild(row);
-        row.classList.add("map-row--highlight");
-        row.querySelector(".tile-picker").focus();
-        row.scrollIntoView({ block: "nearest", behavior: "smooth" });
-      }
-
-      function readSegmentMap(container) {
-        const out = {};
-        for (const row of container.querySelectorAll(".map-row")) {
-          const k = row.querySelector(".seg").value.trim();
-          const v = getRowPath(row);
-          if (k && v) out[k] = v;
-        }
-        return out;
-      }
-
-      function parseDefaultArgs(str) {
-        const t = str.trim();
-        if (!t) return [];
-        return t
-          .split(",")
-          .map((s) => s.trim())
-          .filter(Boolean)
-          .map((s) => {
-            const n = Number(s);
-            if (Number.isNaN(n)) throw new Error("Invalid default arg: " + s);
-            return n;
-          });
-      }
-
-      function defaultArgsToString(arr) {
-        if (!arr || !arr.length) return "";
-        return arr.join(", ");
-      }
-
       function syncBridgeUiState() {
         const on = $("bridgeEnabled").checked;
         $("bridgePanels").dataset.disabled = on ? "false" : "true";
@@ -859,8 +538,6 @@
         $("oscEnabled").checked = !!c.features?.osc?.enabled;
         $("oscHost").value = c.features?.osc?.host || "127.0.0.1";
         $("oscPort").value = c.features?.osc?.port != null ? String(c.features.osc.port) : "";
-        $("defaultArgs").value = defaultArgsToString(c.features?.osc?.defaultArgs);
-        segmentMapRows($("segmentMap"), c.features?.osc?.segmentMap || {});
         $("soundboardEnabled").checked = !!c.features?.soundboard?.enabled;
         $("soundboardOscListenPort").value =
           c.features?.soundboard?.oscListenPort != null
@@ -905,8 +582,6 @@
         c.features.osc.host = $("oscHost").value.trim() || "127.0.0.1";
         const p = Number($("oscPort").value);
         c.features.osc.port = Number.isFinite(p) ? p : 0;
-        c.features.osc.defaultArgs = parseDefaultArgs($("defaultArgs").value);
-        c.features.osc.segmentMap = readSegmentMap($("segmentMap"));
         c.features.soundboard = c.features.soundboard || {};
         c.features.soundboard.enabled = $("soundboardEnabled").checked;
         const sbp = Number($("soundboardOscListenPort").value);
@@ -1281,16 +956,6 @@
           const r = await fetch("/api/status");
           const s = await r.json();
           $("status").textContent = JSON.stringify(s, null, 2);
-          const cue = $("segmentCue");
-          if (cue) {
-            const connected = !!s.segment_socket_connected;
-            const err = s.segment_socket_last_error ? " " + s.segment_socket_last_error + "." : "";
-            const note = s.last_segment_note
-              ? " Last cue: " + s.last_segment_note
-              : " No segment cue yet.";
-            cue.textContent =
-              "Segment socket: " + (connected ? "connected." : "not connected." + err) + note;
-          }
           const br = s.bridge;
           if (br) {
             $("bridgeSupervisorStatus").textContent =
@@ -1444,109 +1109,6 @@
           .catch((e) => setBridgeMsg(e.message || String(e), false));
       };
 
-      function setSchedulingHint(text, isError) {
-        const el = $("schedulingPickerHint");
-        el.textContent = text || "";
-        el.style.color = isError ? "#c33" : "";
-      }
-
-      async function fetchReadyShowsList() {
-        setSchedulingHint("");
-        $("msg").textContent = "";
-        const sel = $("schedulingShowSelect");
-        const list = $("segmentPickList");
-        list.innerHTML = "";
-        list.hidden = true;
-        sel.innerHTML = '<option value="">— Loading… —</option>';
-        try {
-          const base = effectiveApiBase();
-          const r = await fetch(`${base}/api/public/scheduling/ready-shows`);
-          const text = await r.text();
-          if (!r.ok) {
-            sel.innerHTML = '<option value="">— Error —</option>';
-            setSchedulingHint("Failed to list shows: " + (text || r.statusText), true);
-            return;
-          }
-          const data = JSON.parse(text);
-          const shows = data.shows || [];
-          sel.innerHTML = "";
-          if (shows.length === 0) {
-            sel.innerHTML = '<option value="">— No ready shows —</option>';
-            setSchedulingHint("No shows in ready state.");
-            return;
-          }
-          sel.appendChild(new Option("— Select a show —", ""));
-          for (const sh of shows) {
-            const start = sh.startTime
-              ? new Date(sh.startTime).toLocaleString(undefined, {
-                  dateStyle: "medium",
-                  timeStyle: "short",
-                })
-              : "";
-            const label = [sh.title || "(untitled)", start].filter(Boolean).join(" · ");
-            sel.appendChild(new Option(label, sh.id));
-          }
-          setSchedulingHint(`Loaded ${shows.length} ready show(s). Select one to list segments.`);
-        } catch (e) {
-          sel.innerHTML = '<option value="">— Error —</option>';
-          setSchedulingHint(String(e.message || e), true);
-        }
-      }
-
-      async function loadShowSegments(showId) {
-        const list = $("segmentPickList");
-        list.innerHTML = "";
-        list.hidden = true;
-        setSchedulingHint("");
-        if (!showId) return;
-        try {
-          const base = effectiveApiBase();
-          const r = await fetch(
-            `${base}/api/public/scheduling/shows/${encodeURIComponent(showId)}`,
-          );
-          const text = await r.text();
-          if (!r.ok) {
-            setSchedulingHint("Failed to load show: " + (text || r.statusText), true);
-            return;
-          }
-          const data = JSON.parse(text);
-          const show = data.show;
-          const segments = show?.segments || [];
-          if (segments.length === 0) {
-            setSchedulingHint("This show has no segments.");
-            return;
-          }
-          for (const row of segments) {
-            const seg = row.segment || {};
-            const segmentId = row.segmentId || seg.id;
-            const title = seg.title || segmentId || "(segment)";
-            const li = document.createElement("li");
-            const btn = document.createElement("button");
-            btn.type = "button";
-            const titleEl = document.createElement("span");
-            titleEl.textContent = title;
-            const metaEl = document.createElement("span");
-            metaEl.className = "meta";
-            metaEl.textContent = segmentId || "";
-            btn.appendChild(titleEl);
-            btn.appendChild(metaEl);
-            btn.onclick = () => addOrFocusSegmentMapping(segmentId);
-            li.appendChild(btn);
-            list.appendChild(li);
-          }
-          list.hidden = false;
-          setSchedulingHint("Click a segment to add a mapping row (or focus an existing one).");
-        } catch (e) {
-          setSchedulingHint(String(e.message || e), true);
-        }
-      }
-
-      $("fetchReadyShows").onclick = fetchReadyShowsList;
-
-      $("schedulingShowSelect").onchange = () => {
-        loadShowSegments($("schedulingShowSelect").value);
-      };
-
       async function postOscTestAndShowMessage(body, errorPrefix) {
         $("msg").textContent = "Sending test…";
         try {
@@ -1605,61 +1167,7 @@
         );
       };
 
-      $("segmentMap").addEventListener("click", async (e) => {
-        const testBtn = e.target.closest("button.test-osc");
-        if (!testBtn || !$("segmentMap").contains(testBtn)) return;
-        e.preventDefault();
-        const row = testBtn.closest(".map-row");
-        if (!row) return;
-        $("msg").textContent = "";
-        const hp = oscHostPortOrError();
-        if (hp.error) {
-          $("msg").textContent = hp.error;
-          return;
-        }
-        const address = getRowPath(row);
-        if (!address) {
-          $("msg").textContent = "Select a tile or enter an OSC path in this row before testing.";
-          return;
-        }
-        if (!address.startsWith("/")) {
-          $("msg").textContent = "OSC path must start with /.";
-          return;
-        }
-        let args;
-        try {
-          args = parseDefaultArgs($("defaultArgs").value);
-        } catch (err) {
-          $("msg").textContent = String(err.message || err);
-          return;
-        }
-        await postOscTestAndShowMessage(
-          {
-            host: hp.host,
-            port: hp.port,
-            address,
-            args,
-            waitForReply: true,
-            replyTimeoutMs: 500,
-          },
-          "OSC path test failed: "
-        );
-      });
-
-      $("addMapRow").onclick = () => {
-        clearMapRowHighlight();
-        $("segmentMap").appendChild(createMapRowEl("", ""));
-      };
-
-      $("refreshTiles").onclick = async () => {
-        $("refreshTiles").disabled = true;
-        $("refreshTiles").textContent = "Loading…";
-        await pingAndFetchTiles();
-        $("refreshTiles").disabled = false;
-        $("refreshTiles").textContent = "Refresh tiles";
-      };
-
-      reload().then(() => fetchFarragoTiles());
+      reload();
       setInterval(refreshStatus, 1500);
       setInterval(refreshDuckingStatus, 100);
     </script>

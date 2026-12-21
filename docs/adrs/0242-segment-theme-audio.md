@@ -1,7 +1,7 @@
 # 0242. Segment theme audio
 
 **Date:** 2026-12-02
-**Status:** Accepted
+**Status:** Partially superseded by [0279](0279-remove-segment-farrago-cues.md) (decision 3: the Farrago segment map is gone)
 
 ## Context
 
