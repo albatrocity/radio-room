@@ -40,6 +40,11 @@ final class AppModel: ObservableObject {
     @Published var nowPlaying = NowPlayingStatus(title: "", artist: "")
     @Published var libraryScan: NavidromeClient.Scan?
     @Published var libraryError = ""
+    /// Set when Setup has to ask for the Navidrome login, with what was typed there.
+    @Published var libraryLoginNeeded: NavidromeClient.LoginNeeded?
+    @Published var libraryLogin = NavidromeClient.Account(username: "", password: "")
+    /// A typed login that Navidrome accepted, until Bridge has it.
+    var acceptedLibraryLogin: NavidromeClient.Account?
     /// Nil when nothing this Mac plays needs mpv.
     @Published var mpvCheck: HealthItem?
     @Published var sources: [String] = []

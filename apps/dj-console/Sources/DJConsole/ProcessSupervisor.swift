@@ -37,6 +37,8 @@ final class ProcessSupervisor {
 
     /// Set once the app is quitting, so nothing is restarted or started after that.
     private var stopping = false
+    /// The folder Navidrome was started with, when this run started it.
+    private var navidromeFolder: String?
     private var watchers: [ManagedService: DispatchSourceProcess] = [:]
     private let recordURL = ConfigStore.directory.appendingPathComponent("services.json")
     private let logDirectory = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0]
@@ -77,7 +79,13 @@ final class ProcessSupervisor {
             throw APIError.message("The Navidrome URL needs a port")
         }
         let ping = base.appendingPathComponent("ping")
-        if await LocalClient.reachable(ping) { return }
+        if await LocalClient.reachable(ping) {
+            // Navidrome only reads its music folder at launch.
+            guard watchers[.navidrome] != nil, let folder = navidromeFolder, folder != config.musicFolder,
+                  FileManager.default.fileExists(atPath: config.musicFolder)
+            else { return }
+            try await stopNavidrome()
+        }
         let binary = config.resolvedNavidromeBinary
         guard FileManager.default.isExecutableFile(atPath: binary) else {
             throw APIError.message("Navidrome was not found. Set its path in Settings → Advanced.")
@@ -98,7 +106,19 @@ final class ProcessSupervisor {
             ],
             cwd: config.navidromeDataFolder
         )
+        navidromeFolder = config.musicFolder
         try await waitUntilReachable(ping, service: .navidrome)
+    }
+
+    private func stopNavidrome() async throws {
+        let name = ManagedService.navidrome.rawValue
+        guard let child = loadRecord()[name], Self.path(of: child.pid) == child.path else { return }
+        kill(child.pid, SIGTERM)
+        for _ in 0..<50 {
+            if watchers[.navidrome] == nil { return }
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+        throw APIError.message("Navidrome did not stop, so it still uses the old music folder")
     }
 
     /// The services this app started, in this run or an earlier one, that are still running.

@@ -31,6 +31,12 @@ final class ServiceTests: XCTestCase {
         XCTAssertTrue(limit.allow(at: start.addingTimeInterval(301)))
     }
 
+    func testNavidromePageSaysWhetherItHasAnAccount() {
+        XCTAssertEqual(NavidromeClient.parseHasAccount(#"{\"firstTime\":true,\"x\":1}"#), false)
+        XCTAssertEqual(NavidromeClient.parseHasAccount(#"{\"firstTime\":false,\"x\":1}"#), true)
+        XCTAssertNil(NavidromeClient.parseHasAccount("<html></html>"))
+    }
+
     func testNavidromeScanStatus() throws {
         let ok: [String: Any] = ["subsonic-response": ["status": "ok", "scanStatus": ["scanning": true, "count": 12]] as [String: Any]]
         XCTAssertEqual(try NavidromeClient.parseScan(ok), .init(scanning: true, count: 12))

@@ -8,11 +8,26 @@ struct NavidromeClient {
     struct Account: Equatable {
         var username: String
         var password: String
+
+        var isComplete: Bool { !username.isEmpty && !password.isEmpty }
     }
 
     struct Scan: Equatable {
         var scanning: Bool
         var count: Int
+    }
+
+    /// Why Setup has to ask for the login. Usually it does not: the app makes the account itself.
+    enum LoginNeeded {
+        case existingAccount
+        case refused
+
+        var explanation: String {
+            switch self {
+            case .existingAccount: return "This library already has a Navidrome account. Enter it so Bridge can play from it."
+            case .refused: return "Navidrome refused this login. Check the username and password."
+            }
+        }
     }
 
     enum AccountError: LocalizedError {
@@ -25,6 +40,17 @@ struct NavidromeClient {
             case .wrongPassword: return "Navidrome refused the account in Settings → Library."
             }
         }
+    }
+
+    /// Whether Navidrome has a user yet, from the settings in its web page. Nil when the page does not say.
+    func hasAccount() async throws -> Bool? {
+        let (data, _) = try await URLSession.shared.data(from: try url("/app/"))
+        return Self.parseHasAccount(String(decoding: data, as: UTF8.self))
+    }
+
+    static func parseHasAccount(_ page: String) -> Bool? {
+        guard let match = page.firstMatch(of: #/firstTime\W+(true|false)/#) else { return nil }
+        return match.1 == "false"
     }
 
     /// Navidrome accepts this only while it has no users, so it cannot replace an existing account.

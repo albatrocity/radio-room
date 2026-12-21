@@ -39,7 +39,7 @@ struct WizardView: View {
         HStack(spacing: 28) {
             ForEach(SetupStep.allCases) { item in
                 Button {
-                    model.setupStep = item
+                    move(to: item)
                 } label: {
                     HStack(spacing: 8) {
                         Image(systemName: item.rawValue < step.rawValue ? "checkmark.circle.fill" : "\(item.rawValue + 1).circle\(item == step ? ".fill" : "")")
@@ -66,9 +66,9 @@ struct WizardView: View {
                 Button("Back") { model.setupStep = previous }
             }
             if let next = SetupStep(rawValue: step.rawValue + 1) {
-                Button("Continue") { model.setupStep = next }
+                Button("Continue") { move(to: next) }
                     .keyboardShortcut(.defaultAction)
-                    .disabled(model.user == nil || (step == .sources && model.selectedSources.isEmpty))
+                    .disabled(model.user == nil || (step == .sources && !sourcesReady))
             } else {
                 Button(roomChoice == .new ? "Create Room and Start" : "Use Room and Start", action: finish)
                     .keyboardShortcut(.defaultAction)
@@ -76,6 +76,22 @@ struct WizardView: View {
             }
         }
         .padding(16)
+    }
+
+    private var sourcesReady: Bool {
+        if model.busy || model.selectedSources.isEmpty { return false }
+        return !model.sourceLocal || model.libraryLoginNeeded == nil || model.libraryLogin.isComplete
+    }
+
+    /// Leaving Sources for Room checks the local library first, so its login can be asked for here.
+    private func move(to next: SetupStep) {
+        guard step == .sources, next == .room, model.sourceLocal else {
+            model.setupStep = next
+            return
+        }
+        Task {
+            if await model.checkLibraryLogin(), model.setupStep == .sources { model.setupStep = next }
+        }
     }
 
     private var selectedRoom: CreatedRoom? {
@@ -152,7 +168,13 @@ struct WizardView: View {
             Toggle("Local library", isOn: model.sourceBinding(\.sourceLocal))
             if model.sourceLocal {
                 FolderField(title: "Music folder", path: $model.config.musicFolder)
+                if model.libraryLoginNeeded != nil {
+                    TextField("Navidrome username", text: $model.libraryLogin.username, prompt: Text("Required"))
+                    SecureField("Navidrome password", text: $model.libraryLogin.password, prompt: Text("Required"))
+                }
             }
+        } footer: {
+            if model.sourceLocal, let needed = model.libraryLoginNeeded { Footnote(needed.explanation) }
         }
     }
 

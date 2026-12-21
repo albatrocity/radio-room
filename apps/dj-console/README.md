@@ -52,7 +52,7 @@ Segment themes are uploaded in the Scheduler and play through Bridge, on the out
 - Quitting the app stops the services it started, after asking. That stops playback from this Mac. Services started another way keep running.
 - If the app itself crashes, its services keep running and the app picks them up when it is reopened. After that it cannot tell a crash from a normal quit of those services, so it restarts that service either way.
 - Logs are in `~/Library/Logs/ListeningRoomConsole/`.
-- On a new Navidrome library, the app creates the account and gives it to Bridge. If Navidrome already has an account, enter it in Settings → Library.
+- On a new Navidrome library, the app creates the account and gives it to Bridge. If Navidrome already has an account, or refuses the saved one, Setup asks for the login in the Sources step. You can change it later in Settings → Library.
 
 `:9876` remains available for debugging.
 

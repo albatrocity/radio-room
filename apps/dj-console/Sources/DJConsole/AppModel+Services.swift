@@ -60,6 +60,10 @@ extension AppModel {
             warning = await prepareLibrary(&body)
         }
         let saved = unwrapBridgeConfig(try await LocalClient.sendJSON(bridgeURL, method: "PUT", body: body))
+        if (body["services"] as? [String] ?? []).contains("local") {
+            acceptedLibraryLogin = nil
+            libraryLogin = .init(username: "", password: "")
+        }
         // Compare with what was kept: an older Bridge drops keys it does not know, and that is not a change.
         let bridgeChanged = !(before as NSDictionary).isEqual(to: saved)
         if bridgeChanged || (localChanged && bridgeWasUp) {
@@ -128,12 +132,63 @@ extension AppModel {
 
     // MARK: Local library
 
+    /// Setup checks the library before it moves on, while the login can still be typed there.
+    /// Returns false when a login is needed. Any other problem is shown but does not hold Setup up,
+    /// because the other sources still work.
+    func checkLibraryLogin() async -> Bool {
+        guard !busy else { return false }
+        busy = true
+        errorMessage = ""
+        defer { busy = false }
+        saveConfig()
+        do {
+            try await supervisor.ensureNavidrome(config: config)
+            let client = NavidromeClient(baseURL: config.navidromeURL)
+            let typed = libraryLoginNeeded != nil && libraryLogin.isComplete ? libraryLogin : nil
+            if let account = typed ?? acceptedLibraryLogin {
+                _ = try await client.scan(account: account)
+                acceptedLibraryLogin = account
+            } else if let account = await savedLibraryAccount() {
+                libraryLogin.username = account.username
+                _ = try await client.scan(account: account)
+            } else if try await client.hasAccount() == true {
+                libraryLoginNeeded = .existingAccount
+                return false
+            }
+            libraryLoginNeeded = nil
+        } catch NavidromeClient.AccountError.wrongPassword {
+            acceptedLibraryLogin = nil
+            libraryLoginNeeded = .refused
+            return false
+        } catch {
+            errorMessage = "The local library is not ready. \(error.localizedDescription)"
+        }
+        return true
+    }
+
+    /// Bridge's login, from its file when local-remote is not running yet.
+    private func savedLibraryAccount() async -> NavidromeClient.Account? {
+        var bridge = (try? await LocalClient.getJSON(URL(string: config.localRemoteURL + "/api/bridge/config")!))
+            .map(unwrapBridgeConfig)
+        if bridge == nil {
+            let file = FileManager.default.homeDirectoryForCurrentUser
+                .appendingPathComponent(".config/listening-room-bridge/config.json")
+            bridge = (try? Data(contentsOf: file))
+                .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        }
+        return Self.libraryAccount(bridge?["navidrome"] as? [String: Any] ?? [:])
+    }
+
     /// Start Navidrome and make sure Bridge has an account for it. A failure is a warning, because the
     /// other sources still work.
     private func prepareLibrary(_ bridge: inout [String: Any]) async -> String? {
         var navidrome = bridge["navidrome"] as? [String: Any] ?? [:]
         navidrome["musicFolder"] = config.musicFolder
         navidrome["url"] = config.navidromeURL
+        if let account = acceptedLibraryLogin {
+            navidrome["username"] = account.username
+            navidrome["password"] = account.password
+        }
         defer { bridge["navidrome"] = navidrome }
         do {
             try await supervisor.ensureNavidrome(config: config)
@@ -170,9 +225,11 @@ extension AppModel {
     }
 
     private static func libraryAccount(_ navidrome: [String: Any]) -> NavidromeClient.Account? {
-        let username = navidrome["username"] as? String ?? ""
-        let password = navidrome["password"] as? String ?? ""
-        return username.isEmpty || password.isEmpty ? nil : .init(username: username, password: password)
+        let account = NavidromeClient.Account(
+            username: navidrome["username"] as? String ?? "",
+            password: navidrome["password"] as? String ?? ""
+        )
+        return account.isComplete ? account : nil
     }
 
     // MARK: Crashes
