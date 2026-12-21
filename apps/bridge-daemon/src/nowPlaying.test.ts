@@ -66,3 +66,43 @@ describe("NowPlayingPublisher.writeFile", () => {
     expect(readFileSync(path, "utf8")).toContain("Title: Keep Me")
   })
 })
+
+describe("NowPlayingPublisher current track", () => {
+  const publisher = () =>
+    new NowPlayingPublisher(async () => {}, join(mkdtempSync(join(tmpdir(), "np-")), "np.txt"))
+  const song = (trackId: string) => ({
+    title: `Song ${trackId}`,
+    artist: "Artist",
+    mediaSource: { type: "local", trackId },
+  })
+
+  it("reports the last published track until it is cleared", async () => {
+    const pub = publisher()
+    expect(pub.current()).toBeNull()
+    await pub.publish("room", song("1"))
+    expect(pub.current()).toEqual({ title: "Song 1", artist: "Artist", album: "" })
+    pub.clear()
+    expect(pub.current()).toBeNull()
+  })
+
+  it("keeps the new track when the previous one reports its end late", async () => {
+    const pub = publisher()
+    await pub.publish("room", song("1"))
+    await pub.publish("room", song("2"))
+    pub.clear("1")
+    expect(pub.current()?.title).toBe("Song 2")
+    pub.clear("2")
+    expect(pub.current()).toBeNull()
+  })
+
+  it("reports the track even when the server cannot be told", async () => {
+    const pub = new NowPlayingPublisher(
+      async () => {
+        throw new Error("offline")
+      },
+      join(mkdtempSync(join(tmpdir(), "np-")), "np.txt"),
+    )
+    await expect(pub.publish("room", song("1"))).rejects.toThrow("offline")
+    expect(pub.current()?.title).toBe("Song 1")
+  })
+})

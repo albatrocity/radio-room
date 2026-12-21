@@ -60,6 +60,7 @@ export async function postNowPlaying(
 export class NowPlayingPublisher {
   private lastContent = ""
   private lastPath = ""
+  private track: { title: string; artist: string; album: string; trackId?: string } | null = null
 
   constructor(
     private readonly post: NowPlayingPoster,
@@ -68,6 +69,19 @@ export class NowPlayingPublisher {
     /** @deprecated Ignored — AH requires Title:/Artist:/Album: lines. Kept for config compat. */
     _format?: string,
   ) {}
+
+  /** The track this Mac last started, for the status API. Null once it stops or ends. */
+  current(): { title: string; artist: string; album: string } | null {
+    if (!this.track) return null
+    const { title, artist, album } = this.track
+    return { title, artist, album }
+  }
+
+  /** With a track id, forget only that track: a late "ended" must not clear the next one. */
+  clear(trackId?: string): void {
+    if (trackId && this.track?.trackId && this.track.trackId !== trackId) return
+    this.track = null
+  }
 
   resolvedPath(): string {
     const raw = typeof this.filePath === "function" ? this.filePath() : this.filePath
@@ -102,6 +116,15 @@ export class NowPlayingPublisher {
   }
 
   async publish(roomId: string, meta: NowPlayingMeta): Promise<void> {
+    const title = (meta.title ?? "").trim()
+    if (title) {
+      this.track = {
+        title,
+        artist: (meta.artist ?? "").trim(),
+        album: (meta.album ?? "").trim(),
+        trackId: meta.mediaSource?.trackId,
+      }
+    }
     this.writeFile(meta)
     await this.post(roomId, meta)
   }

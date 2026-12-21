@@ -16,6 +16,7 @@ export type ConfigServerHandlers = {
     roomId: string | null
     drivers: string[]
     spotifyDeviceId: string | null
+    nowPlaying: { title: string; artist: string; album: string } | null
   }
   connect: (roomId: string) => Promise<void>
   disconnect: () => Promise<void>

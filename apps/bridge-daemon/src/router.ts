@@ -14,6 +14,12 @@ const STOPPED: DriverState = {
 /** No driver/host to ask, so we have no view of transport rather than a known stop. */
 const UNOBSERVED: DriverState = { ...STOPPED, observed: false }
 
+/** mpv is started with --keep-open, so a finished track shows as paused on its last frame, not as ended. */
+export function isFinished(state: DriverState): boolean {
+  if (state.state !== "paused" || state.progressMs == null || !state.durationMs) return false
+  return state.progressMs >= state.durationMs - 250
+}
+
 export class Router {
   private active: Driver | null = null
   private meta = new Map<string, { title?: string; artist?: string; album?: string }>()
@@ -29,6 +35,7 @@ export class Router {
   ) {
     for (const driver of Array.from(drivers.values())) {
       driver.onEnded((trackId: string, reason?: string) => {
+        this.nowPlaying.clear(trackId)
         void this.presence.publish({
           type: "ENDED",
           source: driver.source,
@@ -37,6 +44,7 @@ export class Router {
         })
       })
       driver.onStateChange((state: DriverState) => {
+        if (isFinished(state)) this.nowPlaying.clear(state.trackId ?? undefined)
         void this.presence.publish({
           type: "STATE",
           source: driver.source,
@@ -162,7 +170,10 @@ export class Router {
     } else {
       await d.pause()
     }
-    if (this.active === d) this.active = null
+    if (this.active === d) {
+      this.active = null
+      this.nowPlaying.clear()
+    }
   }
 
   async seekTo(source: string | undefined, positionMs: number): Promise<void> {

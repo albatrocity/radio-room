@@ -1,3 +1,4 @@
+import { createSerialQueue } from "./serialQueue"
 import { Command } from "commander"
 import {
   loadConfig,
@@ -34,6 +35,7 @@ type Session = {
   chrome: ChromeManager | null
   staticHost: StaticHost | null
   spotifyDevice: SpotifyDeviceHost | null
+  nowPlaying: NowPlayingPublisher
 }
 
 let session: Session | null = null
@@ -68,6 +70,7 @@ function getStatus() {
     spotifyDeviceId: session?.spotifyDevice?.getDeviceId() ?? null,
     daemonId: activeConfig.daemonId ?? null,
     standby: !!standby,
+    nowPlaying: session?.nowPlaying.current() ?? null,
   }
 }
 
@@ -122,7 +125,22 @@ function stopDevice() {
   standby = null
 }
 
-async function connect(roomId: string, config: BridgeDaemonConfig = activeConfig) {
+/**
+ * Connects and disconnects run one at a time. On startup the default room and local-remote's
+ * auto-connect both ask to connect; running together, the first one's drivers (and their mpv
+ * and Chrome processes) were never stopped.
+ */
+const runSessionChange = createSerialQueue()
+
+function connect(roomId: string, config: BridgeDaemonConfig = activeConfig) {
+  return runSessionChange(() => connectNow(roomId, config))
+}
+
+function disconnect() {
+  return runSessionChange(disconnectNow)
+}
+
+async function connectNow(roomId: string, config: BridgeDaemonConfig) {
   if (session?.roomId === roomId) {
     console.log(`Already connected to room ${roomId}; nothing to do`)
     ensureDevice(config).join(roomId)
@@ -131,7 +149,7 @@ async function connect(roomId: string, config: BridgeDaemonConfig = activeConfig
 
   if (session) {
     console.log(`Already connected to room ${session.roomId}; disconnecting first…`)
-    await disconnect()
+    await disconnectNow()
   }
 
   activeConfig = ensureDaemonId(config)
@@ -240,6 +258,7 @@ async function connect(roomId: string, config: BridgeDaemonConfig = activeConfig
     chrome,
     staticHost,
     spotifyDevice,
+    nowPlaying,
   }
 
   if (roomId !== activeConfig.defaultRoomId) {
@@ -257,7 +276,7 @@ async function connect(roomId: string, config: BridgeDaemonConfig = activeConfig
   console.log(`  Config: ${configPath()}`)
 }
 
-async function disconnect() {
+async function disconnectNow() {
   if (!session) {
     console.log("Not connected")
     return
