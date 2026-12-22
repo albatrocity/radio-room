@@ -1,7 +1,7 @@
 # 0109. local-remote: Loopback sidechain ducking engine
 
 **Date:** 2026-08-21
-**Status:** Accepted
+**Status:** Partially superseded by [0281](0281-simple-mode-audio-engine-process.md) (Simple mode ducks in the engine; Advanced mode still uses Loopback)
 
 ## Context
 

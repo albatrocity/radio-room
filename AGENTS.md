@@ -41,6 +41,7 @@ listening-room/
 │   ├── scheduler/        # Show scheduling admin (Vite + React)
 │   ├── load-tester/      # Load testing CLI tool
 │   ├── local-remote/     # Rust daemon: Bridge supervisor, Farrago soundboard, ducking, Now Playing watcher, local config UI
+│   ├── audio-engine/     # Rust mixer for Simple mode: process taps, voice strips, ducking, limiter, monitor (ADR 0281)
 │   ├── bridge-daemon/    # Node Media Bridge (CDP/mpv, /device socket); supervised by local-remote on DJ Mac
 │   └── dj-console/       # Native SwiftUI Advanced-mode console (ADR 0275)
 │
@@ -65,6 +66,7 @@ listening-room/
 │   ├── navidrome-db/      # Read-only navidrome.db album queries (Node + browser sql.js)
 │   ├── model-viewer/      # GLB viewer for web + Game Studio; the only `three` importer
 │   ├── factories/         # Test factories
+│   ├── audio-dsp/         # Rust compressor and limiter shared by local-remote and audio-engine
 │   ├── utils/             # Shared utilities
 │   ├── spotify-catalog/   # Client-credentials catalog search for the scheduler
 │   ├── eslint-config/

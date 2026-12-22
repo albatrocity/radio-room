@@ -26,3 +26,4 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 cpal = "0.15"
 arc-swap = "1"
 rtrb = "0.3"
+audio-dsp = { path = "../../../packages/audio-dsp" }

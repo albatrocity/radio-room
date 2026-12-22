@@ -1,7 +1,6 @@
 //! Tokio supervisor: start/stop/restart the ducking audio engine from config.
 
 use crate::config::{Config, DuckingFeature, DuckingStreamKey};
-use crate::ducking::dsp::DuckingParams;
 use crate::ducking::engine::{start_engine, EngineHandle};
 use crate::state::SharedState;
 use serde::Serialize;
@@ -91,7 +90,7 @@ impl DuckingSupervisor {
     pub async fn apply_config(&self, feature: &DuckingFeature) {
         if let Some(eng) = self.engine.lock().await.as_ref() {
             eng.params
-                .store(Arc::new(DuckingParams::from_feature(feature)));
+                .store(Arc::new(crate::ducking::dsp::params_from_feature(feature)));
         }
     }
 

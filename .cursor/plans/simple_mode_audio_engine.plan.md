@@ -4,7 +4,7 @@ Replace Audio Hijack, Loopback, and Farrago with an audio engine inside the Mac 
 
 This plan covers phase 3 ("Simple mode") and its engine spikes from the [packaged DJ runtime plan](packaged_dj_runtime_5a5f3f20.plan.md). Where the two disagree about the engine, this one wins. [Changes from the parent plan](#changes-from-the-parent-plan) lists each difference.
 
-**Status:** Stage 0 under way. S2, S3, S4, S5, and S7 pass on this Mac, with the gaps listed in [Results so far](#results-so-far). S1 and S6 wait for the Scarlett.
+**Status:** Stage 1 is built, but not yet accepted: see [what is left](#stage-1-engine-and-mixer-not-on-air). In Stage 0, S2, S3, S4, S5, and S7 pass on this Mac, with the gaps listed in [Results so far](#results-so-far). S1 and S6 wait for the Scarlett, so the clock method can still change.
 
 ## Goal
 
@@ -223,6 +223,17 @@ Each stage works on its own, and Advanced mode's tests pass at every stage.
 - Engine added to `ProcessSupervisor`, `stage-dj-runtime.sh`, and signing.
 
 **Done when** a co-host talks over Spotify in headphones, hears it duck, and unplugging the mic does not stop the music.
+
+**Built and checked** on this Mac with test tones and silent virtual devices: capture by process ID, ducking, mute, a second mic input, a changed player, a missing mic or monitor, and an engine that was killed. See the [engine README](../../apps/audio-engine/README.md).
+
+**Left before this stage is done:**
+
+- The test above, with real Spotify through Bridge and a mic that is physically unplugged.
+- The Scarlett (S1 and S6).
+- Music level on the Scarlett. macOS mixes a tap down to stereo and makes it quieter when the players' output device has more than two channels: 9.5 dB quieter with 6 channels, 18 dB with 16, exact with 2. The Scarlett has 4 outputs, so measure it, then either correct the gain or keep the players on a stereo device.
+- Gain per source. Every player shares one tap and one gain for now.
+- Compressor settings in the control API. The engine uses the DJ Mac's values.
+- The app starts the engine in Simple mode, but has no control for choosing that mode until Stage 6.
 
 ### Stage 2: recording
 

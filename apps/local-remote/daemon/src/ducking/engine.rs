@@ -86,7 +86,7 @@ pub fn start_engine(feature: &DuckingFeature) -> Result<EngineHandle, String> {
 
 #[cfg(target_os = "macos")]
 fn start_engine_macos(feature: &DuckingFeature) -> Result<EngineHandle, String> {
-    let params = Arc::new(ArcSwap::from_pointee(DuckingParams::from_feature(feature)));
+    let params = Arc::new(ArcSwap::from_pointee(crate::ducking::dsp::params_from_feature(feature)));
     let meters = Arc::new(SharedMeters::default());
     let stop = Arc::new(AtomicBool::new(false));
     let alive = Arc::new(AtomicBool::new(true));

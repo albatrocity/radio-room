@@ -3,6 +3,7 @@ import { existsSync, mkdirSync } from "node:fs"
 import puppeteer, { type Browser, type Page } from "puppeteer-core"
 import type { BridgeDaemonConfig } from "./config"
 import { configDir } from "./config"
+import { runningPid } from "./playerProcesses"
 
 export class ChromeManager {
   private browser: Browser | null = null
@@ -10,6 +11,11 @@ export class ChromeManager {
   private pages = new Map<string, Page>()
 
   constructor(private readonly config: BridgeDaemonConfig["chrome"]) {}
+
+  /** Process ID of the Chrome this manager launched, if it is still running. */
+  pid(): number | null {
+    return runningPid(this.child)
+  }
 
   private userDataDir(): string {
     return this.config.userDataDir ?? `${configDir()}/chrome-profile`

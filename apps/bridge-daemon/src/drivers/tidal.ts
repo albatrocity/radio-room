@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process"
+import { runningPid } from "../playerProcesses"
 import { existsSync } from "node:fs"
 import puppeteer, { type Browser, type Page } from "puppeteer-core"
 import type { BridgeDaemonConfig } from "../config"
@@ -88,6 +89,11 @@ export class TidalDriver implements Driver {
 
   async healthy(): Promise<boolean> {
     return !!this.browser?.connected
+  }
+
+  /** PID when Bridge launched TIDAL. Null when it attached to a copy that was already open. */
+  pid(): number | null {
+    return runningPid(this.child)
   }
 
   async load(trackId: string): Promise<void> {

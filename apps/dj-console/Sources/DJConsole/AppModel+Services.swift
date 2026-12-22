@@ -28,6 +28,9 @@ extension AppModel {
     /// Start what is down, point both daemons at the room, and link Bridge to it.
     /// Returns a warning when the room works but the local library does not.
     func bringUp(roomId: String?, sources: [String]?) async throws -> String? {
+        if config.mode == .simple {
+            try await supervisor.ensureAudioEngine(config: config)
+        }
         try await supervisor.ensureLocalRemote(config: config)
         guard let roomId else { return nil }
         let localURL = URL(string: config.localRemoteURL + "/api/config")!
@@ -235,6 +238,8 @@ extension AppModel {
     // MARK: Crashes
 
     func restart(_ service: ManagedService) async {
+        // An engine left over from Simple mode is not needed in Advanced mode.
+        if service == .audioEngine, config.mode != .simple { return }
         guard restartLimits[service, default: RestartLimit()].allow() else {
             errorMessage = "\(service.title) keeps stopping. Its log is in ~/Library/Logs/ListeningRoomConsole."
             return
@@ -253,6 +258,13 @@ extension AppModel {
             await ProcessSupervisor.stopOrphanedBridge(pid: bridgePid)
             // Setup or another start may be running. It brings local-remote back itself.
             if !busy { await startServices() }
+        case .audioEngine:
+            do {
+                try await supervisor.ensureAudioEngine(config: config)
+                statusMessage = "Audio engine restarted"
+            } catch {
+                errorMessage = error.localizedDescription
+            }
         }
     }
 

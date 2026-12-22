@@ -1,7 +1,7 @@
 # 0275. Native broadcast console with Advanced and Simple runtime modes
 
 **Date:** 2026-12-21
-**Status:** Partially superseded by [0278](0278-optional-console-room-web-view.md) (room web view is optional) and [0280](0280-bundled-audio-only-mpv-and-ffmpeg.md) (mpv is bundled)
+**Status:** Partially superseded by [0278](0278-optional-console-room-web-view.md) (room web view is optional), [0280](0280-bundled-audio-only-mpv-and-ffmpeg.md) (mpv is bundled), and [0281](0281-simple-mode-audio-engine-process.md) (Simple mode engine process)
 
 ## Context
 

@@ -80,6 +80,10 @@ apps/bridge-daemon/dist-bundle/
 # Native DJ console Swift build products
 apps/dj-console/.build/
 
+# Rust build products for the shared DSP crate and Simple mode engine
+packages/audio-dsp/target/
+apps/audio-engine/target/
+
 node_modules
 
 # Output

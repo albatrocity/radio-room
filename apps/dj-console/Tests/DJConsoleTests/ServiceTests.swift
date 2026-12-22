@@ -114,4 +114,17 @@ final class ServiceTests: XCTestCase {
         let watcher: [String: Any] = ["now_playing": ["title": "Watched", "artist": "A"]]
         XCTAssertEqual(NowPlayingStatus(localRemote: watcher, bridge: nil).title, "Watched")
     }
+
+    func testEachEngineLaunchGetsANewPrivateToken() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appendingPathComponent("engine.token")
+        try ConfigStore.createEngineToken(at: url)
+        let first = try String(contentsOf: url, encoding: .utf8)
+        try ConfigStore.createEngineToken(at: url)
+        XCTAssertEqual(first.count, 64)
+        XCTAssertNotEqual(first, try String(contentsOf: url, encoding: .utf8))
+        let mode = try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? Int
+        XCTAssertEqual(mode, 0o600)
+    }
 }

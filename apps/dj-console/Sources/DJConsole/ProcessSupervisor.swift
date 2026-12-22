@@ -5,8 +5,15 @@ import Foundation
 enum ManagedService: String, Codable, CaseIterable {
     case localRemote = "local-remote"
     case navidrome = "navidrome"
+    case audioEngine = "audio-engine"
 
-    var title: String { self == .localRemote ? "local-remote" : "Navidrome" }
+    var title: String {
+        switch self {
+        case .localRemote: return "local-remote"
+        case .navidrome: return "Navidrome"
+        case .audioEngine: return "audio engine"
+        }
+    }
 }
 
 /// Stops a service that cannot stay up from being restarted forever.
@@ -108,6 +115,30 @@ final class ProcessSupervisor {
         )
         navidromeFolder = config.musicFolder
         try await waitUntilReachable(ping, service: .navidrome)
+    }
+
+    func ensureAudioEngine(config: ConsoleConfig) async throws {
+        guard let statusURL = URL(string: config.audioEngineURL + "/api/status") else {
+            throw APIError.message("Bad audio engine URL")
+        }
+        if await LocalClient.reachable(statusURL) { return }
+        // One that is still starting has already read its token, so do not replace it.
+        if watchers[.audioEngine] != nil { return try await waitUntilReachable(statusURL, service: .audioEngine) }
+        let binary = config.resolvedAudioEngineBinary
+        guard FileManager.default.isExecutableFile(atPath: binary) else {
+            throw APIError.message("The audio engine was not found. Rebuild the app so it is packed with the runtime.")
+        }
+        try ConfigStore.createEngineToken()
+        try launch(
+            .audioEngine,
+            executable: binary,
+            arguments: [
+                "--token-file", ConfigStore.engineTokenURL.path,
+                "--state-file", ConfigStore.engineStateURL.path,
+            ],
+            cwd: URL(fileURLWithPath: binary).deletingLastPathComponent().path
+        )
+        try await waitUntilReachable(statusURL, service: .audioEngine)
     }
 
     private func stopNavidrome() async throws {

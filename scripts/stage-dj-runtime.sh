@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Stage the DJ Mac runtime into a folder: local-remote, runtime/node, and bridge-daemon/.
+# Stage the DJ Mac runtime into a folder: local-remote, audio-engine, runtime/node, and bridge-daemon/.
 # Used by scripts/pack-dj-mac.sh (AirDrop zip) and apps/dj-console/build.sh (inside the app).
 #
 # Usage: scripts/stage-dj-runtime.sh <output-dir> [arm64|x64]
@@ -65,6 +65,12 @@ TARGET_DIR="${ROOT}/apps/local-remote/daemon/target"
 cargo build --release --target "$RUST_TARGET" \
   --manifest-path "${ROOT}/apps/local-remote/daemon/Cargo.toml" --target-dir "$TARGET_DIR"
 install -m 755 "${TARGET_DIR}/${RUST_TARGET}/release/local-remote" "${OUT}/local-remote"
+
+echo "==> Building audio-engine (${RUST_TARGET})"
+ENGINE_TARGET_DIR="${ROOT}/apps/audio-engine/target"
+cargo build --release --target "$RUST_TARGET" \
+  --manifest-path "${ROOT}/apps/audio-engine/Cargo.toml" --target-dir "$ENGINE_TARGET_DIR"
+install -m 755 "${ENGINE_TARGET_DIR}/${RUST_TARGET}/release/audio-engine" "${OUT}/audio-engine"
 
 echo "==> Bundling bridge-daemon"
 npm run bundle -w bridge-daemon --prefix "$ROOT"

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build Listening Room.app, with local-remote, Bridge, Node, Navidrome, mpv, and ffmpeg inside it.
+# Build Listening Room.app, with local-remote, audio-engine, Bridge, Node, Navidrome, mpv, and ffmpeg inside it.
 #
 # Usage: ./apps/dj-console/build.sh
 #

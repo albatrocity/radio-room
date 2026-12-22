@@ -9,7 +9,7 @@ Native Mac app for Advanced mode ([ADR 0275](../../docs/adrs/0275-native-broadca
 open "apps/dj-console/dist/Listening Room.app"
 ```
 
-The app carries its own `local-remote`, Bridge, Node, Navidrome, mpv, and ffmpeg. The first build downloads Node and Navidrome, compiles small audio-only copies of mpv and ffmpeg ([ADR 0280](../../docs/adrs/0280-bundled-audio-only-mpv-and-ffmpeg.md)), and checks every download against a known checksum. It needs Xcode, Rust, npm, and Python 3. Useful settings:
+The app carries its own `local-remote`, `audio-engine`, Bridge, Node, Navidrome, mpv, and ffmpeg. The first build downloads Node and Navidrome, compiles small audio-only copies of mpv and ffmpeg ([ADR 0280](../../docs/adrs/0280-bundled-audio-only-mpv-and-ffmpeg.md)), and checks every download against a known checksum. It needs Xcode, Rust, npm, and Python 3. Useful settings:
 
 - `BUNDLE_RUNTIME=0` leaves them out, so the app uses the services already installed on this Mac.
 - `ARCH=x64` builds for an Intel Mac.
@@ -51,6 +51,7 @@ Segment themes are uploaded in the Scheduler and play through Bridge, on the out
 - If a service the app started crashes, the app restarts it, up to three times in five minutes. It leaves alone anything started another way.
 - Quitting the app stops the services it started, after asking. That stops playback from this Mac. Services started another way keep running.
 - If the app itself crashes, its services keep running and the app picks them up when it is reopened. After that it cannot tell a crash from a normal quit of those services, so it restarts that service either way.
+- `audio-engine` starts only in Simple mode, which cannot be chosen in the app yet ([ADR 0281](../../docs/adrs/0281-simple-mode-audio-engine-process.md)).
 - Logs are in `~/Library/Logs/ListeningRoomConsole/`.
 - On a new Navidrome library, the app creates the account and gives it to Bridge. If Navidrome already has an account, or refuses the saved one, Setup asks for the login in the Sources step. You can change it later in Settings → Library.
 

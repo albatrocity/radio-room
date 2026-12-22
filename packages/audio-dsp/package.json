@@ -1,0 +1,12 @@
+{
+  "name": "@repo/audio-dsp",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Shared sidechain compressor and limiter for Mac audio",
+  "scripts": {
+    "test": "cargo test --manifest-path Cargo.toml --target-dir target",
+    "lint": "cargo clippy --manifest-path Cargo.toml --target-dir target -- -D warnings",
+    "check-types": "cargo check --manifest-path Cargo.toml --target-dir target"
+  },
+  "license": "ISC"
+}

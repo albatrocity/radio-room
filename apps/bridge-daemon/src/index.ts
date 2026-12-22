@@ -35,6 +35,8 @@ type Session = {
   chrome: ChromeManager | null
   staticHost: StaticHost | null
   spotifyDevice: SpotifyDeviceHost | null
+  localDriver: LocalDriver | null
+  tidal: TidalDriver | null
   nowPlaying: NowPlayingPublisher
 }
 
@@ -71,6 +73,11 @@ function getStatus() {
     daemonId: activeConfig.daemonId ?? null,
     standby: !!standby,
     nowPlaying: session?.nowPlaying.current() ?? null,
+    playerProcesses: {
+      chrome: session?.chrome?.pid() ?? null,
+      mpv: session?.localDriver?.playerPid() ?? null,
+      tidal: session?.tidal?.pid() ?? null,
+    },
   }
 }
 
@@ -159,6 +166,7 @@ async function connectNow(roomId: string, config: BridgeDaemonConfig) {
   let chrome: ChromeManager | null = null
   let staticHost: StaticHost | null = null
   let localDriver: LocalDriver | null = null
+  let tidalDriver: TidalDriver | null = null
   let spotifyDevice: SpotifyDeviceHost | null = null
 
   const needsChrome =
@@ -193,6 +201,7 @@ async function connectNow(roomId: string, config: BridgeDaemonConfig) {
     try {
       await tidal.start()
       drivers.set("tidal", tidal)
+      tidalDriver = tidal
     } catch (e) {
       console.warn("[tidal] start failed — Tidal unavailable:", e)
     }
@@ -258,6 +267,8 @@ async function connectNow(roomId: string, config: BridgeDaemonConfig) {
     chrome,
     staticHost,
     spotifyDevice,
+    localDriver,
+    tidal: tidalDriver,
     nowPlaying,
   }
 

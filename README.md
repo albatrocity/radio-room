@@ -62,6 +62,7 @@ listening-room/
 │   ├── studio-bridge/    # Local stub API so Game Studio can drive the web Room UI
 │   ├── load-tester/      # Load testing CLI (`docker compose --profile testing`)
 │   ├── local-remote/     # Rust daemon: Redis SYSTEM:*, Now Playing, OSC, DJ Mac supervisor
+│   ├── audio-engine/     # Rust mixer for the console's Simple mode
 │   └── bridge-daemon/    # Node Media Bridge (Chrome/mpv, Redis RPC); supervised on the DJ Mac
 │
 ├── packages/
