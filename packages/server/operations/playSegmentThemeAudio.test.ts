@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest"
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import { playSegmentThemeAudio } from "./playSegmentThemeAudio"
 import type { AppContext } from "@repo/types"
 
@@ -204,5 +204,71 @@ describe("playSegmentThemeAudio", () => {
     expect(pause).toHaveBeenCalledOnce()
     expect(play).toHaveBeenCalledOnce()
     expect(m.clearUserPause).toHaveBeenCalledOnce()
+  })
+
+  describe("while waiting for the theme", () => {
+    const play = vi.fn()
+
+    beforeEach(() => {
+      vi.useFakeTimers()
+      play.mockReset().mockResolvedValue(undefined)
+      m.getRoomPlaybackController.mockResolvedValue({
+        api: {
+          pause: vi.fn().mockResolvedValue(undefined),
+          play,
+          getPlayback: vi.fn().mockResolvedValue({
+            state: "playing",
+            progressMs: 1000,
+            durationMs: 60_000,
+            track: { id: "t1" },
+          }),
+        },
+      })
+      m.getBridgeRpcClient.mockReturnValue({ call: vi.fn(), isPresent: vi.fn() })
+      m.playUrlOnBridge.mockResolvedValue({ ok: true, queued: true, mode: "replace", duck: true })
+      m.redisSet.mockImplementation(async (_key: string, value: string) => {
+        m.redisGet.mockResolvedValue(value)
+        return "OK"
+      })
+      m.getUserPause.mockResolvedValue({ trackId: "t1", pausedAt: 0 })
+    })
+
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    const theme = (state: string) =>
+      m.getUrlPlaybackOnBridge.mockResolvedValue({
+        ok: true,
+        state: { state, progressMs: null, durationMs: null },
+      })
+    const start = () =>
+      playSegmentThemeAudio({
+        context: makeContext(),
+        roomId: "r1",
+        segmentId: "seg-1",
+        themeAudioUrl: "https://cdn.example.com/theme.mp3",
+      })
+
+    // A missing file reports "stopped". A clip shorter than the first poll is already held at its end.
+    it.each(["stopped", "paused"])("resumes within seconds when it only ever sees %s", async (state) => {
+      theme(state)
+      const done = start()
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(play).toHaveBeenCalledOnce()
+      await done
+    })
+
+    it("keeps waiting while a slow theme is still loading", async () => {
+      theme("playing")
+      const done = start()
+      await vi.advanceTimersByTimeAsync(20_000)
+      expect(play).not.toHaveBeenCalled()
+
+      theme("stopped")
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(play).toHaveBeenCalledOnce()
+      await done
+    })
   })
 })

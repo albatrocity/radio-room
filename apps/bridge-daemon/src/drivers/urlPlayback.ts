@@ -67,8 +67,7 @@ type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void }
  * `playTrack` is not paused when a URL loads and natural EOF cannot overwrite
  * the programme's `lastState` on the capability cache.
  *
- * Shape mirrors [MpvPlayback](./localPlayback.ts) to keep failure modes (socket
- * handshake, end-file ignore window) consistent.
+ * The socket handshake mirrors [MpvPlayback](./localPlayback.ts).
  */
 export class UrlPlayback {
   private mpv: ChildProcess | null = null
@@ -78,8 +77,10 @@ export class UrlPlayback {
   private state: DriverState = { ...STOPPED }
   private loaded: string | null = null
   private queue: string[] = []
-  /** Suppress end-file emitted by loadfile replace / stop (reason "stop"). */
-  private ignoreEndFileUntil = 0
+  /** mpv's id for the loaded file. Null while a load is in flight. */
+  private entryId: number | null = null
+  /** The loaded file played to its end and mpv is holding there. */
+  private atEnd = false
   private starting: Promise<void> | null = null
 
   constructor(
@@ -130,7 +131,7 @@ export class UrlPlayback {
     const args = [
       `--input-ipc-server=${this.socketPath}`,
       "--idle=yes",
-      // Never auto-advance to a next playlist entry; the queue below drives it.
+      // Hold at the end so an admin can scrub back. The queue below advances on `eof-reached`.
       "--keep-open=always",
       "--force-window=no",
       "--no-video",
@@ -167,6 +168,7 @@ export class UrlPlayback {
       )
     }
     await this.connectSocket()
+    await this.send(["observe_property", 1, "eof-reached"])
     console.log(`[${this.label}] mpv ready device=${audioDevice ?? "(default)"}`)
   }
 
@@ -206,7 +208,15 @@ export class UrlPlayback {
 
   private handleLine(line: string) {
     if (!line.trim()) return
-    let msg: { request_id?: number; error?: string; event?: string; reason?: string; data?: unknown }
+    let msg: {
+      request_id?: number
+      error?: string
+      event?: string
+      reason?: string
+      name?: string
+      playlist_entry_id?: number
+      data?: unknown
+    }
     try {
       msg = JSON.parse(line)
     } catch {
@@ -218,23 +228,34 @@ export class UrlPlayback {
       if (msg.error && msg.error !== "success") {
         p.reject(new Error(String(msg.error)))
       } else {
+        // Read here, not after the await: a failed file's `end-file` can share this chunk.
+        const entryId = (msg.data as { playlist_entry_id?: number } | null)?.playlist_entry_id
+        if (entryId != null) this.entryId = entryId
         p.resolve(msg.data)
       }
     }
     if (msg.event === "end-file") this.handleEndFile(msg)
+    if (msg.event === "property-change" && msg.name === "eof-reached") {
+      this.atEnd = msg.data === true
+      if (this.atEnd && this.queue.length > 0) this.loadNext()
+    }
   }
 
   /**
-   * Natural EOF advances the queue. `loadfile replace` and `stop` also emit
-   * `end-file` (reason "stop") — [MpvPlayback](./localPlayback.ts) uses the
-   * same ignore window to tell them apart.
+   * With `--keep-open=always` a file that plays to its end does not send this
+   * (see `eof-reached`). A file that fails to load or decode does.
+   * `loadfile replace` and `stop` send reason "stop", and a late event for a
+   * file that was already replaced carries that file's id.
    */
-  private handleEndFile(msg: { reason?: string }) {
+  private handleEndFile(msg: { reason?: string; playlist_entry_id?: number }) {
+    if (msg.reason !== "eof" && msg.reason !== "error") return
+    if (msg.playlist_entry_id != null && msg.playlist_entry_id !== this.entryId) return
     this.state = { ...this.state, state: "stopped", progressMs: null }
-    if (Date.now() < this.ignoreEndFileUntil) return
-    const reason = msg.reason ?? "unknown"
-    if (reason !== "eof" && reason !== "error") return
     this.loaded = null
+    this.loadNext()
+  }
+
+  private loadNext() {
     const next = this.queue.shift()
     if (!next) return
     this.loadNow(next).catch((err) => {
@@ -262,8 +283,9 @@ export class UrlPlayback {
 
   private async loadNow(url: string): Promise<void> {
     await this.ensureStarted()
-    this.ignoreEndFileUntil = Date.now() + 2000
     this.loaded = url
+    this.entryId = null
+    this.atEnd = false
     await this.send(["loadfile", url, "replace"])
     await this.send(["playlist-clear"]).catch(() => undefined)
     await this.send(["set_property", "pause", false])
@@ -288,8 +310,9 @@ export class UrlPlayback {
       throw new Error(`enqueue queue is full (max ${URL_PLAYBACK_ENQUEUE_MAX})`)
     }
 
-    // Enqueue onto this player only. If nothing is loaded yet, promote it.
-    if (!this.loaded) {
+    // Enqueue onto this player only. If nothing is loaded, or the last clip is
+    // held at its end, play it now.
+    if (!this.loaded || this.atEnd) {
       await this.loadNow(params.url)
     } else {
       this.queue.push(params.url)
@@ -312,8 +335,8 @@ export class UrlPlayback {
   async stop(): Promise<void> {
     if (!this.socket) return
     this.queue = []
-    this.ignoreEndFileUntil = Date.now() + 2000
     this.loaded = null
+    this.atEnd = false
     await this.send(["stop"]).catch(() => undefined)
     this.state = { ...STOPPED }
   }
@@ -355,7 +378,6 @@ export class UrlPlayback {
     this.queue = []
     this.loaded = null
     if (this.socket) {
-      this.ignoreEndFileUntil = Date.now() + 2000
       try {
         await this.send(["stop"])
       } catch {

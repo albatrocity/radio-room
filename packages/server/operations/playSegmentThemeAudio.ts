@@ -18,6 +18,12 @@ const THEME_HOLD_KEY = (roomId: string) => `room:${roomId}:themeAudioHold`
 const THEME_HOLD_MAX_MS = 5 * 60 * 1000
 const THEME_HOLD_POLL_MS = 500
 const THEME_HOLD_TTL_SEC = 6 * 60
+/**
+ * How long a theme may go without playing before we give up on it. The player
+ * reports "playing" while it loads, so this only runs out for a file that
+ * failed, or one short enough to end before the first poll.
+ */
+const THEME_START_GRACE_MS = 2000
 
 type ThemeHoldRecord = {
   token: string
@@ -83,6 +89,7 @@ async function waitForThemeUrlIdle(params: {
   deadlineMs: number
 }): Promise<void> {
   const { rpc, deadlineMs } = params
+  const startBy = Date.now() + THEME_START_GRACE_MS
   let sawPlaying = false
 
   while (Date.now() < deadlineMs) {
@@ -104,8 +111,8 @@ async function waitForThemeUrlIdle(params: {
       ) {
         return
       }
-    } else if (sawPlaying) {
-      // Natural EOF / replace leaves the player stopped after we heard it play.
+    } else if (sawPlaying || Date.now() >= startBy) {
+      // Finished (held at the end, or stopped), or never started.
       return
     }
 
