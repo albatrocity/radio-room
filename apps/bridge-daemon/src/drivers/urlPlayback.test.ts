@@ -14,8 +14,9 @@ import {
 /**
  * Tiny Writable-ish stub that:
  *   - records every JSON command written to it,
- *   - auto-replies success for `request_id`-bearing requests,
- *   - lets tests emit `event: end-file` from mpv.
+ *   - auto-replies success for `request_id`-bearing requests, giving each
+ *     `loadfile` a new `playlist_entry_id` like mpv does,
+ *   - lets tests emit the events mpv sends when a file ends or fails.
  *
  * We attach it with `UrlPlayback.attachSocketForTests` so no mpv process is
  * spawned and no filesystem socket is needed.
@@ -31,7 +32,10 @@ class FakeMpvSocket extends EventEmitter {
     // value: null unless the test queued one.
     if (payload.request_id != null) {
       queueMicrotask(() => {
-        const queued = this.replies.shift()
+        const queued =
+          payload.command[0] === "loadfile"
+            ? { playlist_entry_id: ++this.entryId }
+            : this.replies.shift()
         this.emit(
           "data",
           Buffer.from(
@@ -58,14 +62,24 @@ class FakeMpvSocket extends EventEmitter {
     this.replies.push(value)
   }
 
-  /** Simulate mpv emitting end-file for the loaded URL. */
-  emitEndFile(reason: "eof" | "error" | "stop" = "eof") {
-    this.emit(
-      "data",
-      Buffer.from(JSON.stringify({ event: "end-file", reason }) + "\n", "utf8"),
-    )
+  /** A file failed or was replaced. Defaults to the file loaded last. */
+  emitEndFile(reason: "eof" | "error" | "stop", entryId = this.entryId) {
+    this.emitLine({ event: "end-file", reason, playlist_entry_id: entryId })
   }
 
+  /**
+   * A file played to its end. With `--keep-open=always` mpv holds there and
+   * reports it through `eof-reached`. It does not send `end-file`.
+   */
+  emitPlayedToEnd() {
+    this.emitLine({ event: "property-change", id: 1, name: "eof-reached", data: true })
+  }
+
+  private emitLine(msg: object) {
+    this.emit("data", Buffer.from(JSON.stringify(msg) + "\n", "utf8"))
+  }
+
+  private entryId = 0
   private readonly replies: unknown[] = []
 }
 
@@ -146,33 +160,63 @@ describe("UrlPlayback", () => {
     expect(loads.at(-1)?.command).toEqual(["loadfile", "https://example.com/c.webm", "replace"])
   })
 
-  it("enqueue appends and advances on natural EOF", async () => {
+  const loadedUrls = (sock: FakeMpvSocket) =>
+    sock.commands.filter((c) => c.command[0] === "loadfile").map((c) => c.command[1])
+  const settle = () => new Promise((r) => setTimeout(r, 20))
+  const A = "https://example.com/a.webm"
+  const B = "https://example.com/b.webm"
+  const C = "https://example.com/c.webm"
+
+  it("starts the queued clip when the current one plays to its end", async () => {
     const player = makePlayer("coreaudio/BlackHole2ch_UID")
     const sock = attachFake(player)
+    await player.play({ url: A, mode: "replace" })
+    await player.play({ url: B, mode: "enqueue" })
+    expect(loadedUrls(sock)).toEqual([A])
 
-    await player.play({ url: "https://example.com/a.webm", mode: "replace" })
-    await player.play({ url: "https://example.com/b.webm", mode: "enqueue" })
-    expect(player.queueDepthForTests()).toBe(1)
+    sock.emitPlayedToEnd()
+    await settle()
 
-    // UrlPlayback ignores end-file for 2s after a loadfile (so mpv's "stop"
-    // event from loadfile replace doesn't fire the advance). Jump past that
-    // window before emitting the natural EOF.
-    const nowSpy = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 3000)
-    try {
-      sock.emitEndFile("eof")
-      await new Promise((r) => setTimeout(r, 20))
-    } finally {
-      nowSpy.mockRestore()
-    }
-
+    expect(loadedUrls(sock)).toEqual([A, B])
     expect(player.queueDepthForTests()).toBe(0)
-    const loads = sock.commands
-      .filter((c) => Array.isArray(c.command) && c.command[0] === "loadfile")
-      .map((c) => c.command)
-    expect(loads).toEqual([
-      ["loadfile", "https://example.com/a.webm", "replace"],
-      ["loadfile", "https://example.com/b.webm", "replace"],
-    ])
+  })
+
+  it("starts an enqueued clip at once when the last one is held at its end", async () => {
+    const player = makePlayer("coreaudio/BlackHole2ch_UID")
+    const sock = attachFake(player)
+    await player.play({ url: A, mode: "replace" })
+    sock.emitPlayedToEnd()
+
+    await player.play({ url: B, mode: "enqueue" })
+
+    expect(loadedUrls(sock)).toEqual([A, B])
+  })
+
+  it("skips a clip that fails right after loading", async () => {
+    const player = makePlayer("coreaudio/BlackHole2ch_UID")
+    const sock = attachFake(player)
+    await player.play({ url: A, mode: "replace" })
+    await player.play({ url: B, mode: "enqueue" })
+
+    sock.emitEndFile("error")
+    await settle()
+
+    expect(loadedUrls(sock)).toEqual([A, B])
+  })
+
+  it("does not advance for a file that was already replaced", async () => {
+    const player = makePlayer("coreaudio/BlackHole2ch_UID")
+    const sock = attachFake(player)
+    await player.play({ url: A, mode: "replace" })
+    await player.play({ url: B, mode: "replace" })
+    await player.play({ url: C, mode: "enqueue" })
+
+    sock.emitEndFile("stop", 1)
+    sock.emitEndFile("error", 1)
+    await settle()
+
+    expect(loadedUrls(sock)).toEqual([A, B])
+    expect(player.queueDepthForTests()).toBe(1)
   })
 
   it("rejects a ninth enqueue when the queue is full", async () => {
