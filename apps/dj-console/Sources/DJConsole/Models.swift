@@ -8,8 +8,8 @@ enum RuntimeMode: String, Codable, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .advanced: return "Advanced"
-        case .simple: return "Simple"
+        case .advanced: return "Audio Hijack and Loopback"
+        case .simple: return "This app (preview)"
         }
     }
 }
@@ -162,11 +162,17 @@ enum BridgeLink: Equatable {
 }
 
 /// Pages in the console sidebar. Each one covers a single job.
-enum ConsolePage: String, CaseIterable, Identifiable {
+enum ConsolePage: String, Identifiable {
     case show
     case soundboard
+    case mixer
     case ducking
     case checks
+
+    /// Ducking belongs to Loopback and the mixer to the app's own engine, so each mode has one of them.
+    static func pages(for mode: RuntimeMode) -> [ConsolePage] {
+        [.show, .soundboard, mode == .simple ? .mixer : .ducking, .checks]
+    }
 
     var id: String { rawValue }
 
@@ -174,6 +180,7 @@ enum ConsolePage: String, CaseIterable, Identifiable {
         switch self {
         case .show: return "Show"
         case .soundboard: return "Soundboard"
+        case .mixer: return "Mixer"
         case .ducking: return "Ducking"
         case .checks: return "Checks"
         }
@@ -183,6 +190,7 @@ enum ConsolePage: String, CaseIterable, Identifiable {
         switch self {
         case .show: return "dot.radiowaves.left.and.right"
         case .soundboard: return "square.grid.3x3.fill"
+        case .mixer: return "slider.vertical.3"
         case .ducking: return "waveform.path"
         case .checks: return "checklist"
         }

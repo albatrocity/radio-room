@@ -235,6 +235,46 @@ extension AppModel {
         return account.isComplete ? account : nil
     }
 
+    // MARK: Audio mode
+
+    /// Choose who mixes the show. The engine starts or stops at once, because a tapped player is only
+    /// heard through it.
+    func setMode(_ mode: RuntimeMode) async {
+        guard !busy, mode != config.mode else { return }
+        busy = true
+        errorMessage = ""
+        defer { busy = false }
+        let previous = config.mode
+        // Set first, so an engine that stops here is not taken for a crash and restarted.
+        config.mode = mode
+        do {
+            if mode == .simple {
+                try await supervisor.ensureAudioEngine(config: config)
+            } else {
+                try await supervisor.stop(.audioEngine)
+            }
+            saveConfig()
+            if page == .mixer || page == .ducking { page = mode == .simple ? .mixer : .ducking }
+        } catch {
+            config.mode = previous
+            errorMessage = error.localizedDescription
+        }
+        await refreshHealth()
+    }
+
+    func startMixer() async {
+        guard !busy else { return }
+        busy = true
+        errorMessage = ""
+        defer { busy = false }
+        do {
+            try await supervisor.ensureAudioEngine(config: config)
+            await mixer.refresh()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
     // MARK: Crashes
 
     func restart(_ service: ManagedService) async {

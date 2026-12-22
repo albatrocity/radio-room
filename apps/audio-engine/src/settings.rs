@@ -50,7 +50,9 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         let mut strips = vec![StripSettings::default(); MAX_STRIPS];
+        // Muted, because the Mac's default output may be speakers beside this mic.
         strips[0].input = 1;
+        strips[0].mute = true;
         Self {
             monitor: String::new(),
             mic: String::new(),
@@ -196,13 +198,13 @@ mod tests {
         let controls = Controls::load(Some(file.clone()));
         controls.update(|s| {
             s.mic = "Scarlett".into();
-            s.strips[0].mute = true;
+            s.strips[0].gain = 0.5;
             s.strips[1].input = 2;
         });
         let again = Controls::load(Some(file.clone()));
         let _ = fs::remove_file(file);
         assert_eq!(again.settings(), controls.settings());
-        assert!(again.params.load().strips[0].mute);
+        assert!(again.params.load().strips[0].mute, "the first mic starts muted");
         assert_eq!(again.params.load().strips[1].input, Some(1));
     }
 

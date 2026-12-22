@@ -29,11 +29,8 @@ protocol AudioBackend: AnyObject {
     func health(config: ConsoleConfig, snapshot: DaemonSnapshot, supervisor: ProcessSupervisor) async -> [HealthItem]
 }
 
-/// Advanced mode: Audio Hijack, Loopback, and Farrago own the audio. local-remote ducks through Loopback.
-final class ExternalAudioBackend: AudioBackend {
-    let mode: RuntimeMode = .advanced
-    private var farrago = FarragoProbe()
-
+/// Settings are written the same way in both modes, so switching never loses the other mode's values.
+extension AudioBackend {
     func configure(localRemoteFeatures features: inout [String: Any], settings: MacSettings) {
         // Older packs have no ducking engine, so leave the key out for them.
         if let ducking = features["ducking"] as? [String: Any] {
@@ -45,6 +42,12 @@ final class ExternalAudioBackend: AudioBackend {
         let device = normalizeTtsDevice(settings.ttsAudioDevice)
         body["tts"] = device.isEmpty ? [:] : ["audioDevice": device]
     }
+}
+
+/// Advanced mode: Audio Hijack, Loopback, and Farrago own the audio. local-remote ducks through Loopback.
+final class ExternalAudioBackend: AudioBackend {
+    let mode: RuntimeMode = .advanced
+    private var farrago = FarragoProbe()
 
     func duckingStatus(_ snapshot: DaemonSnapshot) -> DuckingStatus? {
         guard case .success(let duck) = snapshot.ducking else { return nil }
@@ -131,6 +134,57 @@ final class ExternalAudioBackend: AudioBackend {
             (ok, detail) = (false, "Did not answer")
         }
         return HealthItem(id: "ducking", label: "Ducking engine", ok: ok, detail: detail)
+    }
+}
+
+/// Simple mode: the app's own engine (ADR 0281) mixes, ducks, and plays to the headphones.
+final class BuiltInAudioBackend: AudioBackend {
+    let mode: RuntimeMode = .simple
+
+    /// The Mixer page has the engine's controls. The Ducking page is only for Loopback.
+    func duckingStatus(_ snapshot: DaemonSnapshot) -> DuckingStatus? { nil }
+
+    func updateDucking(config: ConsoleConfig, _ mutate: (inout [String: Any]) -> Void) async throws -> [String: Any] {
+        throw APIError.message("Loopback ducking is only used with Audio Hijack")
+    }
+
+    func health(config: ConsoleConfig, snapshot: DaemonSnapshot, supervisor: ProcessSupervisor) async -> [HealthItem] {
+        Self.health(try? await EngineClient(baseURL: config.audioEngineURL).status())
+    }
+
+    static func health(_ status: EngineStatus?) -> [HealthItem] {
+        guard let status else {
+            return [HealthItem(id: "engine", label: "Mixer", ok: false, detail: "Not running. Start it on the Mixer page")]
+        }
+        var items = [HealthItem(id: "engine", label: "Mixer", ok: status.running, detail: status.running ? "Running" : status.fault ?? "Starting…")]
+        if status.running {
+            items.append(HealthItem(
+                id: "headphones", label: "Headphones", ok: status.monitorDevice != nil,
+                detail: status.monitorDevice ?? "Not connected"
+            ))
+        }
+        let mics = status.strips.filter { $0.input > 0 }
+        if !mics.isEmpty {
+            items.append(micHealth(status, missing: mics.contains { !$0.present }))
+        }
+        if status.programmeSilent {
+            items.append(HealthItem(
+                id: "music", label: "Music", ok: false,
+                detail: "A player is running but no sound arrives. Check the System Audio Recording permission"
+            ))
+        }
+        return items
+    }
+
+    private static func micHealth(_ status: EngineStatus, missing: Bool) -> HealthItem {
+        let item = { (ok: Bool, detail: String) in HealthItem(id: "mic", label: "Microphone", ok: ok, detail: detail) }
+        switch status.micPermission {
+        case .denied: return item(false, "Not allowed in System Settings → Privacy & Security")
+        case .notAsked: return item(false, "Waiting for permission")
+        case .allowed: break
+        }
+        guard let device = status.micDevice else { return item(false, "Not connected") }
+        return missing ? item(false, "\(device) does not have every chosen input") : item(true, device)
     }
 }
 

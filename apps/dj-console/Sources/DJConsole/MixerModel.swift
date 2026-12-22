@@ -1,0 +1,165 @@
+import Foundation
+
+/// Levels change ten times a second, so they are apart from the rest of the mixer. Otherwise every
+/// update would redraw the pickers and sliders too.
+@MainActor
+final class MixerLevels: ObservableObject {
+    @Published var now = EngineLevels()
+}
+
+/// The Mixer page's copy of the engine's state. The engine owns the settings and saves them.
+@MainActor
+final class MixerModel: ObservableObject {
+    @Published private(set) var status: EngineStatus?
+    @Published private(set) var devices: [EngineDevice] = []
+    @Published var error = ""
+    let levels = MixerLevels()
+
+    private let client: EngineClient
+    /// Changes not sent yet, by path. A slider makes them faster than they can be sent, so only the
+    /// newest value of each setting is kept.
+    private var waiting: [String: [String: Any]] = [:]
+    private var sending = false
+    /// Counts changes made and sent, so an answer from before one does not move a control back.
+    private var changes = 0
+
+    init(client: EngineClient) {
+        self.client = client
+    }
+
+    /// Runs while the Mixer page is open.
+    func watch() async {
+        var tick = 0
+        while !Task.isCancelled {
+            if tick % 10 == 0 { await refresh() }
+            if status != nil, let next = try? await client.levels(), next != levels.now { levels.now = next }
+            tick += 1
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+    }
+
+    func refresh() async {
+        let before = changes
+        let next = try? await client.status()
+        if let found = try? await client.devices(), found != devices { devices = found }
+        guard before == changes, !sending, !Task.isCancelled else { return }
+        if next != status { status = next }
+        if next == nil { levels.now = EngineLevels() }
+    }
+
+    // MARK: Changes
+
+    func setMonitor(_ uid: String) { change("/api/config", ["monitor": uid]) { $0.monitor = uid } }
+    func setMic(_ uid: String) { change("/api/config", ["mic": uid]) { $0.mic = uid } }
+    func setMusicGain(_ gain: Double) { change("/api/config", ["programmeGain": gain]) { $0.programmeGain = gain } }
+
+    func setGain(_ strip: Int, _ gain: Double) { changeStrip(strip, ["gain": gain]) { $0.gain = gain } }
+    func setMute(_ strip: Int, _ on: Bool) { changeStrip(strip, ["mute": on]) { $0.mute = on } }
+    func setDucks(_ strip: Int, _ on: Bool) { changeStrip(strip, ["duckAudio": on]) { $0.duckAudio = on } }
+    func setHeard(_ strip: Int, _ on: Bool) { changeStrip(strip, ["inMonitor": on]) { $0.inMonitor = on } }
+    func setInput(_ strip: Int, _ input: Int) { changeStrip(strip, ["input": input]) { $0.input = input } }
+
+    /// New mics start muted, so choosing the wrong input cannot surprise anyone.
+    func addMic() {
+        guard let status, let strip = status.strips.firstIndex(where: { $0.input == 0 }),
+              let input = nextInput else { return }
+        changeStrip(strip, ["input": input, "mute": true, "gain": 1.0]) {
+            $0.input = input
+            $0.mute = true
+            $0.gain = 1
+        }
+    }
+
+    func removeMic(_ strip: Int) { setInput(strip, 0) }
+
+    private func changeStrip(_ id: Int, _ body: [String: Any], _ apply: (inout EngineStatus.Strip) -> Void) {
+        guard status?.strips.indices.contains(id) == true else { return }
+        change("/api/strips/\(id)", body) { apply(&$0.strips[id]) }
+    }
+
+    /// Show the change at once, then send it.
+    private func change(_ path: String, _ body: [String: Any], _ apply: (inout EngineStatus) -> Void) {
+        guard var next = status else { return }
+        apply(&next)
+        status = next
+        changes += 1
+        waiting[path, default: [:]].merge(body) { $1 }
+        if !sending {
+            sending = true
+            Task { await send() }
+        }
+    }
+
+    private func send() async {
+        var latest: EngineStatus?
+        do {
+            while let (path, body) = waiting.first {
+                waiting[path] = nil
+                latest = try await client.change(path, body)
+            }
+            error = ""
+        } catch {
+            waiting = [:]
+            latest = nil
+            self.error = "The change was not saved. \(error.localizedDescription)"
+        }
+        sending = false
+        // A status read that began before this was sent is out of date too.
+        changes += 1
+        if let latest { status = latest } else { await refresh() }
+    }
+
+    // MARK: What the page shows
+
+    /// Strips in use, by their number in the engine.
+    var mics: [(id: Int, strip: EngineStatus.Strip)] {
+        (status?.strips ?? []).enumerated().filter { $0.element.input > 0 }.map { ($0.offset, $0.element) }
+    }
+
+    var outputs: [EngineDevice] { devices.filter { $0.outputChannels > 0 } }
+    var inputs: [EngineDevice] { devices.filter { $0.inputChannels > 0 } }
+
+    /// The engine has no mic open until a strip uses one, so fall back to the chosen device.
+    var micChannels: Int {
+        guard let status else { return 0 }
+        if status.micChannels > 0 { return status.micChannels }
+        return Self.match(status.mic, in: inputs)?.inputChannels ?? (status.mic.isEmpty ? 1 : 0)
+    }
+
+    /// The first input without a strip, or nil when all are used.
+    var nextInput: Int? {
+        let used = Set(mics.map(\.strip.input))
+        return (1...max(micChannels, 1)).first { $0 <= micChannels && !used.contains($0) }
+    }
+
+    var usesMacSpeakers: Bool {
+        guard let name = status?.monitorDevice else { return false }
+        return outputs.first { $0.name == name }?.isMacSpeakers ?? false
+    }
+
+    /// The engine accepts a name or a UID. A UID is exact, so it wins.
+    static func match(_ chosen: String, in devices: [EngineDevice]) -> EngineDevice? {
+        guard !chosen.isEmpty else { return nil }
+        return devices.first { $0.uid == chosen } ?? devices.first { $0.name == chosen }
+    }
+}
+
+/// The engine stores gain as a multiplier. People set it in dB.
+enum GainScale {
+    static let range = -40.0...12.0
+
+    /// The bottom of the slider is off, not -40 dB.
+    static func gain(db: Double) -> Double {
+        db <= range.lowerBound ? 0 : pow(10, min(db, range.upperBound) / 20)
+    }
+
+    static func db(gain: Double) -> Double {
+        gain <= 0 ? range.lowerBound : min(max(20 * log10(gain), range.lowerBound), range.upperBound)
+    }
+
+    static func label(db: Double) -> String {
+        if db <= range.lowerBound { return "Off" }
+        let rounded = (db * 2).rounded() / 2
+        return String(format: rounded > 0 ? "+%.1f dB" : "%.1f dB", rounded == 0 ? 0 : rounded)
+    }
+}

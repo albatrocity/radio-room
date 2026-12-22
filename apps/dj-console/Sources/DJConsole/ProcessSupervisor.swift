@@ -91,7 +91,7 @@ final class ProcessSupervisor {
             guard watchers[.navidrome] != nil, let folder = navidromeFolder, folder != config.musicFolder,
                   FileManager.default.fileExists(atPath: config.musicFolder)
             else { return }
-            try await stopNavidrome()
+            try await stop(.navidrome)
         }
         let binary = config.resolvedNavidromeBinary
         guard FileManager.default.isExecutableFile(atPath: binary) else {
@@ -141,15 +141,15 @@ final class ProcessSupervisor {
         try await waitUntilReachable(statusURL, service: .audioEngine)
     }
 
-    private func stopNavidrome() async throws {
-        let name = ManagedService.navidrome.rawValue
-        guard let child = loadRecord()[name], Self.path(of: child.pid) == child.path else { return }
+    /// Stop one service this app started. Does nothing when it is not running.
+    func stop(_ service: ManagedService) async throws {
+        guard let child = loadRecord()[service.rawValue], Self.path(of: child.pid) == child.path else { return }
         kill(child.pid, SIGTERM)
         for _ in 0..<50 {
-            if watchers[.navidrome] == nil { return }
+            if watchers[service] == nil { return }
             try await Task.sleep(nanoseconds: 100_000_000)
         }
-        throw APIError.message("Navidrome did not stop, so it still uses the old music folder")
+        throw APIError.message("\(service.title) did not stop. Quit the app and open it again")
     }
 
     /// The services this app started, in this run or an earlier one, that are still running.

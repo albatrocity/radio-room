@@ -57,7 +57,9 @@ struct ChecksView: View {
         .formStyle(.grouped)
     }
 
-    private static let audioIds: Set<String> = ["ah", "loopback", "farrago", "ducking", "tts"]
+    private static let audioIds: Set<String> = [
+        "ah", "loopback", "farrago", "ducking", "tts", "engine", "headphones", "mic", "music",
+    ]
 
     private func rows(_ include: (HealthItem) -> Bool) -> some View {
         ForEach(model.checks.filter(include)) { CheckRow(item: $0) }

@@ -79,12 +79,15 @@ final class AppModel: ObservableObject {
 
     var bridgePid: pid_t = 0
     var restartLimits: [ManagedService: RestartLimit] = [:]
-    /// Phase 1 has one backend. Simple mode adds a second, chosen by `config.mode`.
-    let backend: AudioBackend = ExternalAudioBackend()
+    private let externalAudio = ExternalAudioBackend()
+    private let builtInAudio = BuiltInAudioBackend()
+    var backend: AudioBackend { config.mode == .simple ? builtInAudio : externalAudio }
+    let mixer: MixerModel
 
     init() {
         let config = ConfigStore.load()
         self.config = config
+        self.mixer = MixerModel(client: EngineClient(baseURL: config.audioEngineURL))
         self.api = APIClient(
             apiBaseURL: URL(string: config.apiBaseURL) ?? URL(string: "http://127.0.0.1:3000")!,
             webBaseURL: URL(string: config.webBaseURL) ?? URL(string: "http://127.0.0.1:8000")!

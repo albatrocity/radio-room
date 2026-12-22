@@ -1,6 +1,6 @@
 # Listening Room console
 
-Native Mac app for Advanced mode ([ADR 0275](../../docs/adrs/0275-native-broadcast-console-runtime-modes.md)). It creates a Bridge radio room, starts `local-remote` / Bridge / Navidrome, links Media Bridge, and can put the room web view beside a native console. Audio Hijack, Loopback, and Farrago still own capture, mix, ducking, encode, and recording. The room view is optional ([ADR 0278](../../docs/adrs/0278-optional-console-room-web-view.md)): leave it off when you manage the room from another machine so the DJ Mac does not join as a listener.
+Native Mac app for running a show ([ADR 0275](../../docs/adrs/0275-native-broadcast-console-runtime-modes.md)). It creates a Bridge radio room, starts `local-remote` / Bridge / Navidrome, links Media Bridge, and can put the room web view beside a native console. Audio Hijack, Loopback, and Farrago still own capture, mix, ducking, encode, and recording. The room view is optional ([ADR 0278](../../docs/adrs/0278-optional-console-room-web-view.md)): leave it off when you manage the room from another machine so the DJ Mac does not join as a listener.
 
 ## Build
 
@@ -37,7 +37,8 @@ Setup has three steps:
 | --- | --- |
 | Show (⌘1) | Current track and any check that is failing |
 | Soundboard (⌘2) | Farrago tiles, fired through local-remote |
-| Ducking (⌘3) | On, bypass, threshold, and levels |
+| Ducking (⌘3) | On, bypass, threshold, and levels, with Audio Hijack and Loopback |
+| Mixer (⌘3) | Headphones, mics, music level, and meters, when this app handles the audio |
 | Checks (⌘4) | Bridge, local library, audio apps, and accounts |
 | Room menu (toolbar) | Lobby listing, open in browser, link Bridge again, switch or delete the room |
 | Room View (toolbar) | The room beside the current page. This Mac counts as a listener while it is open |
@@ -51,11 +52,17 @@ Segment themes are uploaded in the Scheduler and play through Bridge, on the out
 - If a service the app started crashes, the app restarts it, up to three times in five minutes. It leaves alone anything started another way.
 - Quitting the app stops the services it started, after asking. That stops playback from this Mac. Services started another way keep running.
 - If the app itself crashes, its services keep running and the app picks them up when it is reopened. After that it cannot tell a crash from a normal quit of those services, so it restarts that service either way.
-- `audio-engine` starts only in Simple mode, which cannot be chosen in the app yet ([ADR 0281](../../docs/adrs/0281-simple-mode-audio-engine-process.md)).
+- `audio-engine` starts only in Simple mode. Choose it in Settings → Advanced → Audio handled by → This app ([ADR 0281](../../docs/adrs/0281-simple-mode-audio-engine-process.md)).
 - Logs are in `~/Library/Logs/ListeningRoomConsole/`.
 - On a new Navidrome library, the app creates the account and gives it to Bridge. If Navidrome already has an account, or refuses the saved one, Setup asks for the login in the Sources step. You can change it later in Settings → Library.
 
 `:9876` remains available for debugging.
+
+## Simple mode (preview)
+
+The app mixes mics and music to your headphones, with no Audio Hijack or Loopback. It cannot broadcast or record yet, and speech, voicemail, and themes do not go through the mixer. Players are heard only through the mixer while it runs, so do not switch modes on air.
+
+New mics start muted. Choose your headphones before turning one on, because an open mic beside the Mac's speakers feeds back.
 
 ## Audio Hijack session
 

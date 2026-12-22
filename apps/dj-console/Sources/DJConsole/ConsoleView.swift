@@ -7,7 +7,7 @@ struct ConsoleView: View {
     var body: some View {
         NavigationSplitView {
             List(selection: pageSelection) {
-                ForEach(ConsolePage.allCases) { page in
+                ForEach(ConsolePage.pages(for: model.config.mode)) { page in
                     Label(page.title, systemImage: page.symbol)
                         .badge(page == .checks ? model.failingChecks.count : 0)
                         .tag(page)
@@ -48,6 +48,7 @@ struct ConsoleView: View {
         switch model.page {
         case .show: ShowView()
         case .soundboard: SoundboardView()
+        case .mixer: MixerView(mixer: model.mixer)
         case .ducking: DuckingView()
         case .checks: ChecksView()
         }

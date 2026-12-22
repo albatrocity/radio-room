@@ -226,6 +226,8 @@ Each stage works on its own, and Advanced mode's tests pass at every stage.
 
 **Built and checked** on this Mac with test tones and silent virtual devices: capture by process ID, ducking, mute, a second mic input, a changed player, a missing mic or monitor, and an engine that was killed. See the [engine README](../../apps/audio-engine/README.md).
 
+**A basic Mixer page came forward from Stage 6**, because the test below needs a way to pick a mic and headphones. It has device pickers, mic strips with level, mute, meter, ducking, and self-monitoring, the music level, and warnings. Settings → Advanced chooses Simple mode. New mics start muted. Record and Go Live are added to this page by their own stages.
+
 **Left before this stage is done:**
 
 - The test above, with real Spotify through Bridge and a mic that is physically unplugged.
@@ -233,7 +235,6 @@ Each stage works on its own, and Advanced mode's tests pass at every stage.
 - Music level on the Scarlett. macOS mixes a tap down to stereo and makes it quieter when the players' output device has more than two channels: 9.5 dB quieter with 6 channels, 18 dB with 16, exact with 2. The Scarlett has 4 outputs, so measure it, then either correct the gain or keep the players on a stereo device.
 - Gain per source. Every player shares one tap and one gain for now.
 - Compressor settings in the control API. The engine uses the DJ Mac's values.
-- The app starts the engine in Simple mode, but has no control for choosing that mode until Stage 6.
 
 ### Stage 2: recording
 
@@ -265,9 +266,9 @@ Recording comes before broadcasting so a full rehearsal can be judged by ear wit
 ### Stage 6: setup and Simple mode in the app
 
 - Setup asks who handles the audio. Simple mode then asks for a mic, headphones, and server login, and runs the pre-show check.
-- A mixer page: strips, meters, Go Live, Record, and time on air.
+- The rest of the mixer page: clip strips, ducking settings, and time on air. The basic page was built in Stage 1.
 - Checks shows the engine's items instead of Audio Hijack, Loopback, and Farrago.
-- Mode is saved, and cannot change while live or recording.
+- Mode cannot change while live or recording. Saving it was built in Stage 1.
 - Simple mode needs macOS 14.2. The app itself supports 14.0, so older Macs are offered Advanced only.
 
 **Done when** a co-host who has never seen the app gets to a recorded rehearsal using only the app.

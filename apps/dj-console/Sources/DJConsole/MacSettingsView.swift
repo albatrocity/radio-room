@@ -194,7 +194,10 @@ private struct DuckingSettings: View {
 
     var body: some View {
         SettingsPane(unavailable: model.localUnavailable) {
-            if model.macSettings.localLoaded && !model.duckingAvailable {
+            if model.config.mode == .simple {
+                Text("These settings are for Loopback. While this app handles the audio, use the Mixer page.")
+                    .foregroundStyle(.secondary)
+            } else if model.macSettings.localLoaded && !model.duckingAvailable {
                 Text("This local-remote build has no ducking engine. Update the DJ Mac pack to use it.")
                     .foregroundStyle(.secondary)
             }
@@ -243,9 +246,11 @@ private struct DuckingSettings: View {
 /// Paths, ports, and secrets that are set once per Mac.
 private struct AdvancedSettings: View {
     @EnvironmentObject var model: AppModel
+    @State private var confirmingSimple = false
 
     var body: some View {
         SettingsPane {
+            audioMode
             Section {
                 TextField("local-remote", text: $model.config.localRemoteBinary, prompt: Text("Automatic"))
                 TextField("Navidrome", text: $model.config.navidromeBinary, prompt: Text("Automatic"))
@@ -289,4 +294,35 @@ private struct AdvancedSettings: View {
             .disabled(!model.macSettings.bridgeLoaded)
         }
     }
+
+    private var audioMode: some View {
+        Section {
+            Picker("Audio handled by", selection: Binding(
+                get: { model.config.mode },
+                set: { mode in
+                    if mode == .simple { confirmingSimple = true } else { Task { await model.setMode(mode) } }
+                }
+            )) {
+                ForEach(RuntimeMode.allCases) { Text($0.title).tag($0) }
+            }
+            .disabled(model.busy || !Self.engineSupported)
+            .confirmationDialog("Let this app handle the audio?", isPresented: $confirmingSimple) {
+                Button("Use This App") { Task { await model.setMode(.simple) } }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Music will play only through this app's mixer. Audio Hijack will no longer hear it, so do not switch while you are on air.")
+            }
+        } header: {
+            Text("Audio")
+        } footer: {
+            Footnote(Self.engineSupported
+                ? "The preview mixes mics and music to your headphones. It cannot broadcast or record yet."
+                : "This app needs macOS 14.2 or later to handle the audio.")
+        }
+    }
+
+    private static let engineSupported: Bool = {
+        if #available(macOS 14.2, *) { return true }
+        return false
+    }()
 }

@@ -39,7 +39,7 @@ struct DJConsoleApp: App {
         .commands {
             CommandGroup(replacing: .newItem) {}
             CommandMenu("Show") {
-                ForEach(Array(ConsolePage.allCases.enumerated()), id: \.element) { index, page in
+                ForEach(Array(ConsolePage.pages(for: model.config.mode).enumerated()), id: \.element) { index, page in
                     Button(page.title) { model.page = page }
                         .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: .command)
                 }
