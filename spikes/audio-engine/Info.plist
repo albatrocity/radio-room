@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleExecutable</key><string>EngineSpike</string>
+<key>CFBundleIdentifier</key><string>club.listeningroom.engine-spike</string>
+<key>CFBundleName</key><string>Listening Room Engine Spike</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>0.1</string>
+<key>LSMinimumSystemVersion</key><string>15.0</string>
+<key>LSUIElement</key><true/>
+<key>NSAudioCaptureUsageDescription</key><string>Engine spike: captures test tones from players it was told about.</string>
+<key>NSMicrophoneUsageDescription</key><string>Engine spike: measures microphone timing. Nothing is recorded.</string>
+</dict></plist>

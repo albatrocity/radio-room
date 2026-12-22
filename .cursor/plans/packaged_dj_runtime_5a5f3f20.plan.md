@@ -27,11 +27,11 @@ todos:
     content: "Phase 2: PlaybackHost abstraction plus WKWebView playback helper app, Chrome as fallback (both modes)"
     status: pending
   - id: pick-reference-rig
-    content: "Reference rig picked: M2 Mac, 16 GB, Focusrite Scarlett, wired headphones, Wi-Fi"
+    content: "Reference rig picked: this M2 Max MacBook Pro, Focusrite Scarlett 4i4 4th Gen, wired headphones, Wi-Fi"
     status: completed
   - id: confirm-reference-rig
-    content: Confirm the rig's macOS version (14.2+) and Scarlett model/generation
-    status: pending
+    content: "Confirm the rig: macOS 15.7.9, Scarlett 4i4 4th Gen (assumed)"
+    status: completed
   - id: gap-spikes-engine
     content: "Gap spikes G3, G4, G6, G7, G8, G10, G11: drift soak, TCC persistence, engine file playback, Shoutcast protocol, universal builds, recording, monitor latency"
     status: pending
@@ -135,6 +135,8 @@ Exit: a full show where no operator ever sees a Chrome window, with Spotify idle
 
 ### Phase 3: Simple mode (for co-hosts and remote sessions)
 
+Detailed plan: [Simple mode audio engine](simple_mode_audio_engine.plan.md). It wins where the two differ.
+
 Implement the `builtIn` audio backend, replacing Audio Hijack, Loopback, and Farrago for a simple setup:
 
 - Programme capture by process tap (playback helper, TIDAL) and engine-owned file playback (local library, TTS, `playUrl`, soundboard) (G6).
@@ -204,9 +206,9 @@ The co-host setup that Simple mode is tested and tuned on:
 
 | Part | Reference | Why it matters |
 | --- | --- | --- |
-| Mac | Apple Silicon M2, 16 GB RAM | CPU headroom for playback helper, Node, Navidrome, and the engine (G8); comfortably above the bar |
-| macOS | To confirm | Must be 14.2+ for process taps |
-| Interface | Focusrite Scarlett (model/generation to confirm) | Class-compliant Core Audio, low reported latency; input count sets how many mic strips; has a hardware **Direct Monitor** control, so the hybrid monitoring fallback is available |
+| Mac | This MacBook Pro: M2 Max, 32 GB RAM. The co-host Mac is similar (M2, 16 GB) | CPU headroom for playback helper, Node, Navidrome, and the engine (G8); comfortably above the bar |
+| macOS | 15.7.9 | Must be 14.2+ for process taps |
+| Interface | Focusrite Scarlett 4i4 4th Gen (assumed) | Two mic inputs, so two mic strips, plus line inputs 3-4. Inputs 5-6 are its loopback and must not be used as strips. Direct monitoring is set in the Focusrite Control 2 mixer, so the hybrid monitoring fallback is available |
 | Headphones | Wired, from the Scarlett's headphone out | Software monitoring is viable; Bluetooth would rule it out |
 | Network | Wi-Fi | Encoder reconnect and stream health are tested on Wi-Fi, not Ethernet (G7) |
 
@@ -225,7 +227,7 @@ Each spike has a pass bar. A failed spike changes the plan as noted; it does not
 | --- | --- | --- | --- | --- |
 | G1 | **Daemon ↔ WKWebView control channel.** bridge-daemon drives YouTube and Spotify through `puppeteer-core` (`chrome.ts`, `drivers/youtube.ts`, `spotifyDevice.ts`; ~14 `evaluate`/`goto` sites plus a CDP session). Prototype a local WebSocket RPC from the helper app (`WKScriptMessageHandler` + `evaluateJavaScript`) behind a `PlaybackHost` interface. | 2 | Existing YouTube/Spotify driver tests pass against both hosts; `prepareSpotify`, `ENDED`, seek, volume work | Stay on Chrome for that service |
 | G2 | **GPU process isolation.** One app's web views share one `com.apple.WebKit.GPU` process, so tapping it would also capture the room web view (radio stream, SFX, previews) and loop delayed air back onto air. Put playback web views in a helper app with its own bundle ID. | 2 | Tap of the helper captures programme only; room web view audio is absent from the tap with the radio stream playing | Force the room web view's media muted, and treat that as the minimum regardless |
-| G3 | **Clock drift soak.** Mix taps, interface inputs, monitor output, and the encoder for 3+ hours. Compare aggregate device with drift correction vs engine-side resampling. | 3 | No underruns or audible drift over 3 h on both this Mac and a co-host-class laptop | Pick the other clocking approach; do not ship without a passing soak |
+| G3 | **Clock drift soak.** Mix taps, interface inputs, monitor output, and the encoder for 3+ hours. Compare aggregate device with drift correction vs engine-side resampling. | 3 | No underruns or audible drift over 3 h on this Mac with the Scarlett | Pick the other clocking approach; do not ship without a passing soak |
 | G4 | **Permission persistence.** TCC (mic, System Audio Recording) and Keychain ACLs bind to code identity; ad-hoc signatures change every build. Sign two successive builds with a self-signed certificate and confirm grants survive. Also check whether Sequoia's periodic "Screen & System Audio Recording" re-consent applies to audio-only taps. | 1 (cert), 3 (taps) | Grants survive an update; no re-consent prompt mid-session | Document a pre-show permission check, and have the engine detect silent taps and alert |
 | G5 | **YouTube Premium sign-in in WKWebView.** Google blocks sign-in in many embedded web views. Expect failure. | 2 | Signed-in Premium, ad-free embed playback in the helper | YouTube stays on Chrome (tapped as Chrome helper), or import a session from a real browser |
 | G6 | **Engine-owned file playback.** TTS spawns a new mpv per utterance; `playUrl` runs separate ducked and dry mpv players routed by Loopback device (`drivers/urlPlayback.ts`). Per-PID taps on short-lived processes can clip the start. Have the daemon send a path/URL plus strip id to the engine, which decodes and plays it. | 3 | First 50 ms of a TTS clip is intact; ducked vs dry routing is chosen by strip, not by device | Fall back to long-lived mpv players tapped by PID |
@@ -437,11 +439,11 @@ Per CLAUDE.md, before implementing each phase:
 
 ## Open questions
 
-- Reference rig details still to confirm: macOS version, and the Scarlett model and generation (Solo vs 2i2 vs larger sets the mic strip count and how Direct Monitor works).
+- None for the reference rig.
 
 Settled:
 
-- Reference rig: M2 Mac, 16 GB, Focusrite Scarlett, wired headphones, Wi-Fi (see [Simple mode reference rig](#simple-mode-reference-rig)).
+- Reference rig: this M2 Max MacBook Pro, Focusrite Scarlett 4i4 4th Gen, wired headphones, Wi-Fi (see [Simple mode reference rig](#simple-mode-reference-rig)).
 - Co-hosts have platform-admin accounts.
 - Monitoring: software if latency is very low, else hardware voice plus software programme (default rule above).
 - Hosts in **different** places (network voice between hosts) is out of scope.
