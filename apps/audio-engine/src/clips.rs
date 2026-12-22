@@ -5,9 +5,9 @@
 
 use crate::live::Live;
 use crate::mixer::ENGINE_RATE;
+use crate::tools;
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
-use std::env;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -393,7 +393,7 @@ pub struct Clips {
 
 impl Clips {
     pub fn start(mpv: Option<PathBuf>) -> std::io::Result<Arc<Self>> {
-        let mpv = mpv.unwrap_or_else(find_mpv);
+        let mpv = mpv.unwrap_or_else(|| tools::find("mpv"));
         info!(mpv = %mpv.display(), "clip decoder");
         let clips = Arc::new(Self {
             players: std::array::from_fn(|_| Player::new(mpv.clone())),
@@ -439,19 +439,6 @@ impl Clips {
     pub fn stop_all(&self) {
         self.players.iter().for_each(Player::stop);
     }
-}
-
-/// The app packs mpv beside the engine.
-fn find_mpv() -> PathBuf {
-    let beside = env::current_exe()
-        .ok()
-        .and_then(|exe| exe.parent().map(Path::to_path_buf));
-    beside
-        .into_iter()
-        .chain(["/opt/homebrew/bin".into(), "/usr/local/bin".into()])
-        .map(|folder| folder.join("mpv"))
-        .find(|path| path.is_file())
-        .unwrap_or_else(|| "mpv".into())
 }
 
 /// The audio callback's side. Nothing here allocates, locks, or frees.

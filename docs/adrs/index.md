@@ -288,6 +288,7 @@ This directory contains Architectural Decision Records (ADRs) for the Listening 
 | [0280](0280-bundled-audio-only-mpv-and-ffmpeg.md) | The Mac app ships its own audio-only mpv and ffmpeg | Accepted |
 | [0281](0281-simple-mode-audio-engine-process.md) | Simple mode audio engine as its own process, with shared DSP, process taps, and an aggregate clock | Accepted |
 | [0282](0282-clips-through-the-audio-engine.md) | Speech, voicemail, and themes play through the audio engine in Simple mode | Accepted |
+| [0283](0283-going-live-from-the-audio-engine.md) | The audio engine broadcasts to the station itself in Simple mode | Accepted |
 
 ## Creating a New ADR
 

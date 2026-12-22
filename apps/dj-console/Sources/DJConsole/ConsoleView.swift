@@ -61,6 +61,9 @@ struct ConsoleView: View {
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .navigation) {
+            OnAirBadge(mixer: model.mixer) { model.page = .mixer }
+        }
+        ToolbarItem(placement: .navigation) {
             RecordingBadge(mixer: model.mixer) { model.page = .mixer }
         }
         ToolbarItemGroup(placement: .primaryAction) {
@@ -83,6 +86,21 @@ struct ConsoleView: View {
                 Label("Room View", systemImage: "sidebar.right")
             }
             .help("Show the room here. This Mac joins it as a listener while the view is open.")
+        }
+    }
+}
+
+/// Shows on every page while on air.
+private struct OnAirBadge: View {
+    @ObservedObject var mixer: MixerModel
+    let open: () -> Void
+
+    var body: some View {
+        if let broadcast = mixer.status?.broadcast, broadcast.isOn {
+            Button(action: open) {
+                OnAirLabel(broadcast: broadcast).labelStyle(.titleAndIcon)
+            }
+            .help(broadcast.problems.first ?? "On air. Open the mixer")
         }
     }
 }

@@ -241,8 +241,8 @@ extension AppModel {
     /// heard through it.
     func setMode(_ mode: RuntimeMode) async {
         guard !busy, mode != config.mode else { return }
-        if mixer.isRecording {
-            errorMessage = "Stop the recording before changing who handles the audio."
+        if mixer.isRecording || mixer.isOnAir || goingLive {
+            errorMessage = "End the broadcast and the recording before changing who handles the audio."
             return
         }
         busy = true
@@ -309,6 +309,8 @@ extension AppModel {
     func restart(_ service: ManagedService) async {
         // An engine left over from Simple mode is not needed in Advanced mode.
         if service == .audioEngine, config.mode != .simple { return }
+        restartingEngine = service == .audioEngine || restartingEngine
+        defer { if service == .audioEngine { restartingEngine = false } }
         guard restartLimits[service, default: RestartLimit()].allow() else {
             errorMessage = "\(service.title) keeps stopping. Its log is in ~/Library/Logs/ListeningRoomConsole."
             return
@@ -331,6 +333,7 @@ extension AppModel {
             do {
                 try await supervisor.ensureAudioEngine(config: config)
                 statusMessage = "Audio engine restarted"
+                await resumeBroadcast()
             } catch {
                 errorMessage = error.localizedDescription
             }

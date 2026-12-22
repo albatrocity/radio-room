@@ -4,7 +4,7 @@ Replace Audio Hijack, Loopback, and Farrago with an audio engine inside the Mac 
 
 This plan covers phase 3 ("Simple mode") and its engine spikes from the [packaged DJ runtime plan](packaged_dj_runtime_5a5f3f20.plan.md). Where the two disagree about the engine, this one wins. [Changes from the parent plan](#changes-from-the-parent-plan) lists each difference.
 
-**Status:** Stages 1, 2, and 3 are built, but not yet accepted: see what is left under [Stage 1](#stage-1-engine-and-mixer-not-on-air), [Stage 2](#stage-2-recording), and [Stage 3](#stage-3-clips). In Stage 0, S2, S3, S4, S5, and S7 pass on this Mac, with the gaps listed in [Results so far](#results-so-far). S1 and S6 wait for the Scarlett, so the clock method can still change.
+**Status:** Stages 1 to 4 are built, but not yet accepted: see what is left under [Stage 1](#stage-1-engine-and-mixer-not-on-air), [Stage 2](#stage-2-recording), [Stage 3](#stage-3-clips), and [Stage 4](#stage-4-going-live). In Stage 0, S2, S3, S4, S5, and S7 pass on this Mac, with the gaps listed in [Results so far](#results-so-far). S1 and S6 wait for the Scarlett, so the clock method can still change.
 
 ## Goal
 
@@ -20,7 +20,7 @@ Advanced mode stays supported and unchanged. The DJ Mac does not need this work.
 | Audio Hijack | Mic input | Voice strips on a Core Audio input |
 | Audio Hijack | Mix, levels, limiting | Engine mixer and limiter |
 | Audio Hijack | Encode and send to Shoutcast | Bundled `ffmpeg` encodes; the engine holds the source connection |
-| Audio Hijack | Titles from `Now Playing.txt` | The app passes titles to the engine, which sends them to the server |
+| Audio Hijack | Titles from `Now Playing.txt` | The engine reads the track from Bridge and sends it to the server |
 | Audio Hijack | Record the show | Engine recorder |
 | Loopback "Ducking" device | Carry music and mics to the compressor | In-process buses. No virtual device |
 | Loopback device for speech | Keep speech, voicemail, and themes apart from music | Engine clip player with its own strips |
@@ -266,6 +266,12 @@ Speech and segment themes also work in the app in Simple mode.
 - Encoder, source connection, titles, reconnect, Keychain password, on-air check, alerts.
 
 **Done when** a 3-hour test-server broadcast survives a Wi-Fi drop, an encoder crash, and a `local-remote` restart.
+
+**Built and checked** on this Mac, with the packed `ffmpeg`, a stand-in station, and a short test on the real one: a killed encoder kept the connection, a drop came back at once, and a killed engine went back on air and carried on recording. Tests also cover a stalled server, a refused login, a frozen encoder, and someone else taking over. Titles come from Bridge instead of the app, so they keep going while the app is closed. See [ADR 0283](../../docs/adrs/0283-going-live-from-the-audio-engine.md).
+
+Going live also works from the app.
+
+**Left before this stage is done:** the 3-hour broadcast with a real Wi-Fi drop and a `local-remote` restart, with someone listening.
 
 ### Stage 5: soundboard
 

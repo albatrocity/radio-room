@@ -1,5 +1,6 @@
 //! Localhost control API. Every call needs the launch token.
 
+use crate::broadcast::{BroadcastRequest, BroadcastStatus, Broadcaster};
 use crate::clips::{ClipState, Clips, PlayRequest, PLAYERS};
 use crate::hal::list_devices;
 use crate::host::HostStatus;
@@ -25,6 +26,7 @@ pub struct ApiState {
     pub meters: Arc<SharedMeters>,
     pub host: Arc<ArcSwap<HostStatus>>,
     pub recorder: Arc<Recorder>,
+    pub broadcaster: Arc<Broadcaster>,
 }
 
 pub fn router(state: ApiState) -> Router {
@@ -39,6 +41,10 @@ pub fn router(state: ApiState) -> Router {
         .route(
             "/api/recording",
             post(start_recording).delete(stop_recording),
+        )
+        .route(
+            "/api/broadcast",
+            post(start_broadcast).delete(stop_broadcast),
         )
         // Covers every path, so a new route cannot be added without the check.
         .layer(from_fn_with_state(state.clone(), require_token))
@@ -84,6 +90,7 @@ struct StatusBody {
     io_cycles: u32,
     meters: MeterBody,
     recording: RecordingStatus,
+    broadcast: BroadcastStatus,
 }
 
 #[derive(Serialize)]
@@ -169,6 +176,7 @@ fn status(state: &ApiState) -> StatusBody {
             .load(std::sync::atomic::Ordering::Relaxed),
         meters: meters(&state.meters),
         recording: state.recorder.status(),
+        broadcast: state.broadcaster.status(),
         host,
     }
 }
@@ -334,6 +342,29 @@ async fn start_recording(
 /// Answers once the file is complete.
 async fn stop_recording(State(state): State<ApiState>) -> Json<StatusBody> {
     state.recorder.stop().await;
+    Json(status(&state))
+}
+
+/// Answers once the station has accepted the login. `canForce` means someone may already be on air, and
+/// the co-host has to say that they want to try anyway.
+async fn start_broadcast(
+    State(state): State<ApiState>,
+    Json(request): Json<BroadcastRequest>,
+) -> Response {
+    let broadcaster = state.broadcaster.clone();
+    match tokio::task::spawn_blocking(move || broadcaster.go_live(request)).await {
+        Ok(Ok(())) => Json(status(&state)).into_response(),
+        Ok(Err(refusal)) => {
+            let body = serde_json::json!({ "error": refusal.why, "canForce": refusal.can_force });
+            (StatusCode::CONFLICT, Json(body)).into_response()
+        }
+        Err(e) => error(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    }
+}
+
+async fn stop_broadcast(State(state): State<ApiState>) -> Json<StatusBody> {
+    let broadcaster = state.broadcaster.clone();
+    let _ = tokio::task::spawn_blocking(move || broadcaster.stop()).await;
     Json(status(&state))
 }
 

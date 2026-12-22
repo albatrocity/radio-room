@@ -192,6 +192,13 @@ final class BuiltInAudioBackend: AudioBackend {
                 detail: "A player is running but no sound arrives. Check the System Audio Recording permission"
             ))
         }
+        if let broadcast = status.broadcast, broadcast.isOn {
+            let listeners = broadcast.listeners.map { ", \($0) listening" } ?? ""
+            items.append(HealthItem(
+                id: "onair", label: "Broadcast", ok: broadcast.problems.isEmpty,
+                detail: broadcast.problems.joined(separator: "\n").ifEmpty("On air" + listeners)
+            ))
+        }
         if let problem = status.recording.problem {
             items.append(HealthItem(id: "recording", label: "Recording", ok: false, detail: problem))
         } else if let recordingSpace {

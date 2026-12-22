@@ -30,6 +30,8 @@ struct ConsoleConfig: Codable, Equatable {
     var platformUserName: String
     var showRoomView: Bool
     var recordingFolder: String
+    /// Host and port of the Shoutcast station. Its password is in the Keychain.
+    var stationAddress: String
 
     static func `default`() -> ConsoleConfig {
         let home = FileManager.default.homeDirectoryForCurrentUser.path
@@ -48,7 +50,8 @@ struct ConsoleConfig: Codable, Equatable {
             platformUserId: "",
             platformUserName: "",
             showRoomView: false,
-            recordingFolder: defaultRecordingFolder
+            recordingFolder: defaultRecordingFolder,
+            stationAddress: ""
         )
     }
 
@@ -59,7 +62,7 @@ struct ConsoleConfig: Codable, Equatable {
         case apiBaseURL, webBaseURL, localRemoteURL, localRemoteBinary
         case navidromeBinary, navidromeDataFolder, navidromeURL, musicFolder, mode
         case lastRoomId, lastRoomTitle, platformUserId, platformUserName
-        case showRoomView, recordingFolder
+        case showRoomView, recordingFolder, stationAddress
     }
 
     init(
@@ -77,7 +80,8 @@ struct ConsoleConfig: Codable, Equatable {
         platformUserId: String,
         platformUserName: String,
         showRoomView: Bool,
-        recordingFolder: String
+        recordingFolder: String,
+        stationAddress: String
     ) {
         self.apiBaseURL = apiBaseURL
         self.webBaseURL = webBaseURL
@@ -94,6 +98,7 @@ struct ConsoleConfig: Codable, Equatable {
         self.platformUserName = platformUserName
         self.showRoomView = showRoomView
         self.recordingFolder = recordingFolder
+        self.stationAddress = stationAddress
     }
 
     init(from decoder: Decoder) throws {
@@ -114,6 +119,7 @@ struct ConsoleConfig: Codable, Equatable {
         platformUserName = try container.decodeIfPresent(String.self, forKey: .platformUserName) ?? defaults.platformUserName
         showRoomView = try container.decodeIfPresent(Bool.self, forKey: .showRoomView) ?? false
         recordingFolder = try container.decodeIfPresent(String.self, forKey: .recordingFolder) ?? defaults.recordingFolder
+        stationAddress = try container.decodeIfPresent(String.self, forKey: .stationAddress) ?? defaults.stationAddress
     }
 }
 

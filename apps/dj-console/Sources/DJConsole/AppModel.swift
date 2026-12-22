@@ -77,6 +77,16 @@ final class AppModel: ObservableObject {
     var oauthService: String?
     var oauthStartedLinked = false
 
+    @Published var goingLive = false
+    @Published var editingStation = false
+    /// Why the station looks busy, while the co-host decides what to do about it.
+    @Published var busyStation: String?
+    /// On air, or meant to be. An engine that crashes is put back on air.
+    var wantsBroadcast = false
+    var broadcastTroubled = false
+    var restartingEngine = false
+    var passwords: PasswordStore = KeychainPasswords()
+
     var bridgePid: pid_t = 0
     var restartLimits: [ManagedService: RestartLimit] = [:]
     /// When Bridge was last told who plays its clips, and in which mode.
@@ -234,7 +244,10 @@ final class AppModel: ObservableObject {
             await refreshSoundboard()
         }
         // An engine that Advanced mode does not use would only fail to answer.
-        if config.mode == .simple { await mixer.refresh() }
+        if config.mode == .simple {
+            await mixer.refresh()
+            watchBroadcast(mixer.status?.broadcast)
+        }
         let localConfig = status == nil ? nil : await get("/api/config")
         let bridgeConfig = status == nil ? nil : await get("/api/bridge/config")
         let snapshot = DaemonSnapshot(

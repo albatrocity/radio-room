@@ -70,6 +70,29 @@ final class MixerModel: ObservableObject {
         }
     }
 
+    // MARK: Broadcast
+
+    var isOnAir: Bool { status?.broadcast?.isOn ?? false }
+
+    func goLive(
+        _ station: StationAddress, password: String, name: String, force: Bool = false, resume: Bool = false
+    ) async throws {
+        let next = try await client.goLive(station, password: password, name: name, force: force, resume: resume)
+        changes += 1
+        if status == nil { status = next } else { status?.broadcast = next.broadcast }
+    }
+
+    func endBroadcast() async {
+        do {
+            let next = try await client.endBroadcast()
+            changes += 1
+            status?.broadcast = next.broadcast
+            error = ""
+        } catch {
+            self.error = "Could not end the broadcast: \(error.localizedDescription)"
+        }
+    }
+
     // MARK: Changes
 
     func setMonitor(_ uid: String) { change("/api/config", ["monitor": uid]) { $0.monitor = uid } }

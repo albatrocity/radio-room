@@ -35,6 +35,23 @@ struct EngineStatus: Decodable, Equatable {
         var problem: String?
     }
 
+    struct Broadcast: Decodable, Equatable {
+        enum State: String, Decodable { case off, connecting, live, reconnecting }
+
+        var state = State.off
+        /// Since Go Live.
+        var seconds = 0.0
+        var drops = 0
+        /// Nil while the station does not say.
+        var listeners: Int?
+        /// The last one the station accepted.
+        var title = ""
+        var problems: [String] = []
+
+        /// The engine is on air or trying to be.
+        var isOn: Bool { state != .off }
+    }
+
     /// The answer to a clip command.
     struct Playing: Decodable { var state: String }
 
@@ -55,6 +72,8 @@ struct EngineStatus: Decodable, Equatable {
     /// By player name. Nil from an engine that is older than this app.
     var clips: [String: Clip]?
     var recording: Recording
+    /// Nil from an engine that is older than this app.
+    var broadcast: Broadcast?
 }
 
 struct EngineLevels: Decodable, Equatable {
@@ -78,10 +97,16 @@ struct EngineDevice: Decodable, Equatable, Identifiable {
     var isMacSpeakers: Bool { uid == "BuiltInSpeakerDevice" }
 }
 
-private struct Refusal: Decodable { var error: String }
+private struct Refusal: Decodable {
+    var error: String
+    var canForce: Bool?
+}
 
 /// Calls the engine. The token is read each time, because every engine launch makes a new one.
 struct EngineClient {
+    /// Someone may already be on air. Going live again with `force` tries anyway.
+    struct StationBusy: Error { var why: String }
+
     var baseURL: String
     var tokenURL = ConfigStore.engineTokenURL
 
@@ -111,6 +136,20 @@ struct EngineClient {
         try await call("/api/recording", method: "DELETE", timeout: 20)
     }
 
+    /// Answers once the station accepts the login. That can take three slow network calls.
+    func goLive(
+        _ station: StationAddress, password: String, name: String, force: Bool, resume: Bool
+    ) async throws -> EngineStatus {
+        try await call("/api/broadcast", method: "POST", body: [
+            "host": station.host, "port": station.port, "password": password, "name": name,
+            "force": force, "resume": resume,
+        ], timeout: 30)
+    }
+
+    func endBroadcast() async throws -> EngineStatus {
+        try await call("/api/broadcast", method: "DELETE", timeout: 15)
+    }
+
     private func call<Answer: Decodable>(
         _ path: String, method: String = "GET", body: [String: Any]? = nil, timeout: TimeInterval = 3
     ) async throws -> Answer {
@@ -126,7 +165,10 @@ struct EngineClient {
         let (data, response) = try await URLSession.shared.data(for: request)
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(code) else {
-            if let refusal = try? JSONDecoder().decode(Refusal.self, from: data) { throw APIError.message(refusal.error) }
+            if let refusal = try? JSONDecoder().decode(Refusal.self, from: data) {
+                if refusal.canForce == true { throw StationBusy(why: refusal.error) }
+                throw APIError.message(refusal.error)
+            }
             throw APIError.status(code, String(data: data, encoding: .utf8) ?? "")
         }
         return try JSONDecoder().decode(Answer.self, from: data)

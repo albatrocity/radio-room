@@ -6,8 +6,8 @@
 //! A CAF file may say that its audio runs "to the end of the file". A recording cut off by a crash or a
 //! power cut therefore plays without repair.
 
+use crate::air::{ring, AirSource, AirWriter};
 use arc_swap::ArcSwap;
-use rtrb::{Consumer, Producer, RingBuffer};
 use serde::{Deserialize, Serialize};
 use std::ffi::CString;
 use std::fs::{self, File, OpenOptions};
@@ -15,7 +15,6 @@ use std::io::{self, ErrorKind, Seek, SeekFrom, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
@@ -23,8 +22,6 @@ use std::time::{Duration, Instant};
 use tokio::sync::oneshot;
 use tracing::{info, warn};
 
-/// How long the disk may stall before audio is lost.
-const BUFFER_SECONDS: usize = 10;
 const TICK: Duration = Duration::from_millis(50);
 /// What a power cut can cost. A crash of the engine costs only one tick.
 const SYNC: Duration = Duration::from_secs(2);
@@ -56,44 +53,8 @@ pub struct RecordingRequest {
     pub name: String,
 }
 
-/// The audio callback's end of the ring buffer.
-pub struct AirFeed {
-    producer: Producer<f32>,
-    lost: Arc<AtomicBool>,
-}
-
-impl AirFeed {
-    /// Realtime. Calls `frame` once for each frame, whether or not there is room to keep it.
-    #[inline]
-    pub fn write(&mut self, frames: usize, mut frame: impl FnMut(usize) -> (f32, f32)) {
-        let Ok(mut chunk) = self.producer.write_chunk(frames * 2) else {
-            self.lost.store(true, Ordering::Relaxed);
-            for i in 0..frames {
-                frame(i);
-            }
-            return;
-        };
-        let (first, second) = chunk.as_mut_slices();
-        let mut samples = first.iter_mut().chain(second);
-        for i in 0..frames {
-            let (l, r) = frame(i);
-            if let (Some(to_l), Some(to_r)) = (samples.next(), samples.next()) {
-                *to_l = l;
-                *to_r = r;
-            }
-        }
-        chunk.commit_all();
-    }
-}
-
-struct Source {
-    consumer: Consumer<f32>,
-    lost: Arc<AtomicBool>,
-    rate: f64,
-}
-
 enum Message {
-    Source(Source),
+    Source(AirSource),
     Start(RecordingRequest, oneshot::Sender<Result<(), String>>),
     Stop(oneshot::Sender<()>),
     Finish,
@@ -130,15 +91,10 @@ impl Recorder {
     }
 
     /// A feed for newly opened devices. It replaces the one before it.
-    pub fn feed(&self, rate: f64) -> AirFeed {
-        let (producer, consumer) = RingBuffer::new(rate as usize * 2 * BUFFER_SECONDS);
-        let lost = Arc::new(AtomicBool::new(false));
-        let _ = self.messages.send(Message::Source(Source {
-            consumer,
-            lost: lost.clone(),
-            rate,
-        }));
-        AirFeed { producer, lost }
+    pub fn feed(&self, rate: f64) -> AirWriter {
+        let (writer, source) = ring(rate);
+        let _ = self.messages.send(Message::Source(source));
+        writer
     }
 
     pub fn status(&self) -> RecordingStatus {
@@ -189,7 +145,7 @@ struct Worker {
     status: Arc<ArcSwap<RecordingStatus>>,
     marker: Option<PathBuf>,
     resume: Option<RecordingRequest>,
-    source: Option<Source>,
+    source: Option<AirSource>,
     take: Option<Take>,
     problem: Option<String>,
     bytes: Vec<u8>,
@@ -224,7 +180,7 @@ impl Worker {
 
     /// Take the audio from newly opened devices. One file has one sample rate, so a new rate needs a
     /// new file.
-    fn follow(&mut self, source: Source) {
+    fn follow(&mut self, source: AirSource) {
         let rate = source.rate;
         self.source = Some(source);
         if let Some(request) = self.resume.take() {
@@ -252,7 +208,7 @@ impl Worker {
         };
         // Someone asked for a new recording, so an interrupted one no longer matters.
         self.resume = None;
-        source.lost.store(false, Ordering::Relaxed);
+        source.lost_some();
         let take = Take::create(request, source.rate)?;
         info!(file = %take.path.display(), "recording");
         if let Some(marker) = &self.marker {
@@ -299,18 +255,14 @@ impl Worker {
         let Some(source) = &mut self.source else {
             return;
         };
-        let samples = source.consumer.slots();
-        if let Ok(chunk) = source.consumer.read_chunk(samples) {
-            if self.take.is_some() {
-                self.bytes.clear();
-                let (first, second) = chunk.as_slices();
-                for sample in first.iter().chain(second) {
-                    self.bytes.extend_from_slice(&to_24_bit(*sample));
-                }
+        self.bytes.clear();
+        let (keep, bytes) = (self.take.is_some(), &mut self.bytes);
+        source.take(|sample| {
+            if keep {
+                bytes.extend_from_slice(&to_24_bit(sample));
             }
-            chunk.commit_all();
-        }
-        let lost = source.lost.swap(false, Ordering::Relaxed);
+        });
+        let lost = source.lost_some();
         let Some(take) = &mut self.take else {
             return;
         };
@@ -496,6 +448,7 @@ fn free_bytes(folder: &Path) -> io::Result<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::air::AirFeed;
 
     struct Folder(PathBuf);
 
@@ -531,7 +484,7 @@ mod tests {
         }
     }
 
-    fn play(feed: &mut AirFeed, blocks: usize, value: f32) {
+    fn play(feed: &mut AirFeed<1>, blocks: usize, value: f32) {
         for _ in 0..blocks {
             feed.write(128, |_| (value, -value));
         }
@@ -541,7 +494,7 @@ mod tests {
     async fn every_sample_reaches_the_file_in_order() {
         let folder = Folder::new("samples");
         let recorder = Recorder::start(None).unwrap();
-        let mut feed = recorder.feed(48_000.0);
+        let mut feed = AirFeed([recorder.feed(48_000.0)]);
         play(&mut feed, 10, 0.9);
         recorder.record(folder.request("Show")).await.unwrap();
         let mut n = 0i32;
@@ -580,12 +533,12 @@ mod tests {
     async fn new_devices_keep_the_file_unless_the_rate_changes() {
         let folder = Folder::new("rate");
         let recorder = Recorder::start(None).unwrap();
-        let mut feed = recorder.feed(48_000.0);
+        let mut feed = AirFeed([recorder.feed(48_000.0)]);
         recorder.record(folder.request("Show")).await.unwrap();
         play(&mut feed, 10, 0.1);
-        let mut feed = recorder.feed(48_000.0);
+        let mut feed = AirFeed([recorder.feed(48_000.0)]);
         play(&mut feed, 10, 0.1);
-        let mut feed = recorder.feed(24_000.0);
+        let mut feed = AirFeed([recorder.feed(24_000.0)]);
         play(&mut feed, 5, 0.1);
         recorder.stop().await;
         assert_eq!(folder.files(), ["Show 2.caf", "Show.caf"]);
@@ -600,13 +553,13 @@ mod tests {
         let folder = Folder::new("crash");
         let marker = folder.0.join("marker.json");
         let crashed = Recorder::start(Some(marker.clone())).unwrap();
-        let _feed = crashed.feed(48_000.0);
+        let _feed = AirFeed([crashed.feed(48_000.0)]);
         crashed.record(folder.request("Show")).await.unwrap();
         // A crash leaves the marker, and nothing completes the file.
         std::mem::forget(crashed);
 
         let again = Recorder::start(Some(marker.clone())).unwrap();
-        let _feed = again.feed(48_000.0);
+        let _feed = AirFeed([again.feed(48_000.0)]);
         again.record(folder.request("Other")).await.unwrap_err();
         assert!(again.status().active);
         assert_eq!(folder.files(), ["Show 2.caf", "Show.caf"]);
@@ -614,7 +567,7 @@ mod tests {
 
         assert!(!marker.exists());
         let later = Recorder::start(Some(marker)).unwrap();
-        let _feed = later.feed(48_000.0);
+        let _feed = AirFeed([later.feed(48_000.0)]);
         later.stop().await;
         assert_eq!(later.status(), RecordingStatus::default());
     }
@@ -625,7 +578,7 @@ mod tests {
         let recorder = Recorder::start(None).unwrap();
         let no_audio = recorder.record(folder.request("Show")).await;
         assert!(no_audio.unwrap_err().contains("no audio"));
-        let _feed = recorder.feed(48_000.0);
+        let _feed = AirFeed([recorder.feed(48_000.0)]);
         let mut gone = folder.request("Show");
         gone.folder.push("unplugged");
         assert!(recorder
@@ -634,25 +587,6 @@ mod tests {
             .unwrap_err()
             .contains("not found"));
         assert!(!recorder.status().active);
-    }
-
-    #[test]
-    fn a_full_ring_drops_audio_without_stopping_the_mix() {
-        let (producer, _consumer) = RingBuffer::new(256);
-        let lost = Arc::new(AtomicBool::new(false));
-        let mut feed = AirFeed {
-            producer,
-            lost: lost.clone(),
-        };
-        let mut mixed = 0;
-        for _ in 0..3 {
-            feed.write(128, |_| {
-                mixed += 1;
-                (0.0, 0.0)
-            });
-        }
-        assert_eq!(mixed, 384);
-        assert!(lost.load(Ordering::Relaxed));
     }
 
     #[test]

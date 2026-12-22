@@ -23,7 +23,7 @@ Stage 0 compared two clock methods on this Mac. Both ran without dropouts. Every
 
 This amends [0109](0109-local-remote-loopback-sidechain-ducking.md): Loopback ducking remains for Advanced mode only. This amends [0275](0275-native-broadcast-console-runtime-modes.md): the Simple backend is this engine process, behind the existing `AudioBackend` seam.
 
-Clip playback is in [0282](0282-clips-through-the-audio-engine.md). Encoding and the soundboard are later stages of the Simple mode audio engine plan.
+Clip playback is in [0282](0282-clips-through-the-audio-engine.md). Broadcasting is in [0283](0283-going-live-from-the-audio-engine.md). The soundboard is a later stage of the Simple mode audio engine plan.
 
 ## Consequences
 

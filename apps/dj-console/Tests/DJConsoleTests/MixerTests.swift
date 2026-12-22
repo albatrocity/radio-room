@@ -6,9 +6,11 @@ private final class FakeEngine: URLProtocol {
     static var state: [String: Any] = [:]
     static var sent: [(path: String, body: [String: Any])] = []
     static var refuses = false
+    static var stationBusy = false
 
     static func reset() {
         refuses = false
+        stationBusy = false
         sent = []
         let strip: [String: Any] = [
             "input": 0, "gain": 1.0, "mute": false, "mixIntoAir": true, "duckAudio": true, "inMonitor": true, "present": false,
@@ -24,7 +26,12 @@ private final class FakeEngine: URLProtocol {
                 $0[$1] = ["gain": 1.0, "duckAudio": $1 != "dry", "state": "playing", "problem": NSNull()] as [String: Any]
             },
             "recording": ["active": false, "file": NSNull(), "seconds": 0.0, "problem": NSNull()] as [String: Any],
+            "broadcast": broadcast("off"),
         ]
+    }
+
+    static func broadcast(_ state: String, listeners: Any = NSNull(), problems: [String] = []) -> [String: Any] {
+        ["state": state, "seconds": 5.0, "drops": 0, "listeners": listeners, "title": "", "problems": problems]
     }
 
     override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "engine.test" }
@@ -62,6 +69,19 @@ private final class FakeEngine: URLProtocol {
                 answer = ["error": "the disk is full"]
             } else {
                 Self.state["recording"] = ["active": start, "file": "/Shows/a.caf", "seconds": 5.0, "problem": NSNull()] as [String: Any]
+                answer = Self.state
+            }
+        } else if path == "/api/broadcast" {
+            let body = (try? JSONSerialization.jsonObject(with: request.bodyData)) as? [String: Any] ?? [:]
+            if request.httpMethod == "POST" { Self.sent.append((path, body)) }
+            if Self.stationBusy, body["force"] as? Bool == false {
+                code = 409
+                answer = ["error": "someone is on air", "canForce": true]
+            } else if Self.refuses {
+                code = 409
+                answer = ["error": "wrong password", "canForce": false]
+            } else {
+                Self.state["broadcast"] = Self.broadcast(request.httpMethod == "POST" ? "live" : "off")
                 answer = Self.state
             }
         } else if path.hasSuffix("/stop") {
@@ -198,6 +218,74 @@ final class MixerTests: XCTestCase {
         await mixer.record(folder: "/Shows", name: "a")
         XCTAssertFalse(mixer.isRecording)
         XCTAssertEqual(mixer.error, "Recording did not start: the disk is full")
+    }
+
+    func testGoingLiveAndEnding() async throws {
+        let mixer = await openMixer()
+        let station = StationAddress("radio.test:8010")!
+        try await mixer.goLive(station, password: "p", name: "Show")
+        XCTAssertTrue(mixer.isOnAir)
+        XCTAssertEqual(FakeEngine.sent.last?.body["host"] as? String, "radio.test")
+        XCTAssertEqual(FakeEngine.sent.last?.body["port"] as? Int, 8010)
+        await mixer.endBroadcast()
+        XCTAssertFalse(mixer.isOnAir)
+
+        FakeEngine.stationBusy = true
+        do {
+            try await mixer.goLive(station, password: "p", name: "Show")
+            XCTFail("the station is busy")
+        } catch let busy as EngineClient.StationBusy {
+            XCTAssertEqual(busy.why, "someone is on air")
+        }
+        XCTAssertFalse(mixer.isOnAir)
+        try await mixer.goLive(station, password: "p", name: "Show", force: true)
+        XCTAssertTrue(mixer.isOnAir)
+
+        FakeEngine.refuses = true
+        do {
+            try await mixer.goLive(station, password: "p", name: "Show", force: true)
+            XCTFail("the password is wrong")
+        } catch {
+            XCTAssertEqual(error.localizedDescription, "wrong password")
+        }
+    }
+
+    func testChecksShowABroadcastInTrouble() async {
+        let item = { (state: String, listeners: Any, problems: [String]) async -> HealthItem? in
+            FakeEngine.state["broadcast"] = FakeEngine.broadcast(state, listeners: listeners, problems: problems)
+            let status = (await self.openMixer()).status
+            return BuiltInAudioBackend.health(status, recordingSpace: 9000).first { $0.id == "onair" }
+        }
+        let off = await item("off", NSNull(), [])
+        XCTAssertNil(off)
+        let live = await item("live", 3, [])
+        XCTAssertEqual(live?.detail, "On air, 3 listening")
+        let lost = await item("reconnecting", NSNull(), ["Off air."])
+        XCTAssertEqual(lost?.ok, false)
+        XCTAssertEqual(lost?.detail, "Off air.")
+    }
+
+    func testStationAddresses() {
+        XCTAssertEqual(StationAddress(" Radio.test:8010 ")?.label, "radio.test:8010")
+        XCTAssertEqual(StationAddress("http://radio.test:8010/stream?x=1")?.label, "radio.test:8010")
+        XCTAssertEqual(StationAddress("radio.test")?.label, "radio.test:8000")
+        for bad in ["", "  ", "http://", "two words", "radio.test:0", "radio.test:65535", "radio.test:x"] {
+            XCTAssertNil(StationAddress(bad), bad)
+        }
+    }
+
+    func testThePasswordIsKeptPerStation() throws {
+        // Its own service name, so it never touches a real password.
+        let keychain = KeychainPasswords(service: "Listening Room Test \(UUID().uuidString)")
+        let (a, b) = (StationAddress("a.test:1")!, StationAddress("b.test:1")!)
+        defer {
+            SecItemDelete([kSecClass: kSecClassGenericPassword, kSecAttrService: keychain.service] as CFDictionary)
+        }
+        XCTAssertNil(try keychain.password(for: a))
+        try keychain.save("first", for: a)
+        try keychain.save("sécond", for: a)
+        XCTAssertEqual(try keychain.password(for: a), "sécond")
+        XCTAssertNil(try keychain.password(for: b))
     }
 
     func testRecordingSpaceAndNames() {

@@ -26,6 +26,7 @@ struct MixerView: View {
     private func controls(_ status: EngineStatus) -> some View {
         Form {
             if !mixer.error.isEmpty { Section { Warning(mixer.error) } }
+            if let broadcast = status.broadcast { OnAirSection(mixer: mixer, broadcast: broadcast) }
             Section("Listening") { listening(status) }
             Section { mics(status) } header: {
                 Text("Mics")
@@ -204,7 +205,7 @@ private struct MicStrip: View {
                 .fixedSize()
                 Spacer()
                 Toggle(isOn: Binding(get: { strip.mute }, set: { mixer.setMute(id, $0) })) {
-                    Label(strip.mute ? "Muted" : "Live", systemImage: strip.mute ? "mic.slash.fill" : "mic.fill")
+                    Label(strip.mute ? "Muted" : "On", systemImage: strip.mute ? "mic.slash.fill" : "mic.fill")
                         .frame(width: 72)
                 }
                 .toggleStyle(.button)
@@ -328,15 +329,5 @@ private struct LevelRow: View {
                     .frame(width: 70, alignment: .trailing)
             }
         }
-    }
-}
-
-private struct Warning: View {
-    let text: String
-
-    init(_ text: String) { self.text = text }
-
-    var body: some View {
-        Label(text, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
     }
 }

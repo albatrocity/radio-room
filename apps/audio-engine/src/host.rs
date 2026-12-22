@@ -3,11 +3,13 @@
 //! One thread owns every Core Audio object. Five times a second it compares what should be running
 //! with what is, and rebuilds only when they differ.
 
+use crate::air::AirFeed;
+use crate::broadcast::Broadcaster;
 use crate::clips::{ClipFeed, Clips, Frame, PLAYERS};
 use crate::hal::{self, Aggregate, Device, Io, MicPermission, Tap};
 use crate::live::Live;
 use crate::mixer::{Mixer, MixerParams, SharedMeters, ENGINE_RATE, MAX_STRIPS};
-use crate::recorder::{AirFeed, Recorder};
+use crate::recorder::Recorder;
 use crate::settings::{Controls, Settings};
 use arc_swap::ArcSwap;
 use serde::Serialize;
@@ -164,7 +166,7 @@ struct CallbackState {
     clips: ClipFeed,
     meters: Arc<SharedMeters>,
     heard: Arc<AtomicBool>,
-    air: AirFeed,
+    air: AirFeed<2>,
     audible: bool,
     mic_offset: usize,
     mic_channels: usize,
@@ -337,10 +339,12 @@ impl Drop for HostHandle {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn start(
     controls: Arc<Controls>,
     clips: Arc<Clips>,
     recorder: Arc<Recorder>,
+    broadcaster: Arc<Broadcaster>,
     meters: Arc<SharedMeters>,
     targets: Arc<ArcSwap<TapTargets>>,
     status: Arc<ArcSwap<HostStatus>>,
@@ -355,6 +359,7 @@ pub fn start(
                 controls,
                 clips,
                 recorder,
+                broadcaster,
                 meters,
                 targets,
                 status,
@@ -383,6 +388,7 @@ struct Host {
     controls: Arc<Controls>,
     clips: Arc<Clips>,
     recorder: Arc<Recorder>,
+    broadcaster: Arc<Broadcaster>,
     meters: Arc<SharedMeters>,
     targets: Arc<ArcSwap<TapTargets>>,
     status: Arc<ArcSwap<HostStatus>>,
@@ -556,7 +562,7 @@ impl Host {
             clips: ClipFeed::new(self.clips.clone(), rate),
             meters: self.meters.clone(),
             heard: self.heard.clone(),
-            air: self.recorder.feed(rate),
+            air: AirFeed([self.recorder.feed(rate), self.broadcaster.feed(rate)]),
             audible: plan.audible,
             mic_offset: plan.mic_offset(),
             mic_channels: mic.map_or(0, Device::mic_channels),

@@ -33,6 +33,16 @@ struct Footnote: View {
     }
 }
 
+struct Warning: View {
+    let text: String
+
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        Label(text, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+    }
+}
+
 struct FolderField: View {
     let title: String
     @Binding var path: String

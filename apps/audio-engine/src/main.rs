@@ -1,14 +1,20 @@
+mod air;
 mod api;
 mod bridge;
+mod broadcast;
 mod clips;
 mod hal;
 mod host;
+mod http;
 mod live;
 mod mixer;
 mod recorder;
 mod settings;
+mod station;
+mod tools;
 
 use crate::api::{router, ApiState};
+use crate::broadcast::Broadcaster;
 use crate::clips::Clips;
 use crate::host::{HostStatus, TapTargets};
 use crate::mixer::{mix_offline, MixerParams, SharedMeters, ENGINE_RATE};
@@ -29,7 +35,7 @@ use tracing_subscriber::EnvFilter;
 const DEFAULT_LISTEN: &str = "127.0.0.1:18767";
 const DEFAULT_BRIDGE: &str = "http://127.0.0.1:18766";
 const USAGE: &str = "\
-audio-engine --token-file PATH [--state-file PATH] [--listen 127.0.0.1:18767] [--bridge URL] [--mpv PATH]
+audio-engine --token-file PATH [--state-file PATH] [--listen 127.0.0.1:18767] [--bridge URL] [--mpv PATH] [--ffmpeg PATH]
 audio-engine --offline --programme FILE --voice FILE --out FILE";
 
 struct Args {
@@ -38,6 +44,7 @@ struct Args {
     state_file: Option<PathBuf>,
     bridge: String,
     mpv: Option<PathBuf>,
+    ffmpeg: Option<PathBuf>,
     offline: bool,
     programme: Option<String>,
     voice: Option<String>,
@@ -51,6 +58,7 @@ fn parse_args() -> Result<Args> {
         state_file: None,
         bridge: DEFAULT_BRIDGE.into(),
         mpv: None,
+        ffmpeg: None,
         offline: false,
         programme: None,
         voice: None,
@@ -65,6 +73,7 @@ fn parse_args() -> Result<Args> {
             "--state-file" => args.state_file = Some(take()?.into()),
             "--bridge" => args.bridge = take()?,
             "--mpv" => args.mpv = Some(take()?.into()),
+            "--ffmpeg" => args.ffmpeg = Some(take()?.into()),
             "--offline" => args.offline = true,
             "--programme" => args.programme = Some(take()?),
             "--voice" => args.voice = Some(take()?),
@@ -158,17 +167,20 @@ async fn main() -> Result<()> {
     let controls = Arc::new(Controls::load(args.state_file));
     let clips = Clips::start(args.mpv)?;
     let meters = Arc::new(SharedMeters::default());
+    let ffmpeg = args.ffmpeg.unwrap_or_else(|| tools::find("ffmpeg"));
+    let broadcaster = Arc::new(Broadcaster::new(ffmpeg, controls.clone(), meters.clone()));
     let targets = Arc::new(ArcSwap::from_pointee(TapTargets::default()));
     let status = Arc::new(ArcSwap::from_pointee(HostStatus::default()));
     let host = host::start(
         controls.clone(),
         clips.clone(),
         recorder.clone(),
+        broadcaster.clone(),
         meters.clone(),
         targets.clone(),
         status.clone(),
     )?;
-    tokio::spawn(follow_bridge(args.bridge, targets));
+    tokio::spawn(follow_bridge(args.bridge, targets, broadcaster.clone()));
 
     let app = router(ApiState {
         token: token.into(),
@@ -177,6 +189,7 @@ async fn main() -> Result<()> {
         meters,
         host: status,
         recorder: recorder.clone(),
+        broadcaster: broadcaster.clone(),
     });
     // Open connections are dropped on the way out. Waiting for them could hold up quitting.
     tokio::select! {
@@ -185,6 +198,7 @@ async fn main() -> Result<()> {
     }
     info!("stopping");
     clips.stop_all();
+    broadcaster.stop();
     drop(host);
     // After the last audio, so the end of a recording is kept.
     recorder.finish();
@@ -202,15 +216,23 @@ async fn asked_to_stop() -> std::io::Result<()> {
 }
 
 /// Bridge gives each player a new process ID when it restarts one.
-async fn follow_bridge(bridge: String, targets: Arc<ArcSwap<TapTargets>>) {
+async fn follow_bridge(
+    bridge: String,
+    targets: Arc<ArcSwap<TapTargets>>,
+    broadcaster: Arc<Broadcaster>,
+) {
     let mut last_error = String::new();
     loop {
         let base = bridge.clone();
-        let asked = tokio::task::spawn_blocking(move || bridge::player_processes(&base)).await;
+        let asked = tokio::task::spawn_blocking(move || bridge::ask(&base)).await;
         let error = match asked {
-            Ok(Ok(next)) => {
-                if next != **targets.load() {
-                    targets.store(Arc::new(next));
+            Ok(Ok(report)) => {
+                if report.players != **targets.load() {
+                    targets.store(Arc::new(report.players));
+                }
+                // Between tracks the last title stays, as it does with Audio Hijack.
+                if let Some(title) = report.title {
+                    broadcaster.set_title(title);
                 }
                 String::new()
             }

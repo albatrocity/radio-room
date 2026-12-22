@@ -1,6 +1,6 @@
 # Listening Room console
 
-Native Mac app for running a show ([ADR 0275](../../docs/adrs/0275-native-broadcast-console-runtime-modes.md)). It creates a Bridge radio room, starts `local-remote` / Bridge / Navidrome, links Media Bridge, and can put the room web view beside a native console. Audio Hijack, Loopback, and Farrago still own capture, mix, ducking, encode, and recording. The room view is optional ([ADR 0278](../../docs/adrs/0278-optional-console-room-web-view.md)): leave it off when you manage the room from another machine so the DJ Mac does not join as a listener.
+Native Mac app for running a show ([ADR 0275](../../docs/adrs/0275-native-broadcast-console-runtime-modes.md)). It creates a Bridge radio room, starts `local-remote` / Bridge / Navidrome, links Media Bridge, and can put the room web view beside a native console. Audio Hijack, Loopback, and Farrago own capture, mix, ducking, encode, and recording, unless you choose [Simple mode](#simple-mode-preview). The room view is optional ([ADR 0278](../../docs/adrs/0278-optional-console-room-web-view.md)): leave it off when you manage the room from another machine so the DJ Mac does not join as a listener.
 
 ## Build
 
@@ -38,7 +38,7 @@ Setup has three steps:
 | Show (⌘1) | Current track and any check that is failing |
 | Soundboard (⌘2) | Farrago tiles, fired through local-remote |
 | Ducking (⌘3) | On, bypass, threshold, and levels, with Audio Hijack and Loopback |
-| Mixer (⌘3) | Headphones, mics, music, speech, voicemail, themes, and recording, when this app handles the audio |
+| Mixer (⌘3) | Going live, headphones, mics, music, speech, voicemail, themes, and recording, when this app handles the audio |
 | Checks (⌘4) | Bridge, local library, audio apps, and accounts |
 | Room menu (toolbar) | Lobby listing, open in browser, link Bridge again, switch or delete the room |
 | Room View (toolbar) | The room beside the current page. This Mac counts as a listener while it is open |
@@ -60,11 +60,18 @@ Segment themes are uploaded in the Scheduler and play through Bridge, on the out
 
 ## Simple mode (preview)
 
-The app mixes mics, music, speech, voicemail, and segment themes to your headphones, with no Audio Hijack or Loopback. It can record the mix, but cannot broadcast yet. Players are heard only through the mixer while it runs, so do not switch modes on air.
+The app mixes mics, music, speech, voicemail, and segment themes to your headphones, with no Audio Hijack or Loopback. It also records and broadcasts the mix. Players are heard only through the mixer while it runs, so do not switch modes on air.
 
 New mics start muted. Choose your headphones before turning one on, because an open mic beside the Mac's speakers feeds back.
 
 Recordings go to `~/Music/Listening Room` unless you choose another folder on the Mixer page. They are CAF files, which QuickTime Player opens. An hour takes about 1 GB. A red timer in the toolbar shows on every page while recording.
+
+To go on air, choose **Set Up…** under On Air on the Mixer page and enter the Shoutcast server, port, and source password from Audio Hijack. The password is kept in this Mac's Keychain. **Go Live** then connects and starts a recording ([ADR 0283](../../docs/adrs/0283-going-live-from-the-audio-engine.md)).
+
+- If someone is already on air on the station, the app asks before it tries.
+- After a lost connection the app reconnects by itself. The toolbar turns orange, and the Dock icon bounces if you are in another app.
+- **End Broadcast** leaves the room open and the recording running.
+- Quitting the app ends the broadcast, after asking.
 
 ## Audio Hijack session
 
