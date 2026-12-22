@@ -6,11 +6,13 @@ This plan covers phase 3 ("Simple mode") and its engine spikes from the [package
 
 **Status:** Stages 1 to 4 are built, but not yet accepted: see what is left under [Stage 1](#stage-1-engine-and-mixer-not-on-air), [Stage 2](#stage-2-recording), [Stage 3](#stage-3-clips), and [Stage 4](#stage-4-going-live). In Stage 0, S2, S3, S4, S5, and S7 pass on this Mac, with the gaps listed in [Results so far](#results-so-far). S1 and S6 wait for the Scarlett, so the clock method can still change.
 
+**Next:** [Stage 4b](#stage-4b-desk-mode-and-buffer-size), desk mode and a buffer setting. Designed on 22 December 2026. No code is written yet.
+
 ## Goal
 
 A co-host opens the app, picks a mic and headphones, creates a room, and presses **Go Live**. Music ducks under their voice, voicemail and themes play, soundboard tiles fire, listeners hear a limited mix with track titles, and the show is recorded.
 
-Advanced mode stays supported and unchanged. The DJ Mac does not need this work.
+Advanced mode stays supported and unchanged. The DJ Mac can keep using it. [Desk mode](#stage-4b-desk-mode-and-buffer-size) lets the DJ Mac try Simple mode with its hardware mixer.
 
 ## What each app does today, and what replaces it
 
@@ -273,6 +275,83 @@ Going live also works from the app.
 
 **Left before this stage is done:** the 3-hour broadcast with a real Wi-Fi drop and a `local-remote` restart, with someone listening.
 
+### Stage 4b: desk mode and buffer size
+
+Ross asked for both on 22 December 2026. Not started.
+
+#### The DJ Mac's setup
+
+- One interface, an Antelope Orion 32, with a Core Audio driver and its own hardware clock.
+- Ducked music goes out to a hardware mixer (the desk) as a stereo pair. The desk adds the mics, and its whole mix comes back into the Orion and goes to the broadcast.
+- The mics also reach the Mac on separate outputs from the desk. They only trigger ducking. Nobody hears them through software.
+- macOS version not known yet. Ross will check; the Mac is at another location. Simple mode needs 14.2.
+
+#### Desk mode
+
+An option in Simple mode, off by default. With it off, nothing changes.
+
+```mermaid
+flowchart LR
+  Music[Music] --> Comp[Compressor]
+  Mics[Mic outputs from the desk] -->|ducking only| Comp
+  Comp --> Out[Chosen output pair]
+  Clips[Speech, voicemail, themes] --> Out
+  Out --> Desk[Hardware mixer]
+  Desk --> Ret[Chosen input pair]
+  Ret --> Lim[Limiter] --> Air[Broadcast and recording]
+```
+
+- **One interface for everything.** Outputs, desk return, and mics use the same device, so they share one clock. Desk mode does not offer a separate mic device.
+- **Out:** music and clips go to an output pair the DJ picks, before the limiter. The existing "In monitor" switch decides which clips go. Mics never go out, whatever their switches say.
+- **Back:** the input pair the DJ picks is the only thing that reaches the limiter, broadcast, and recording. The engine's own mix is not added, or listeners would hear the music twice.
+- **Mics** keep level, mute, and ducking. The page hides **Hear Myself**.
+- **No feedback path in the engine.** The return never goes to the output pair. Refuse a mic on a return channel. The desk must also not feed its mix back into the music channel.
+- **Listening** happens at the desk. There is no app headphone mix.
+- **Missing interface:** the engine sends silence and stays connected, as it does now. Do not fall back to another device's inputs, and do not put the engine's own mix on air without being told to.
+- **Warnings:** the desk return is silent while music is playing. Add a meter for the return. The existing "Listeners hear nothing" check must read the return, not the internal mix.
+- **While live or recording,** desk mode and its channels cannot change.
+
+#### Buffer size
+
+- Choices: 32, 64, 128 (default), and 256 samples. The engine uses 128 today, fixed in `host.rs`.
+- Show the estimated mic-to-headphones delay beside it: two buffers, plus the latency, safety offset, and stream latency macOS reports for both directions. In desk mode, show it as the time for music to reach the desk's return, without the desk and its converters.
+- Show the size the device accepted, which may differ from the one asked for.
+- Changing it rebuilds the devices, which leaves a short gap (about 0.23 s when headphones were changed on air). Do not allow it while live or recording.
+- Count dropouts so a size that is too small is visible.
+
+Estimates on this Mac with the headset mic and headphones, from the numbers macOS reports and not a cable test:
+
+| Buffer | Delay |
+| --- | --- |
+| 128 | 11.5 ms |
+| 64 | 8.9 ms |
+| 32 | 7.5 ms |
+
+About 6.2 ms of each is the hardware and its drivers. Keep 128 as the default until 64 passes a 3-hour run. For almost no delay, use the interface's direct monitoring and turn off **Hear Myself**.
+
+#### Found in the code, to handle in the build
+
+- **Too few buffers for 32 channels.** `LR_MAX_BUFS` in `native/hal.h` is 32. A driver that gives each channel its own buffer fills all 32, and the music tap, which comes last, is lost. Raise it to at least 72 and test with 32 and 64 channels. How the Orion's driver groups its channels is not known.
+- **Quiet music.** macOS made tapped music 18 dB quieter when the players' output device had 16 channels (see Stage 1). Expect more with 32. Keep the players on a stereo device, such as the Mac's own output, or measure it and correct the level.
+- **Sample rate.** The engine sets the devices to 48 kHz. That could change the Orion's clock while other gear depends on it. In desk mode, warn before changing the rate.
+- **Outputs are fixed to channels 1 and 2** in `audio_cb`. Desk mode needs a chosen pair.
+- **The return needs its own channel check.** Compare the pair with the interface's real input count, and treat a missing channel as a fault.
+
+#### Order of work
+
+1. Engine: buffer limit, output pair, return pair, and air source, with settings that load old files unchanged.
+2. Engine: buffer setting, reported delay, dropout count, and the return meter and warnings.
+3. Mixer page: a desk switch, pickers for the output pair and return pair, the buffer picker with its delay, and the return meter.
+4. ADR 0284 (next free number) for desk mode, plus the engine and app READMEs.
+
+**Tests**
+
+- Offline mixer: in desk mode, air is exactly the limited return; mics and return never reach the output; mics still duck the music; with desk mode off, output matches today's.
+- Settings: old files load, a mic on a return channel is refused, and pairs outside the device are refused.
+- On this Mac: a silent 32- or 64-channel Pro Tools Audio Bridge, with a stand-in desk that copies the output pair to the return pair. Check a recording for the tone, the right channels, and no feedback.
+
+**Done when** the DJ Mac records a full show in desk mode beside Audio Hijack, the two sound the same, and there are no dropouts. Only the recording is needed; Audio Hijack stays on air.
+
 ### Stage 5: soundboard
 
 - Tile library, player, and a shared Soundboard page.
@@ -325,7 +404,7 @@ Write these when Stage 0 is finished, before Stage 1. Take the next free ADR num
 
 ## Not in this plan
 
-- The desk profile and Simple mode on the DJ Mac (parent phase 4). The strip switches leave room for it.
+- Moving the DJ Mac off Audio Hijack. Stage 4b builds desk mode, and Ross decides after comparing recordings (parent phase 4).
 - Per-strip recordings, EQ, or effects.
 - Plug-in hosting, or a general Audio Hijack replacement.
 - Importing Farrago sets.
@@ -336,3 +415,4 @@ Write these when Stage 0 is finished, before Stage 1. Take the next free ADR num
 
 1. The Scarlett 4i4 plugged into this Mac for S1 and S6, plus a cable for the delay test.
 2. A 3-hour window on this Mac for S1, with nothing else using its audio.
+3. From the DJ Mac: its macOS version, the Orion's sample rate, and which Orion channels carry music out, the desk's mix back, and each mic. The build can start without these.
