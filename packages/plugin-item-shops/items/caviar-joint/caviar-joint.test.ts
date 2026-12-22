@@ -1,10 +1,6 @@
 import { describe, expect, test, vi } from "vitest"
 import { userFactory } from "@repo/factories"
-import {
-  INTERFACE_BLUR_FLAG,
-  INTERFACE_GROOVE_FLAG,
-  INTERFACE_SATURATE_FLAG,
-} from "@repo/plugin-base"
+import { INTERFACE_GROOVE_FLAG, INTERFACE_SATURATE_FLAG } from "@repo/plugin-base"
 import { caviarJoint } from "./index"
 import {
   createMockDefinition,
@@ -14,7 +10,7 @@ import {
 } from "../shared/testHelpers"
 
 describe("caviarJoint", () => {
-  test("applies saturate x3, blur x1, and groove x1 in one 5-minute modifier", async () => {
+  test("applies saturate x3 and groove x1 in one 5-minute modifier", async () => {
     const deps = createMockDeps()
     const actor = userFactory.build()
     stubRoomUsers(deps, [actor])
@@ -48,12 +44,6 @@ describe("caviarJoint", () => {
             type: "flag",
             name: INTERFACE_SATURATE_FLAG,
             value: true,
-          }),
-          expect.objectContaining({
-            type: "flag",
-            name: INTERFACE_BLUR_FLAG,
-            value: true,
-            intent: "negative",
           }),
           expect.objectContaining({
             type: "flag",
