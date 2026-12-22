@@ -79,6 +79,9 @@ final class AppModel: ObservableObject {
 
     var bridgePid: pid_t = 0
     var restartLimits: [ManagedService: RestartLimit] = [:]
+    /// When Bridge was last told who plays its clips, and in which mode.
+    var clipsPointedAt = Date.distantPast
+    var clipsPointedMode: RuntimeMode?
     private let externalAudio = ExternalAudioBackend()
     private let builtInAudio = BuiltInAudioBackend()
     var backend: AudioBackend { config.mode == .simple ? builtInAudio : externalAudio }
@@ -232,10 +235,12 @@ final class AppModel: ObservableObject {
         }
         // An engine that Advanced mode does not use would only fail to answer.
         if config.mode == .simple { await mixer.refresh() }
+        let localConfig = status == nil ? nil : await get("/api/config")
+        let bridgeConfig = status == nil ? nil : await get("/api/bridge/config")
         let snapshot = DaemonSnapshot(
             status: status,
-            localConfig: status == nil ? nil : await get("/api/config"),
-            bridgeConfig: status == nil ? nil : (await get("/api/bridge/config")).map(unwrapBridgeConfig),
+            localConfig: localConfig,
+            bridgeConfig: await pointClips(bridgeConfig.map(unwrapBridgeConfig)),
             ducking: ducking,
             soundboardHasTiles: soundboard.sets.contains { !$0.tiles.isEmpty },
             engine: config.mode == .simple ? mixer.status : nil,

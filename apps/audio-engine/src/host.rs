@@ -3,10 +3,12 @@
 //! One thread owns every Core Audio object. Five times a second it compares what should be running
 //! with what is, and rebuilds only when they differ.
 
+use crate::clips::{ClipFeed, Clips, Frame, PLAYERS};
 use crate::hal::{self, Aggregate, Device, Io, MicPermission, Tap};
-use crate::mixer::{Mixer, SharedMeters, ENGINE_RATE, MAX_STRIPS};
+use crate::live::Live;
+use crate::mixer::{Mixer, MixerParams, SharedMeters, ENGINE_RATE, MAX_STRIPS};
 use crate::recorder::{AirFeed, Recorder};
-use crate::settings::{Controls, LiveParams, Settings};
+use crate::settings::{Controls, Settings};
 use arc_swap::ArcSwap;
 use serde::Serialize;
 use std::ffi::c_void;
@@ -158,7 +160,8 @@ fn descends_from(mut pid: i32, roots: &[i32]) -> bool {
 
 struct CallbackState {
     mixer: Mixer,
-    params: Arc<LiveParams>,
+    params: Arc<Live<MixerParams>>,
+    clips: ClipFeed,
     meters: Arc<SharedMeters>,
     heard: Arc<AtomicBool>,
     air: AirFeed,
@@ -276,24 +279,29 @@ unsafe extern "C" fn audio_cb(
     let mut loudest = 0.0f32;
     let mixer = &mut state.mixer;
     let meters = &state.meters;
-    state.air.write(frames as usize, |i| {
-        let (l, r) = (read(tap_l, i), read(tap_r, i));
-        loudest = loudest.max(l.abs()).max(r.abs());
-        let mut voices = [0.0f32; MAX_STRIPS];
-        for (voice, mic) in voices.iter_mut().zip(mics) {
-            *voice = read(mic, i);
-        }
-        let (l, r, air_l, air_r) = mixer.process_frame(l, r, &voices, &params, Some(meters));
-        match (out_l, out_r) {
-            (Some(left), Some(right)) => {
-                *left.data.add(i * left.stride) = l;
-                *right.data.add(i * right.stride) = r;
+    let air = &mut state.air;
+    let mix = |next_clips: &mut dyn FnMut() -> [Frame; PLAYERS.len()]| {
+        air.write(frames as usize, |i| {
+            let (l, r) = (read(tap_l, i), read(tap_r, i));
+            loudest = loudest.max(l.abs()).max(r.abs());
+            let mut voices = [0.0f32; MAX_STRIPS];
+            for (voice, mic) in voices.iter_mut().zip(mics) {
+                *voice = read(mic, i);
             }
-            (Some(mono), None) => *mono.data.add(i * mono.stride) = (l + r) * 0.5,
-            _ => {}
-        }
-        (air_l, air_r)
-    });
+            let (l, r, air_l, air_r) =
+                mixer.process_frame(l, r, &voices, &next_clips(), &params, Some(meters));
+            match (out_l, out_r) {
+                (Some(left), Some(right)) => {
+                    *left.data.add(i * left.stride) = l;
+                    *right.data.add(i * right.stride) = r;
+                }
+                (Some(mono), None) => *mono.data.add(i * mono.stride) = (l + r) * 0.5,
+                _ => {}
+            }
+            (air_l, air_r)
+        });
+    };
+    state.clips.block(frames as usize, mix);
     if loudest > 0.0 {
         state.heard.store(true, Ordering::Relaxed);
     }
@@ -331,6 +339,7 @@ impl Drop for HostHandle {
 
 pub fn start(
     controls: Arc<Controls>,
+    clips: Arc<Clips>,
     recorder: Arc<Recorder>,
     meters: Arc<SharedMeters>,
     targets: Arc<ArcSwap<TapTargets>>,
@@ -344,6 +353,7 @@ pub fn start(
         .spawn(move || {
             let host = Host {
                 controls,
+                clips,
                 recorder,
                 meters,
                 targets,
@@ -371,6 +381,7 @@ pub fn start(
 
 struct Host {
     controls: Arc<Controls>,
+    clips: Arc<Clips>,
     recorder: Arc<Recorder>,
     meters: Arc<SharedMeters>,
     targets: Arc<ArcSwap<TapTargets>>,
@@ -542,6 +553,7 @@ impl Host {
         let state = CallbackState {
             mixer: Mixer::new(rate as f32),
             params: self.controls.params.clone(),
+            clips: ClipFeed::new(self.clips.clone(), rate),
             meters: self.meters.clone(),
             heard: self.heard.clone(),
             air: self.recorder.feed(rate),

@@ -48,6 +48,7 @@ let standby: StandbyControl | null = null
 const ttsService = new TtsService(() => ({
   audioDevice: activeConfig.tts?.audioDevice,
   mpvPath: activeConfig.mpv?.path,
+  engine: activeConfig.audioEngine,
 }))
 
 /**
@@ -57,11 +58,13 @@ const ttsService = new TtsService(() => ({
  *
  * Reuses the ADR 0178 TTS device as the ducked destination. When
  * `tts.audioDevice` is unset, the ducked player rejects RPCs and the admin
- * deck falls back to `<audio>`.
+ * deck falls back to `<audio>`. In Simple mode the audio engine plays both
+ * instead (ADR 0282).
  */
 const urlSidechain = new UrlSidechain({
   getMpvPath: () => resolveMacBinary("mpv", activeConfig.mpv?.path ?? "mpv"),
   getDuckedAudioDevice: () => normalizeTtsAudioDevice(activeConfig.tts?.audioDevice),
+  getEngine: () => activeConfig.audioEngine,
 })
 
 function getStatus() {
@@ -352,7 +355,10 @@ function startUiServer() {
     },
     disconnect: () => disconnect(),
     onConfigSaved: (cfg) => {
+      const usedEngine = !!activeConfig.audioEngine
       activeConfig = ensureDaemonId(cfg)
+      // A clip on Bridge's own player would go on where nothing can pause it.
+      if (!usedEngine && activeConfig.audioEngine) void urlSidechain.shutdown()
       console.log(`[config-ui] saved ${configPath()}`)
     },
     listAudioDevices: () => ttsService.listAudioDevices(),

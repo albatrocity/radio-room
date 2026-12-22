@@ -97,12 +97,15 @@ private struct BridgeSettings: View {
                     Toggle("YouTube", isOn: $model.macSettings.serviceYoutube)
                     Toggle("Local library", isOn: $model.macSettings.serviceLocal)
                 }
-                Section {
-                    speechDevice
-                } header: {
-                    Text("Speech and Segment Themes")
-                } footer: {
-                    Footnote("Use a Loopback or BlackHole output, and add the same device as a source in Audio Hijack.")
+                // The mixer plays them in Simple mode, so there is no device to choose.
+                if model.config.mode == .advanced {
+                    Section {
+                        speechDevice
+                    } header: {
+                        Text("Speech and Segment Themes")
+                    } footer: {
+                        Footnote("Use a Loopback or BlackHole output, and add the same device as a source in Audio Hijack.")
+                    }
                 }
                 Section {
                     TextField("File", text: $model.macSettings.bridgeNowPlayingPath)

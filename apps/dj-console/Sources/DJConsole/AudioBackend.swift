@@ -26,6 +26,8 @@ protocol AudioBackend: AnyObject {
     func configure(localRemoteFeatures features: inout [String: Any], settings: MacSettings)
     /// Write the audio part of the Bridge config, such as where speech and ducked clips play.
     func configure(bridge body: inout [String: Any], settings: MacSettings)
+    /// The engine Bridge sends speech, voicemail, and themes to. Nil leaves Bridge to play them itself.
+    var clipEngine: [String: String]? { get }
     /// Current ducking state, or nil when this backend has no ducking to control.
     func duckingStatus(_ snapshot: DaemonSnapshot) -> DuckingStatus?
     /// Change live ducking controls and return the saved ducking config.
@@ -51,6 +53,7 @@ extension AudioBackend {
 /// Advanced mode: Audio Hijack, Loopback, and Farrago own the audio. local-remote ducks through Loopback.
 final class ExternalAudioBackend: AudioBackend {
     let mode: RuntimeMode = .advanced
+    let clipEngine: [String: String]? = nil
     private var farrago = FarragoProbe()
 
     func duckingStatus(_ snapshot: DaemonSnapshot) -> DuckingStatus? {
@@ -144,6 +147,10 @@ final class ExternalAudioBackend: AudioBackend {
 /// Simple mode: the app's own engine (ADR 0281) mixes, ducks, and plays to the headphones.
 final class BuiltInAudioBackend: AudioBackend {
     let mode: RuntimeMode = .simple
+    let clipEngine: [String: String]? = [
+        "url": ConsoleConfig.audioEngineURL,
+        "tokenFile": ConfigStore.engineTokenURL.path,
+    ]
 
     /// The Mixer page has the engine's controls. The Ducking page is only for Loopback.
     func duckingStatus(_ snapshot: DaemonSnapshot) -> DuckingStatus? { nil }
@@ -153,7 +160,15 @@ final class BuiltInAudioBackend: AudioBackend {
     }
 
     func health(config: ConsoleConfig, snapshot: DaemonSnapshot, supervisor: ProcessSupervisor) async -> [HealthItem] {
-        Self.health(snapshot.engine, recordingSpace: snapshot.recordingSpace)
+        var items = Self.health(snapshot.engine, recordingSpace: snapshot.recordingSpace)
+        if let bridgeConfig = snapshot.bridgeConfig {
+            let ok = !BridgeClips.differ(bridgeConfig, from: clipEngine)
+            items.append(HealthItem(
+                id: "tts", label: "Speech and themes", ok: ok,
+                detail: ok ? "Play through the mixer" : "Bridge is not using the mixer. Rebuild the app if this stays"
+            ))
+        }
+        return items
     }
 
     static func health(_ status: EngineStatus?, recordingSpace: TimeInterval?) -> [HealthItem] {
@@ -197,6 +212,20 @@ final class BuiltInAudioBackend: AudioBackend {
         }
         guard let device = status.micDevice else { return item(false, "Not connected") }
         return missing ? item(false, "\(device) does not have every chosen input") : item(true, device)
+    }
+}
+
+/// Which engine Bridge's config sends clips to. Kept apart from the Settings form, because it follows the
+/// audio mode and is not something to edit or save.
+enum BridgeClips {
+    static func differ(_ bridgeConfig: [String: Any], from engine: [String: String]?) -> Bool {
+        bridgeConfig["audioEngine"] as? [String: String] != engine
+    }
+
+    static func body(_ bridgeConfig: [String: Any], engine: [String: String]?) -> [String: Any] {
+        var body = bridgeConfig
+        body["audioEngine"] = engine
+        return body
     }
 }
 

@@ -15,6 +15,17 @@ struct EngineStatus: Decodable, Equatable {
         var present: Bool
     }
 
+    /// A player for clips Bridge sends, such as speech or a segment theme.
+    struct Clip: Decodable, Equatable {
+        var gain: Double
+        var duckAudio: Bool
+        var state: String
+        /// Why the last one did not play.
+        var problem: String?
+
+        var isPlaying: Bool { state == "playing" }
+    }
+
     struct Recording: Decodable, Equatable {
         var active = false
         /// The file being written, or the last one that was.
@@ -23,6 +34,9 @@ struct EngineStatus: Decodable, Equatable {
         /// Why it stopped by itself, or what went wrong while it carried on.
         var problem: String?
     }
+
+    /// The answer to a clip command.
+    struct Playing: Decodable { var state: String }
 
     var running: Bool
     var fault: String?
@@ -38,6 +52,8 @@ struct EngineStatus: Decodable, Equatable {
     var mic: String
     var programmeGain: Double
     var strips: [Strip]
+    /// By player name. Nil from an engine that is older than this app.
+    var clips: [String: Clip]?
     var recording: Recording
 }
 
@@ -46,6 +62,7 @@ struct EngineLevels: Decodable, Equatable {
     var airDb = EngineLevels.silent
     var gainReductionDb = 0.0
     var strips: [Double] = []
+    var clips: [String: Double]?
 
     static let silent = -120.0
 }
@@ -79,6 +96,10 @@ struct EngineClient {
 
     func change(_ path: String, _ body: [String: Any]) async throws -> EngineStatus {
         try await call(path, method: "PUT", body: body)
+    }
+
+    func stopClip(_ player: String) async throws {
+        let _: EngineStatus.Playing = try await call("/api/clips/\(player)/stop", method: "POST")
     }
 
     func record(folder: String, name: String) async throws -> EngineStatus {

@@ -107,5 +107,6 @@ extension ConsoleConfig {
         ConfigStore.find("audio-engine", in: ConfigStore.audioEngineLocations)
     }
 
-    var audioEngineURL: String { "http://127.0.0.1:18767" }
+    static let audioEngineURL = "http://127.0.0.1:18767"
+    var audioEngineURL: String { Self.audioEngineURL }
 }

@@ -38,7 +38,7 @@ Setup has three steps:
 | Show (⌘1) | Current track and any check that is failing |
 | Soundboard (⌘2) | Farrago tiles, fired through local-remote |
 | Ducking (⌘3) | On, bypass, threshold, and levels, with Audio Hijack and Loopback |
-| Mixer (⌘3) | Headphones, mics, music level, meters, and recording, when this app handles the audio |
+| Mixer (⌘3) | Headphones, mics, music, speech, voicemail, themes, and recording, when this app handles the audio |
 | Checks (⌘4) | Bridge, local library, audio apps, and accounts |
 | Room menu (toolbar) | Lobby listing, open in browser, link Bridge again, switch or delete the room |
 | Room View (toolbar) | The room beside the current page. This Mac counts as a listener while it is open |
@@ -60,7 +60,7 @@ Segment themes are uploaded in the Scheduler and play through Bridge, on the out
 
 ## Simple mode (preview)
 
-The app mixes mics and music to your headphones, with no Audio Hijack or Loopback. It can record the mix, but cannot broadcast yet, and speech, voicemail, and themes do not go through the mixer. Players are heard only through the mixer while it runs, so do not switch modes on air.
+The app mixes mics, music, speech, voicemail, and segment themes to your headphones, with no Audio Hijack or Loopback. It can record the mix, but cannot broadcast yet. Players are heard only through the mixer while it runs, so do not switch modes on air.
 
 New mics start muted. Choose your headphones before turning one on, because an open mic beside the Mac's speakers feeds back.
 

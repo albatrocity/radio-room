@@ -9,12 +9,15 @@ import {
   sanitizeBridgeSayText,
   type BridgeSayVoice,
 } from "@repo/adapter-bridge"
+import { EngineClips, type AudioEngineConfig } from "./drivers/engineClips"
 import { stopWithBridge } from "./playerProcesses"
 import { resolveMacBinary } from "./resolveMacBinary"
 
 export type TtsConfigSlice = {
   audioDevice?: string
   mpvPath?: string
+  /** Set while the audio engine mixes the show. It plays the speech instead of mpv. */
+  engine?: AudioEngineConfig
 }
 
 /**
@@ -109,7 +112,8 @@ function runCapture(
 }
 
 /**
- * Media Bridge TTS: macOS `say` → temp AIFF → separate mpv to configured device (ADR 0178).
+ * Media Bridge TTS: macOS `say` → temp AIFF → separate mpv to configured device (ADR 0178), or the
+ * audio engine in Simple mode (ADR 0282).
  * Never touches Physical Media's idle mpv / IPC socket.
  */
 export class TtsService {
@@ -150,8 +154,11 @@ export class TtsService {
     if (!voice) throw new Error("Choose a voice.")
 
     const cfg = this.getConfig()
+    const engine = cfg.engine && new EngineClips("speech", () => cfg.engine!)
     const audioDevice = normalizeTtsAudioDevice(cfg.audioDevice)
-    if (!audioDevice) {
+    if (engine) {
+      await engine.check()
+    } else if (!audioDevice) {
       throw new Error(
         "No TTS audio device configured. Pick a Loopback/BlackHole device in the Media Bridge UI (not “auto”).",
       )
@@ -164,7 +171,7 @@ export class TtsService {
 
     const aiffPath = join(tmpdir(), `lr-tts-${randomUUID()}.aiff`)
     const sayPath = resolveMacBinary("say", "/usr/bin/say")
-    console.log(`[tts] synthesizing voice=${JSON.stringify(voice)} device=${audioDevice} chars=${bridgeSayCodePointLength(text)}`)
+    console.log(`[tts] synthesizing voice=${JSON.stringify(voice)} device=${engine ? "mixer" : audioDevice} chars=${bridgeSayCodePointLength(text)}`)
     const { code, stderr } = await runCapture(sayPath, ["-v", voice, "-o", aiffPath, "--", text])
     if (code !== 0 || !existsSync(aiffPath)) {
       try {
@@ -174,13 +181,17 @@ export class TtsService {
       }
       throw new Error(stderr.trim() || "say failed to synthesize speech")
     }
-    console.log(`[tts] say ok path=${aiffPath} — queuing mpv`)
+    console.log(`[tts] say ok path=${aiffPath} — queuing`)
 
     // Enqueue playback without awaiting — RPC must return before mpv finishes.
     this.queue = this.queue
-      .then(() => this.playAiff(aiffPath, audioDevice, cfg.mpvPath ?? "mpv"))
-      .catch((e) => {
-        console.error("[tts] playback queue error:", e)
+      .then(() =>
+        engine
+          ? engine.playFile(aiffPath)
+          : this.playAiff(aiffPath, audioDevice!, cfg.mpvPath ?? "mpv"),
+      )
+      .catch((e) => console.error("[tts] playback queue error:", e))
+      .then(() => {
         try {
           if (existsSync(aiffPath)) unlinkSync(aiffPath)
         } catch {

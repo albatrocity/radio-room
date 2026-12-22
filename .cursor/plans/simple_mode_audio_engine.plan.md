@@ -4,7 +4,7 @@ Replace Audio Hijack, Loopback, and Farrago with an audio engine inside the Mac 
 
 This plan covers phase 3 ("Simple mode") and its engine spikes from the [packaged DJ runtime plan](packaged_dj_runtime_5a5f3f20.plan.md). Where the two disagree about the engine, this one wins. [Changes from the parent plan](#changes-from-the-parent-plan) lists each difference.
 
-**Status:** Stages 1 and 2 are built, but not yet accepted: see what is left under [Stage 1](#stage-1-engine-and-mixer-not-on-air) and [Stage 2](#stage-2-recording). In Stage 0, S2, S3, S4, S5, and S7 pass on this Mac, with the gaps listed in [Results so far](#results-so-far). S1 and S6 wait for the Scarlett, so the clock method can still change.
+**Status:** Stages 1, 2, and 3 are built, but not yet accepted: see what is left under [Stage 1](#stage-1-engine-and-mixer-not-on-air), [Stage 2](#stage-2-recording), and [Stage 3](#stage-3-clips). In Stage 0, S2, S3, S4, S5, and S7 pass on this Mac, with the gaps listed in [Results so far](#results-so-far). S1 and S6 wait for the Scarlett, so the clock method can still change.
 
 ## Goal
 
@@ -255,6 +255,12 @@ Recording comes before broadcasting so a full rehearsal can be judged by ear wit
 
 **Done when** Burner Phone, voicemail, and segment themes work from the web app in Simple mode, and still work in Advanced mode.
 
+**Built and checked** on this Mac: Bridge's request handler played a theme and two speech messages through the engine into a recording. A missing file and a killed engine both let the music come back. The same checks pass on Bridge's mpv player and on the engine. See [ADR 0282](../../docs/adrs/0282-clips-through-the-audio-engine.md).
+
+Speech and segment themes also work in the app in Simple mode.
+
+**Left before this stage is done:** a real voicemail from the web app in Simple mode, and all three in Advanced mode.
+
 ### Stage 4: going live
 
 - Encoder, source connection, titles, reconnect, Keychain password, on-air check, alerts.
@@ -270,7 +276,7 @@ Recording comes before broadcasting so a full rehearsal can be judged by ear wit
 ### Stage 6: setup and Simple mode in the app
 
 - Setup asks who handles the audio. Simple mode then asks for a mic, headphones, and server login, and runs the pre-show check.
-- The rest of the mixer page: clip strips, ducking settings, and time on air. The basic page was built in Stage 1.
+- The rest of the mixer page: ducking settings and time on air. The basic page was built in Stage 1 and clip levels in Stage 3.
 - Checks shows the engine's items instead of Audio Hijack, Loopback, and Farrago.
 - Mode cannot change while live or recording. Saving it was built in Stage 1.
 - Simple mode needs macOS 14.2. The app itself supports 14.0, so older Macs are offered Advanced only.

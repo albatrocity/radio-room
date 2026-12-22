@@ -5,6 +5,13 @@ import { existsSync, mkdirSync, unlinkSync } from "node:fs"
 import { join } from "node:path"
 import { configDir } from "../config"
 import type { DriverState } from "./Driver"
+import {
+  isHttpsUrl,
+  type ClipPlayer,
+  type UrlPlaybackMode,
+  type UrlPlaybackParams,
+} from "./clipPlayer"
+import { EngineClips, type AudioEngineConfig } from "./engineClips"
 
 /**
  * Max URLs that can be queued after the currently loaded one on a single player
@@ -22,24 +29,6 @@ const STOPPED: DriverState = {
 }
 
 const UNOBSERVED: DriverState = { ...STOPPED, observed: false }
-
-export type UrlPlaybackMode = "replace" | "enqueue"
-
-export type UrlPlaybackParams = {
-  url: string
-  mode?: UrlPlaybackMode
-  duck?: boolean
-}
-
-export function isHttpsUrl(raw: unknown): raw is string {
-  if (typeof raw !== "string") return false
-  try {
-    const u = new URL(raw)
-    return u.protocol === "https:"
-  } catch {
-    return false
-  }
-}
 
 function waitForPath(path: string, timeoutMs: number): Promise<boolean> {
   const start = Date.now()
@@ -69,7 +58,7 @@ type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void }
  *
  * The socket handshake mirrors [MpvPlayback](./localPlayback.ts).
  */
-export class UrlPlayback {
+export class UrlPlayback implements ClipPlayer {
   private mpv: ChildProcess | null = null
   private socket: Socket | null = null
   private pending = new Map<number, Pending>()
@@ -413,23 +402,24 @@ export class UrlPlayback {
 }
 
 /**
- * Composite of the two URL players (ducked + dry). Chooses which player a
- * `playUrl` call hits from its `duck` flag, and routes `source: "url"`
- * transport to the ducked player only.
+ * The players for `playUrl`: ducked and dry, each on Bridge's own mpv or on the audio engine.
+ * `playUrl` picks one from its `duck` flag, and `source: "url"` transport goes to the ducked player only.
  */
 export type UrlSidechainConfig = {
   getMpvPath: () => string
-  /** Audio device for the ducked player (mpv `--audio-device`). */
+  /** Audio device for the ducked mpv player (`--audio-device`). */
   getDuckedAudioDevice: () => string | undefined
+  /** Set while the audio engine mixes the show (Simple mode). */
+  getEngine?: () => AudioEngineConfig | undefined
 }
 
 export class UrlSidechain {
   readonly ducked: UrlPlayback
   readonly dry: UrlPlayback
-  private readonly getDuckedAudioDevice: () => string | undefined
+  private readonly engineDucked: EngineClips
+  private readonly engineDry: EngineClips
 
-  constructor(config: UrlSidechainConfig) {
-    this.getDuckedAudioDevice = config.getDuckedAudioDevice
+  constructor(private readonly config: UrlSidechainConfig) {
     this.ducked = new UrlPlayback({
       label: "url-ducked",
       getMpvPath: config.getMpvPath,
@@ -441,50 +431,65 @@ export class UrlSidechain {
       // Dry player follows mpv's default output so it stays off the sidechain.
       getAudioDevice: () => undefined,
     })
+    const engine = () => {
+      const found = this.engine
+      if (!found) throw new Error("The audio engine is not in use")
+      return found
+    }
+    this.engineDucked = new EngineClips("ducked", engine)
+    this.engineDry = new EngineClips("dry", engine)
+  }
+
+  private get engine() {
+    return this.config.getEngine?.()
+  }
+
+  /** Read on every call, because the co-host can change modes while Bridge runs. */
+  private player(duck: boolean): ClipPlayer {
+    if (this.engine) return duck ? this.engineDucked : this.engineDry
+    return duck ? this.ducked : this.dry
   }
 
   /**
-   * RPC entry for `playUrl`. `duck: true` requires `tts.audioDevice` to be
-   * configured so the sidechain actually ducks the bed — fail closed the way
-   * `speak` does rather than silently playing on the default output.
+   * RPC entry for `playUrl`. Without the engine, `duck: true` requires `tts.audioDevice` so the
+   * sidechain actually ducks the bed — fail closed the way `speak` does rather than silently
+   * playing on the default output.
    */
-  async playUrl(params: UrlPlaybackParams): Promise<{ queued: true; mode: UrlPlaybackMode; duck: boolean }> {
+  async playUrl(
+    params: UrlPlaybackParams,
+  ): Promise<{ queued: true; mode: UrlPlaybackMode; duck: boolean }> {
     const duck = params.duck === true
-    if (duck) {
-      if (!this.getDuckedAudioDevice()) {
-        throw new Error(
-          "No TTS audio device configured. Pick a Loopback/BlackHole device in the Media Bridge UI (not “auto”).",
-        )
-      }
-      const r = await this.ducked.play(params)
-      return { ...r, duck: true }
+    if (duck && !this.engine && !this.config.getDuckedAudioDevice()) {
+      throw new Error(
+        "No TTS audio device configured. Pick a Loopback/BlackHole device in the Media Bridge UI (not “auto”).",
+      )
     }
-    const r = await this.dry.play(params)
-    return { ...r, duck: false }
+    return { ...(await this.player(duck).play(params)), duck }
   }
 
   // Transport (`source: "url"`) always targets the ducked player — the dry
   // player is advance-only, so the admin deck cannot scrub it either.
   pause() {
-    return this.ducked.pause()
+    return this.player(true).pause()
   }
 
   resume() {
-    return this.ducked.resume()
+    return this.player(true).resume()
   }
 
   stop() {
-    return this.ducked.stop()
+    return this.player(true).stop()
   }
 
   seekTo(ms: number) {
-    return this.ducked.seekTo(ms)
+    return this.player(true).seekTo(ms)
   }
 
   getState() {
-    return this.ducked.getState()
+    return this.player(true).getState()
   }
 
+  /** Close Bridge's own players. They start again when needed. */
   async shutdown(): Promise<void> {
     await this.ducked.shutdown().catch(() => {})
     await this.dry.shutdown().catch(() => {})

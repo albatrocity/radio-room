@@ -1,7 +1,7 @@
 # 0178. Media Bridge TTS (`say`) to a dedicated CoreAudio output
 
 **Date:** 2026-09-15
-**Status:** Partially superseded by [0201](0201-plugin-capability-interfaces.md) (point 4: speech is `context.playback`)
+**Status:** Partially superseded by [0201](0201-plugin-capability-interfaces.md) (point 4: speech is `context.playback`) and [0282](0282-clips-through-the-audio-engine.md) (Simple mode plays it in the audio engine)
 
 ## Context
 

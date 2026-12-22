@@ -88,6 +88,11 @@ export const bridgeDaemonConfigSchema = z.object({
       audioDevice: z.string().optional(),
     })
     .default({}),
+  /**
+   * The Mac app's audio engine, set only in Simple mode (ADR 0282). Speech, voicemail, and themes
+   * then play through it and `tts.audioDevice` is not used.
+   */
+  audioEngine: z.object({ url: z.string(), tokenFile: z.string() }).optional(),
   nowPlayingPath: z.string().optional(),
   /** @deprecated File always uses Audio Hijack Title:/Artist:/Album: lines. */
   nowPlayingFormat: z.string().default("{title} | {artist} | {album}"),

@@ -1,6 +1,6 @@
 # Audio engine
 
-The mixer for the Mac app's Simple mode ([ADR 0281](../../docs/adrs/0281-simple-mode-audio-engine-process.md)). It captures the players Bridge started, adds mic strips, ducks the music under them, and plays the result to the headphones. It also records that mix. It is not on air yet: clips and broadcasting are later stages of [the plan](../../.cursor/plans/simple_mode_audio_engine.plan.md).
+The mixer for the Mac app's Simple mode ([ADR 0281](../../docs/adrs/0281-simple-mode-audio-engine-process.md)). It captures the players Bridge started, adds mic strips, ducks the music under them, and plays the result to the headphones. It also plays the speech, voicemail, and segment themes that Bridge sends ([ADR 0282](../../docs/adrs/0282-clips-through-the-audio-engine.md)), and records the mix. It is not on air yet: broadcasting is a later stage of [the plan](../../.cursor/plans/simple_mode_audio_engine.plan.md).
 
 It needs macOS 14.2 or later.
 
@@ -11,6 +11,8 @@ It needs macOS 14.2 or later.
 | `native/hal.m`, `src/hal.rs` | Core Audio: devices, process taps, the combined device, and its callback |
 | `src/host.rs` | Keeps the right devices open as they come and go. Holds the audio callback |
 | `src/mixer.rs` | Strips, ducking, limiter, meters. No Core Audio, so tests run without hardware |
+| `src/clips.rs` | Decodes clips with mpv and plays them. Queue, pause, seek, and end of clip |
+| `src/live.rs` | Hands values to the audio callback without locks |
 | `src/recorder.rs` | Writes the limited mix to disk, on its own thread |
 | `src/settings.rs` | What the co-host chose, saved to disk and passed to the callback |
 | `src/bridge.rs` | Reads player process IDs from Bridge |
@@ -28,7 +30,9 @@ npm test -w audio-engine
 npm run build -w audio-engine
 ```
 
-`audio-engine --token-file PATH [--state-file PATH] [--listen 127.0.0.1:18767] [--bridge URL]`
+`audio-engine --token-file PATH [--state-file PATH] [--listen 127.0.0.1:18767] [--bridge URL] [--mpv PATH]`
+
+Without `--mpv` it uses the mpv beside it, then Homebrew's.
 
 macOS gives the microphone and system audio permissions to the app that starts the engine. Started from a terminal without the system audio permission, it runs but hears no music: `programmeSilent` becomes true after five seconds, and the log says recording is not allowed.
 
@@ -45,10 +49,22 @@ Every call needs `Authorization: Bearer <token>`.
 | `GET /api/meters` | Levels only |
 | `PUT /api/config` | `monitor`, `mic` (name or UID, empty for the Mac's default), `programmeGain` |
 | `PUT /api/strips/{0-7}` | `input` (from 1, 0 for unused), `gain`, `mute`, `mixIntoAir`, `duckAudio`, `inMonitor` |
+| `PUT /api/strips/{speech,ducked,dry}` | The same for a clip player, without `input` |
+| `GET /api/clips/{player}` | `state`, `progressMs`, `durationMs`, `observed`, `problem`, and `ready` |
+| `POST /api/clips/{player}` | Play `source` (https URL or file path), replacing what plays, or after it with `enqueue`. 409 with the reason if it cannot |
+| `POST /api/clips/{player}/{pause,resume,stop,seek}` | `seek` takes `positionMs` |
 | `POST /api/recording` | Start, with `folder` (must exist) and `name`. 409 with the reason if it cannot |
 | `DELETE /api/recording` | Stop. Answers once the file is complete |
 
 A strip with an `input` but `present: false` has lost its mic. `monitorDevice` is null while the chosen monitor is missing.
+
+## Clips
+
+`ducked` plays voicemail and themes. `dry` is for clips that asked not to duck the music. A finished clip is held as `paused` at its end, so it can be replayed. Bridge's own players behave the same way, and one set of checks covers both:
+
+```bash
+CLIP_CONTRACT_DEVICE="BlackHole 2ch" CLIP_CONTRACT_UID=BlackHole2ch_UID npm test -w bridge-daemon -- contract
+```
 
 ## Recording
 

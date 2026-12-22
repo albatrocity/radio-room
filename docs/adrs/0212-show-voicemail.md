@@ -1,7 +1,7 @@
 # 0212. Show voicemail
 
 **Date:** 2026-11-20
-**Status:** Accepted
+**Status:** Partially superseded by [0282](0282-clips-through-the-audio-engine.md) (decision 4: Simple mode plays it in the audio engine)
 
 ## Context
 

@@ -20,6 +20,9 @@ private final class FakeEngine: URLProtocol {
             "running": true, "fault": NSNull(), "monitorDevice": "Speakers", "micDevice": "Scarlett",
             "micPermission": "allowed", "micChannels": 4, "sampleRate": 48000.0, "tappedProcesses": 1,
             "programmeSilent": false, "monitor": "", "mic": "scarlett", "programmeGain": 1.0, "strips": strips,
+            "clips": ["speech", "ducked", "dry"].reduce(into: [String: Any]()) {
+                $0[$1] = ["gain": 1.0, "duckAudio": $1 != "dry", "state": "playing", "problem": NSNull()] as [String: Any]
+            },
             "recording": ["active": false, "file": NSNull(), "seconds": 0.0, "problem": NSNull()] as [String: Any],
         ]
     }
@@ -39,6 +42,10 @@ private final class FakeEngine: URLProtocol {
                 code = 500
             } else if path == "/api/config" {
                 Self.state.merge(body) { $1 }
+            } else if let player = path.split(separator: "/").last.map(String.init), Int(player) == nil {
+                var clips = Self.state["clips"] as! [String: [String: Any]]
+                clips[player]!.merge(body) { $1 }
+                Self.state["clips"] = clips
             } else {
                 var strips = Self.state["strips"] as! [[String: Any]]
                 strips[Int(path.split(separator: "/").last!)!].merge(body) { $1 }
@@ -57,6 +64,11 @@ private final class FakeEngine: URLProtocol {
                 Self.state["recording"] = ["active": start, "file": "/Shows/a.caf", "seconds": 5.0, "problem": NSNull()] as [String: Any]
                 answer = Self.state
             }
+        } else if path.hasSuffix("/stop") {
+            var clips = Self.state["clips"] as! [String: [String: Any]]
+            clips[path.split(separator: "/")[2].description]!["state"] = "stopped"
+            Self.state["clips"] = clips
+            answer = ["state": "stopped"]
         } else if path == "/api/devices" {
             answer = ["devices": [
                 ["name": "Speakers", "uid": "BuiltInSpeakerDevice", "inputChannels": 0, "outputChannels": 2],
@@ -197,6 +209,41 @@ final class MixerTests: XCTestCase {
         XCTAssertEqual(RecordingSpace.clock(3 * 3600 + 61), "3:01:01")
         let name = RecordingSpace.fileName(title: " ", at: Date(timeIntervalSince1970: 0))
         XCTAssertNotNil(name.range(of: #"^Listening Room \d{4}-\d\d-\d\d \d\d\.\d\d$"#, options: .regularExpression))
+    }
+
+    func testClipsHaveTheirOwnLevelsAndCanBeStopped() async throws {
+        let mixer = await openMixer()
+        mixer.setClipGain("speech", 0.5)
+        mixer.setClipDucks("ducked", false)
+        XCTAssertEqual(mixer.status?.clips?["speech"]?.gain, 0.5)
+        try await settle { FakeEngine.sent.count == 2 }
+        XCTAssertEqual(Set(FakeEngine.sent.map(\.path)), ["/api/strips/speech", "/api/strips/ducked"])
+        try await settle { mixer.status?.clips?["ducked"]?.duckAudio == false }
+        await mixer.stopClip("ducked")
+        XCTAssertEqual(mixer.status?.clips?["ducked"]?.isPlaying, false)
+        XCTAssertEqual(mixer.status?.clips?["speech"]?.isPlaying, true)
+    }
+
+    func testAnEngineWithoutClipsStillWorks() async {
+        FakeEngine.state["clips"] = nil
+        let mixer = await openMixer()
+        XCTAssertNotNil(mixer.status)
+        mixer.setClipGain("speech", 0.5)
+        XCTAssertTrue(FakeEngine.sent.isEmpty)
+    }
+
+    func testBridgeSendsClipsToWhoeverMixesTheShow() {
+        let simple = BuiltInAudioBackend().clipEngine
+        let bridge: [String: Any] = ["tts": ["audioDevice": "Loopback"], "services": ["local"]]
+        XCTAssertFalse(BridgeClips.differ(bridge, from: ExternalAudioBackend().clipEngine))
+        XCTAssertTrue(BridgeClips.differ(bridge, from: simple))
+
+        let pointed = BridgeClips.body(bridge, engine: simple)
+        XCTAssertFalse(BridgeClips.differ(pointed, from: simple))
+        XCTAssertEqual((pointed["tts"] as? [String: String])?["audioDevice"], "Loopback", "kept for Advanced mode")
+        XCTAssertTrue(BridgeClips.differ(pointed, from: nil))
+        XCTAssertNil(BridgeClips.body(pointed, engine: nil)["audioEngine"])
+        XCTAssertEqual(MpvPlayer.check(bridgeConfig: ["audioEngine": simple as Any], exists: { _ in false })?.ok, false)
     }
 
     func testEachModeHasItsOwnAudioPage() {

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { EventEmitter } from "node:events"
+import { isHttpsUrl } from "./clipPlayer"
 import {
-  isHttpsUrl,
   URL_PLAYBACK_ENQUEUE_MAX,
   UrlPlayback,
   UrlSidechain,

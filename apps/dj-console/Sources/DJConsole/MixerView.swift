@@ -37,8 +37,9 @@ struct MixerView: View {
             Section { music(status) } header: {
                 Text("Music")
             } footer: {
-                Footnote("Every player shares one level. Speech, voicemail, and themes do not go through the mixer yet.")
+                Footnote("Every player shares one level.")
             }
+            if let clips = status.clips { clipSections(clips) }
             Section("Recording") { recording(status.recording) }
         }
         .formStyle(.grouped)
@@ -134,6 +135,35 @@ struct MixerView: View {
         Button("Add Mic", systemImage: "plus") { mixer.addMic() }
             .disabled(mixer.nextInput == nil || mixer.mics.count == status.strips.count)
             .help(mixer.nextInput == nil ? "Every input on this device already has a strip" : "Add another input. It starts muted")
+    }
+
+    // MARK: Speech, voicemail, and themes
+
+    @ViewBuilder
+    private func clipSections(_ clips: [String: EngineStatus.Clip]) -> some View {
+        Section("Speech") { clip("speech", clips) }
+        Section { clip("ducked", clips) } header: {
+            Text("Voicemail and Segment Themes")
+        } footer: {
+            Footnote("Speech, voicemail, and themes are recorded with the rest of the mix.")
+        }
+    }
+
+    @ViewBuilder
+    private func clip(_ player: String, _ clips: [String: EngineStatus.Clip]) -> some View {
+        if let clip = clips[player] {
+            GainSlider(title: "Level", gain: clip.gain) { mixer.setClipGain(player, $0) }
+            LevelRow(title: "Signal", levels: mixer.levels, clip: player)
+            LabeledContent {
+                Button("Stop", systemImage: "stop.fill") { Task { await mixer.stopClip(player) } }
+                    .disabled(!clip.isPlaying)
+                    .help("Stop what is playing now")
+            } label: {
+                Toggle("Duck Music", isOn: Binding(get: { clip.duckAudio }, set: { mixer.setClipDucks(player, $0) }))
+                    .toggleStyle(.checkbox)
+            }
+            if let problem = clip.problem { Warning(problem) }
+        }
     }
 
     // MARK: Music
@@ -270,6 +300,13 @@ private struct LevelRow: View {
         self.title = title
         self.levels = levels
         self.read = { $0.strips.indices.contains(strip) ? $0.strips[strip] : EngineLevels.silent }
+        self.isReduction = false
+    }
+
+    init(title: String, levels: MixerLevels, clip: String) {
+        self.title = title
+        self.levels = levels
+        self.read = { $0.clips?[clip] ?? EngineLevels.silent }
         self.isReduction = false
     }
 

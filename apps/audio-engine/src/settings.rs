@@ -1,7 +1,8 @@
 //! What the co-host chose, kept on disk so a restarted engine does not reopen a muted mic.
 
+use crate::clips::PLAYERS;
+use crate::live::Live;
 use crate::mixer::{MixerParams, StripParams, MAX_STRIPS};
-use arc_swap::ArcSwap;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -45,6 +46,15 @@ pub struct Settings {
     pub mic: String,
     pub programme_gain: f32,
     pub strips: Vec<StripSettings>,
+    /// In the order of `clips::PLAYERS`. Their `input` is not used.
+    pub clips: Vec<StripSettings>,
+}
+
+fn default_clip(player: usize) -> StripSettings {
+    StripSettings {
+        duck_audio: PLAYERS[player] != "dry",
+        ..StripSettings::default()
+    }
 }
 
 impl Default for Settings {
@@ -58,6 +68,7 @@ impl Default for Settings {
             mic: String::new(),
             programme_gain: 1.0,
             strips,
+            clips: (0..PLAYERS.len()).map(default_clip).collect(),
         }
     }
 }
@@ -66,7 +77,10 @@ impl Settings {
     fn sanitize(&mut self) {
         self.strips.resize(MAX_STRIPS, StripSettings::default());
         self.programme_gain = clamp_gain(self.programme_gain);
-        for strip in &mut self.strips {
+        self.clips.truncate(PLAYERS.len());
+        self.clips
+            .extend((self.clips.len()..PLAYERS.len()).map(default_clip));
+        for strip in self.strips.iter_mut().chain(&mut self.clips) {
             strip.gain = clamp_gain(strip.gain);
         }
     }
@@ -80,7 +94,8 @@ impl Settings {
             programme_gain: self.programme_gain,
             ..MixerParams::default()
         };
-        for (to, from) in params.strips.iter_mut().zip(&self.strips) {
+        let to = params.strips.iter_mut().chain(&mut params.clips);
+        for (to, from) in to.zip(self.strips.iter().chain(&self.clips)) {
             *to = StripParams {
                 input: (from.input as usize).checked_sub(1),
                 gain: from.gain,
@@ -102,40 +117,11 @@ fn clamp_gain(gain: f32) -> f32 {
     }
 }
 
-/// Parameters the audio callback reads without locking.
-///
-/// A callback can be the last to let go of a replaced value, and freeing memory there can cause a
-/// dropout. Replaced values are kept here until no callback holds them, and are freed by the writer.
-pub struct LiveParams {
-    current: ArcSwap<MixerParams>,
-    replaced: Mutex<Vec<Arc<MixerParams>>>,
-}
-
-impl LiveParams {
-    pub fn new(params: MixerParams) -> Self {
-        Self {
-            current: ArcSwap::from_pointee(params),
-            replaced: Mutex::new(Vec::new()),
-        }
-    }
-
-    pub fn load(&self) -> arc_swap::Guard<Arc<MixerParams>> {
-        self.current.load()
-    }
-
-    fn store(&self, params: MixerParams) {
-        let old = self.current.swap(Arc::new(params));
-        let mut replaced = self.replaced.lock().unwrap();
-        replaced.push(old);
-        replaced.retain(|p| Arc::strong_count(p) > 1);
-    }
-}
-
 /// The one place settings change, so two callers cannot undo each other.
 pub struct Controls {
     settings: Mutex<Settings>,
     file: Option<PathBuf>,
-    pub params: Arc<LiveParams>,
+    pub params: Arc<Live<MixerParams>>,
 }
 
 impl Controls {
@@ -143,7 +129,7 @@ impl Controls {
         let mut settings = file.as_deref().and_then(read).unwrap_or_default();
         settings.sanitize();
         Self {
-            params: Arc::new(LiveParams::new(settings.mixer_params())),
+            params: Arc::new(Live::new(settings.mixer_params())),
             settings: Mutex::new(settings),
             file,
         }
@@ -212,6 +198,20 @@ mod tests {
     }
 
     #[test]
+    fn settings_saved_before_clips_existed_still_load() {
+        let mut old: Settings = serde_json::from_str(r#"{"mic":"Scarlett"}"#).unwrap();
+        old.clips.clear();
+        old.sanitize();
+        let ducks: Vec<bool> = old
+            .mixer_params()
+            .clips
+            .iter()
+            .map(|c| c.duck_audio)
+            .collect();
+        assert_eq!(ducks, [true, true, false]);
+    }
+
+    #[test]
     fn gains_stay_in_a_safe_range() {
         let controls = Controls::load(None);
         controls.update(|s| {
@@ -240,17 +240,6 @@ mod tests {
             t.join().unwrap();
         }
         assert!(controls.settings().strips.iter().all(|s| s.gain == 1.99));
-        assert!(controls.params.replaced.lock().unwrap().is_empty());
-    }
-
-    #[test]
-    fn a_reader_never_frees_replaced_params() {
-        let live = LiveParams::new(MixerParams::default());
-        let held = live.load();
-        live.store(MixerParams::default());
-        assert_eq!(live.replaced.lock().unwrap().len(), 1);
-        drop(held);
-        live.store(MixerParams::default());
-        assert!(live.replaced.lock().unwrap().is_empty());
+        assert!(controls.params.waiting() == 0);
     }
 }

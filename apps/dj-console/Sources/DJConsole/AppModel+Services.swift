@@ -266,6 +266,22 @@ extension AppModel {
         await refreshHealth()
     }
 
+    /// Keep Bridge sending clips to whoever mixes the show. Checked on every poll, because Bridge can start
+    /// or restart at any time. Returns the config Bridge has afterwards.
+    func pointClips(_ bridgeConfig: [String: Any]?) async -> [String: Any]? {
+        guard let bridgeConfig, BridgeClips.differ(bridgeConfig, from: backend.clipEngine) else { return bridgeConfig }
+        // An older Bridge drops the setting, so do not send it on every poll.
+        guard Date().timeIntervalSince(clipsPointedAt) > 30 || clipsPointedMode != config.mode else { return bridgeConfig }
+        clipsPointedAt = Date()
+        clipsPointedMode = config.mode
+        let saved = try? await LocalClient.sendJSON(
+            URL(string: config.localRemoteURL + "/api/bridge/config")!,
+            method: "PUT",
+            body: BridgeClips.body(bridgeConfig, engine: backend.clipEngine)
+        )
+        return saved.map(unwrapBridgeConfig) ?? bridgeConfig
+    }
+
     func startMixer() async {
         guard !busy else { return }
         busy = true

@@ -1,9 +1,11 @@
 //! In-process mixer: programme tap, voice strips, ducking, limiter, meters.
 
+use crate::clips::{Frame, PLAYERS};
 use audio_dsp::{default_ceiling, lin_to_db, DuckingParams, Limiter, SidechainCompressor};
 use std::sync::atomic::{AtomicU32, Ordering};
 
 pub const MAX_STRIPS: usize = 8;
+const CLIPS: usize = PLAYERS.len();
 pub const ENGINE_RATE: f32 = 48_000.0;
 /// How fast a gain or switch takes effect. Long enough that a mute does not click.
 const FADE_MS: f32 = 5.0;
@@ -39,6 +41,7 @@ impl Default for StripParams {
 pub struct MixerParams {
     pub programme_gain: f32,
     pub strips: [StripParams; MAX_STRIPS],
+    pub clips: [StripParams; CLIPS],
     pub compressor: DuckingParams,
     pub limiter_ceiling: f32,
 }
@@ -50,6 +53,7 @@ impl Default for MixerParams {
         Self {
             programme_gain: 1.0,
             strips,
+            clips: [StripParams::default(); CLIPS],
             compressor: DuckingParams::show_defaults(),
             limiter_ceiling: default_ceiling(),
         }
@@ -64,6 +68,7 @@ pub struct SharedMeters {
     pub air_db: AtomicU32,
     pub gain_reduction_db: AtomicU32,
     pub strip_db: [AtomicU32; MAX_STRIPS],
+    pub clip_db: [AtomicU32; CLIPS],
     pub io_cycles: AtomicU32,
 }
 
@@ -76,6 +81,7 @@ impl Default for SharedMeters {
             air_db: AtomicU32::new((-120.0f32).to_bits()),
             gain_reduction_db: AtomicU32::new(0.0f32.to_bits()),
             strip_db: std::array::from_fn(|_| AtomicU32::new((-120.0f32).to_bits())),
+            clip_db: std::array::from_fn(|_| AtomicU32::new((-120.0f32).to_bits())),
             io_cycles: AtomicU32::new(0),
         }
     }
@@ -106,6 +112,7 @@ impl SharedMeters {
             air_db: Self::load(&self.air_db),
             gain_reduction_db: Self::load(&self.gain_reduction_db),
             strip_db: strips,
+            clip_db: std::array::from_fn(|i| Self::load(&self.clip_db[i])),
         }
     }
 }
@@ -118,6 +125,7 @@ pub struct MeterSnapshot {
     pub air_db: f32,
     pub gain_reduction_db: f32,
     pub strip_db: [f32; MAX_STRIPS],
+    pub clip_db: [f32; CLIPS],
 }
 
 /// Gains on their way to what the parameters ask for.
@@ -136,11 +144,13 @@ pub struct Mixer {
     fade_coef: f32,
     programme_gain: f32,
     fades: [StripFade; MAX_STRIPS],
+    clip_fades: [StripFade; CLIPS],
     peak_prog: f32,
     peak_voice: f32,
     peak_mix: f32,
     peak_air: f32,
     peak_strip: [f32; MAX_STRIPS],
+    peak_clip: [f32; CLIPS],
     meter_count: u32,
 }
 
@@ -153,11 +163,13 @@ impl Mixer {
             fade_coef: 1.0 - (-1.0 / (FADE_MS / 1000.0 * sample_rate)).exp(),
             programme_gain: 0.0,
             fades: [StripFade::default(); MAX_STRIPS],
+            clip_fades: [StripFade::default(); CLIPS],
             peak_prog: 0.0,
             peak_voice: 0.0,
             peak_mix: 0.0,
             peak_air: 0.0,
             peak_strip: [0.0; MAX_STRIPS],
+            peak_clip: [0.0; CLIPS],
             meter_count: 0,
         }
     }
@@ -171,6 +183,7 @@ impl Mixer {
     }
 
     /// Mix one frame. `voices` are mono strip samples, zero for a strip with no working input.
+    /// `clips` has one stereo frame from each clip player.
     /// Returns (monitor_l, monitor_r, air_l, air_r).
     #[inline]
     pub fn process_frame(
@@ -178,6 +191,7 @@ impl Mixer {
         prog_l: f32,
         prog_r: f32,
         voices: &[f32; MAX_STRIPS],
+        clips: &[Frame; CLIPS],
         params: &MixerParams,
         meters: Option<&SharedMeters>,
     ) -> (f32, f32, f32, f32) {
@@ -206,15 +220,31 @@ impl Mixer {
             voice_mon += sample * fade(&mut now.monitor, on(strip.in_monitor));
         }
 
+        let (mut key, mut air, mut monitor) = ([key; 2], [voice_air; 2], [voice_mon; 2]);
+        for (i, clip) in params.clips.iter().enumerate() {
+            let now = &mut self.clip_fades[i];
+            let level = fade(&mut now.level, if clip.mute { 0.0 } else { clip.gain });
+            let to_key = fade(&mut now.key, on(clip.duck_audio));
+            let to_air = fade(&mut now.air, on(clip.mix_into_air));
+            let to_monitor = fade(&mut now.monitor, on(clip.in_monitor));
+            for (ch, sample) in clips[i].iter().enumerate() {
+                let sample = sample * level;
+                self.peak_clip[i] = self.peak_clip[i].max(sample.abs());
+                key[ch] += sample * to_key;
+                air[ch] += sample * to_air;
+                monitor[ch] += sample * to_monitor;
+            }
+        }
+
         let (ducked_l, ducked_r, gr) =
             self.compressor
-                .process_frame(prog_l, prog_r, key, key, &params.compressor);
+                .process_frame(prog_l, prog_r, key[0], key[1], &params.compressor);
 
-        let mix_l = ducked_l + voice_air;
-        let mix_r = ducked_r + voice_air;
+        let mix_l = ducked_l + air[0];
+        let mix_r = ducked_r + air[1];
         // The monitor is taken before the limiter, which adds delay.
-        let mon_l = ducked_l + voice_mon;
-        let mon_r = ducked_r + voice_mon;
+        let mon_l = ducked_l + monitor[0];
+        let mon_r = ducked_r + monitor[1];
         let (air_l, air_r) = self.limiter.process_frame(mix_l, mix_r);
 
         self.peak_prog = self.peak_prog.max(prog_l.abs()).max(prog_r.abs());
@@ -241,6 +271,10 @@ impl Mixer {
             SharedMeters::store_peak(atom, *peak);
             *peak = 0.0;
         }
+        for (atom, peak) in meters.clip_db.iter().zip(&mut self.peak_clip) {
+            SharedMeters::store_peak(atom, *peak);
+            *peak = 0.0;
+        }
         self.peak_prog = 0.0;
         self.peak_voice = 0.0;
         self.peak_mix = 0.0;
@@ -248,6 +282,8 @@ impl Mixer {
         self.meter_count = 0;
     }
 }
+
+const NO_CLIPS: [Frame; CLIPS] = [[0.0; 2]; CLIPS];
 
 type StereoFrames = Vec<(f32, f32)>;
 
@@ -266,7 +302,7 @@ pub fn mix_offline(
             mixer.begin_block(params);
         }
         voices[0] = voice.get(i).copied().unwrap_or(0.0);
-        let (ml, mr, al, ar) = mixer.process_frame(*pl, *pr, &voices, params, None);
+        let (ml, mr, al, ar) = mixer.process_frame(*pl, *pr, &voices, &NO_CLIPS, params, None);
         monitor.push((ml, mr));
         air.push((al, ar));
     }
@@ -327,7 +363,7 @@ mod tests {
         let mut biggest = 0.0f32;
         for i in 0..8_000 {
             params.strips[0].mute = i >= 4_000;
-            let (l, ..) = mixer.process_frame(0.0, 0.0, &voices, &params, None);
+            let (l, ..) = mixer.process_frame(0.0, 0.0, &voices, &NO_CLIPS, &params, None);
             biggest = biggest.max((l - last).abs());
             last = l;
         }
@@ -349,7 +385,7 @@ mod tests {
             } else {
                 0.0
             };
-            mixer.process_frame(x, x, &voices, &params, Some(&meters));
+            mixer.process_frame(x, x, &voices, &NO_CLIPS, &params, Some(&meters));
         }
         // 100 ms later, about when a console refresh would read it.
         assert!(meters.snapshot().programme_db > -12.0);
@@ -365,6 +401,33 @@ mod tests {
         let (monitor, _) = mix_offline(&programme, &voice, &params);
         let late = monitor[frames - 1].0.abs();
         assert!(late > 0.4, "muted voice should not duck, got {late}");
+    }
+
+    #[test]
+    fn clips_stay_stereo_and_duck_the_music() {
+        let mut params = MixerParams::default();
+        let run = |params: &MixerParams, clips: &[Frame; CLIPS]| {
+            let mut mixer = Mixer::new(ENGINE_RATE);
+            let mut last = (0.0, 0.0);
+            for i in 0..8_000 {
+                if i % 128 == 0 {
+                    mixer.begin_block(params);
+                }
+                let (l, r, ..) =
+                    mixer.process_frame(0.5, 0.5, &[0.0; MAX_STRIPS], clips, params, None);
+                last = (l, r);
+            }
+            last
+        };
+        let (l, r) = run(&params, &[[0.0; 2], [0.8, 0.0], [0.0; 2]]);
+        assert!(r < 0.4, "music under a theme should be quieter, got {r}");
+        assert!(
+            (l - r - 0.8).abs() < 1.0e-3,
+            "a left-only clip leaked right"
+        );
+        params.clips[1].duck_audio = false;
+        let (_, r) = run(&params, &[[0.0; 2], [0.8, 0.0], [0.0; 2]]);
+        assert!(r > 0.49, "ducking was off, got {r}");
     }
 
     #[test]

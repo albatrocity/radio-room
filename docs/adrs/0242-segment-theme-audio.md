@@ -1,7 +1,7 @@
 # 0242. Segment theme audio
 
 **Date:** 2026-12-02
-**Status:** Partially superseded by [0279](0279-remove-segment-farrago-cues.md) (decision 3: the Farrago segment map is gone)
+**Status:** Partially superseded by [0279](0279-remove-segment-farrago-cues.md) (decision 3: the Farrago segment map is gone) and [0282](0282-clips-through-the-audio-engine.md) (Simple mode plays it in the audio engine)
 
 ## Context
 

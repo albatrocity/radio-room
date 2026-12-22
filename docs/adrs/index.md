@@ -183,7 +183,7 @@ This directory contains Architectural Decision Records (ADRs) for the Listening 
 | [0175](0175-item-shop-themes-and-assignment-rarity.md) | Item shop themes and assignment rarity | Accepted |
 | [0176](0176-room-shop-assignment-rarity-overrides.md) | Room shop assignment rarity overrides (admin UI) | Accepted |
 | [0177](0177-listener-whats-new-from-bundled-markdown.md) | Listener What’s new from bundled markdown | Accepted |
-| [0178](0178-media-bridge-tts-say-output.md) | Media Bridge TTS (`say`) to a dedicated CoreAudio output | Partially superseded by [0201](0201-plugin-capability-interfaces.md) (speech host) |
+| [0178](0178-media-bridge-tts-say-output.md) | Media Bridge TTS (`say`) to a dedicated CoreAudio output | Partially superseded by [0201](0201-plugin-capability-interfaces.md) (speech host) and [0282](0282-clips-through-the-audio-engine.md) (Simple mode plays speech in the engine) |
 | [0179](0179-reusable-multi-slot-password-stashes.md) | Reusable, multi-slot password stashes (`contents[]`, deposit/withdraw, container return) | Partially superseded by [0181](0181-empty-stash-container-return.md) (points 4 and 8) |
 | [0180](0180-tour-laminate-punch-accrual.md) | Tour Laminate: per-copy punch accrual | Accepted |
 | [0181](0181-empty-stash-container-return.md) | Empty stashes persist; container return is best-effort | Accepted |
@@ -217,7 +217,7 @@ This directory contains Architectural Decision Records (ADRs) for the Listening 
 | [0209](0209-segment-cue-delivery.md) | Segment cues fan out on the local device sockets and across API processes | Partially superseded by [0279](0279-remove-segment-farrago-cues.md) |
 | [0210](0210-skipper-own-track-skip.md) | Skipper own-track skip (`skipOwnTracks` without persona) | Accepted |
 | [0211](0211-user-pause-and-play-start-hold.md) | User pause and play-start hold for app-controlled advance | Accepted |
-| [0212](0212-show-voicemail.md) | Show voicemail (anonymous recorder, segment role, bridge URL sidechain) | Accepted |
+| [0212](0212-show-voicemail.md) | Show voicemail (anonymous recorder, segment role, bridge URL sidechain) | Partially superseded by [0282](0282-clips-through-the-audio-engine.md) (Simple mode plays it in the engine) |
 | [0213](0213-road-trips-v1.md) | Road trips v1: ledger of legs, trip mode as a loaded map, sites as timed stops, van parts and incidents (+ `schedulesIgnoreEnabled`, store-aware tab `showWhen`, Quick Access live status, plugin detail frame) | Partially superseded by [0220](0220-site-narrative-chat.md) (decision 9), [0228](0228-trip-events.md) (decision 12's closed incident catalog), and [0268](0268-status-bar-plugin-area.md) (strip area); the rest stands |
 | [0214](0214-declared-plugin-capabilities.md) | Declared plugin capabilities (`requestCapability`); Item Shops `shopAccess` with custom offers | Accepted (composed-offer amendment 2026-10-16). Partially superseded by [0222](0222-physical-media-carry.md) (`shopIds` removed) |
 | [0215](0215-trip-maps-portable-json.md) | Trip Maps as portable JSON (`@repo/road-trip-map`, `parseTripMap`, Game Studio editor) | Accepted (composed site shops amendment 2026-10-16). Partially superseded by [0222](0222-physical-media-carry.md) (catalog shop picker and per-shop presets removed) and [0228](0228-trip-events.md) (`scriptedEvents` replaced by `events`) |
@@ -247,7 +247,7 @@ This directory contains Architectural Decision Records (ADRs) for the Listening 
 | [0239](0239-trip-conditions-and-key-items.md) | Trip conditions (`when` on outcomes, narrative cases, and shop offers; snapshot semantics; `ConditionFacts`) and trip key items (`map.keyItems`, `road-trip:key-{id}`, held by the van; `give-key`, `take-key`, `give-item` outcomes) | Partially superseded by [0245](0245-story-beats.md) (decision 11, first-match cases) |
 | [0240](0240-narrative-sound-effects.md) | Narrative sound effects (`narrativeSounds` on sites and the trip map; Game Studio CDN upload for mp3/wav/ogg) | Accepted |
 | [0241](0241-scheduler-voicemail-inbox.md) | Scheduler voicemail inbox (platform-admin REST list/hide, shared `@repo/voicemail-inbox`) | Accepted |
-| [0242](0242-segment-theme-audio.md) | Segment theme audio (public CDN `themeAudioUrl`, activation hook via bridge `playUrl` ducked sidechain) | Partially superseded by [0279](0279-remove-segment-farrago-cues.md) |
+| [0242](0242-segment-theme-audio.md) | Segment theme audio (public CDN `themeAudioUrl`, activation hook via bridge `playUrl` ducked sidechain) | Partially superseded by [0279](0279-remove-segment-farrago-cues.md) and [0282](0282-clips-through-the-audio-engine.md) (Simple mode plays it in the engine) |
 | [0243](0243-studio-navidrome-login.md) | Game Studio saves one Navidrome login in `studio-library.json`, edited from a header popover; env and daemon config remain the fallback (partially supersedes [0230](0230-studio-navidrome-snapshot.md)) | Accepted |
 | [0244](0244-trip-sim-rewind-and-auto-pace.md) | Trip simulator checkpoint rewind (`capture`/`restore`) and timed auto-play pace (`1x`–`8x`) on the sim page (amends [0221](0221-game-studio-trip-simulator.md)) | Accepted |
 | [0245](0245-story-beats.md) | Unified story beats (`beats`) on sites and events: arrival, elapsed minutes, and departure with `when`, `narrative`, and `outcomes` (partially supersedes [0228](0228-trip-events.md), [0232](0232-site-departure-outcomes.md), [0235](0235-site-departure-narrative.md), [0239](0239-trip-conditions-and-key-items.md)) | Accepted |
@@ -287,6 +287,7 @@ This directory contains Architectural Decision Records (ADRs) for the Listening 
 | [0279](0279-remove-segment-farrago-cues.md) | local-remote no longer fires Farrago tiles from segments | Accepted |
 | [0280](0280-bundled-audio-only-mpv-and-ffmpeg.md) | The Mac app ships its own audio-only mpv and ffmpeg | Accepted |
 | [0281](0281-simple-mode-audio-engine-process.md) | Simple mode audio engine as its own process, with shared DSP, process taps, and an aggregate clock | Accepted |
+| [0282](0282-clips-through-the-audio-engine.md) | Speech, voicemail, and themes play through the audio engine in Simple mode | Accepted |
 
 ## Creating a New ADR
 

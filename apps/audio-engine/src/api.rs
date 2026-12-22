@@ -1,5 +1,6 @@
 //! Localhost control API. Every call needs the launch token.
 
+use crate::clips::{ClipState, Clips, PlayRequest, PLAYERS};
 use crate::hal::list_devices;
 use crate::host::HostStatus;
 use crate::mixer::{SharedMeters, MAX_STRIPS};
@@ -13,12 +14,14 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 #[derive(Clone)]
 pub struct ApiState {
     pub token: Arc<str>,
     pub controls: Arc<Controls>,
+    pub clips: Arc<Clips>,
     pub meters: Arc<SharedMeters>,
     pub host: Arc<ArcSwap<HostStatus>>,
     pub recorder: Arc<Recorder>,
@@ -31,6 +34,8 @@ pub fn router(state: ApiState) -> Router {
         .route("/api/meters", get(get_meters))
         .route("/api/config", put(put_config))
         .route("/api/strips/{id}", put(put_strip))
+        .route("/api/clips/{player}", get(get_clip).post(play_clip))
+        .route("/api/clips/{player}/{action}", post(move_clip))
         .route(
             "/api/recording",
             post(start_recording).delete(stop_recording),
@@ -75,6 +80,7 @@ struct StatusBody {
     mic: String,
     programme_gain: f32,
     strips: Vec<StripBody>,
+    clips: BTreeMap<&'static str, ClipBody>,
     io_cycles: u32,
     meters: MeterBody,
     recording: RecordingStatus,
@@ -91,6 +97,18 @@ struct StripBody {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+struct ClipBody {
+    gain: f32,
+    mute: bool,
+    mix_into_air: bool,
+    duck_audio: bool,
+    in_monitor: bool,
+    #[serde(flatten)]
+    playing: ClipState,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct MeterBody {
     programme_db: f32,
     voice_db: f32,
@@ -98,6 +116,7 @@ struct MeterBody {
     air_db: f32,
     gain_reduction_db: f32,
     strips: Vec<f32>,
+    clips: BTreeMap<&'static str, f32>,
 }
 
 fn meters(meters: &SharedMeters) -> MeterBody {
@@ -109,6 +128,7 @@ fn meters(meters: &SharedMeters) -> MeterBody {
         air_db: m.air_db,
         gain_reduction_db: m.gain_reduction_db,
         strips: m.strip_db.to_vec(),
+        clips: PLAYERS.into_iter().zip(m.clip_db).collect(),
     }
 }
 
@@ -122,6 +142,22 @@ fn status(state: &ApiState) -> StatusBody {
             .map(|strip| StripBody {
                 present: (1..=host.mic_channels).contains(&(strip.input as usize)),
                 settings: strip,
+            })
+            .collect(),
+        clips: PLAYERS
+            .into_iter()
+            .zip(settings.clips)
+            .enumerate()
+            .map(|(i, (name, strip))| {
+                let body = ClipBody {
+                    gain: strip.gain,
+                    mute: strip.mute,
+                    mix_into_air: strip.mix_into_air,
+                    duck_audio: strip.duck_audio,
+                    in_monitor: strip.in_monitor,
+                    playing: state.clips.state(i),
+                };
+                (name, body)
             })
             .collect(),
         monitor: settings.monitor,
@@ -193,15 +229,23 @@ struct StripChange {
 
 async fn put_strip(
     State(state): State<ApiState>,
-    Path(id): Path<usize>,
+    Path(id): Path<String>,
     Json(change): Json<StripChange>,
 ) -> Response {
-    if id >= MAX_STRIPS {
+    let clip = player(&id);
+    let mic = id.parse::<usize>().ok().filter(|id| *id < MAX_STRIPS);
+    if clip.is_none() && mic.is_none() {
         return error(StatusCode::NOT_FOUND, "unknown strip");
     }
     state.controls.update(|s| {
-        let strip = &mut s.strips[id];
-        set(&mut strip.input, change.input);
+        let strip = match (mic, clip) {
+            (Some(id), _) => &mut s.strips[id],
+            (None, Some(id)) => &mut s.clips[id],
+            (None, None) => return,
+        };
+        if mic.is_some() {
+            set(&mut strip.input, change.input);
+        }
         set(&mut strip.gain, change.gain);
         set(&mut strip.mute, change.mute);
         set(&mut strip.mix_into_air, change.mix_into_air);
@@ -209,6 +253,72 @@ async fn put_strip(
         set(&mut strip.in_monitor, change.in_monitor);
     });
     Json(status(&state)).into_response()
+}
+
+fn player(name: &str) -> Option<usize> {
+    PLAYERS.iter().position(|p| *p == name)
+}
+
+#[derive(Serialize)]
+struct ClipAnswer {
+    /// False while no audio device is running, when a clip would be refused.
+    ready: bool,
+    #[serde(flatten)]
+    playing: ClipState,
+}
+
+async fn get_clip(State(state): State<ApiState>, Path(name): Path<String>) -> Response {
+    match player(&name) {
+        Some(player) => Json(ClipAnswer {
+            ready: state.host.load().running,
+            playing: state.clips.state(player),
+        })
+        .into_response(),
+        None => error(StatusCode::NOT_FOUND, "unknown player"),
+    }
+}
+
+/// Refused while no audio device is running. A theme that could not move would hold the room's music.
+async fn play_clip(
+    State(state): State<ApiState>,
+    Path(name): Path<String>,
+    Json(request): Json<PlayRequest>,
+) -> Response {
+    let Some(player) = player(&name) else {
+        return error(StatusCode::NOT_FOUND, "unknown player");
+    };
+    if !state.host.load().running {
+        return error(StatusCode::CONFLICT, "The mixer has no audio device");
+    }
+    match state.clips.play(player, request) {
+        Ok(()) => Json(state.clips.state(player)).into_response(),
+        Err(why) => error(StatusCode::CONFLICT, &why),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Seek {
+    position_ms: u64,
+}
+
+async fn move_clip(
+    State(state): State<ApiState>,
+    Path((name, action)): Path<(String, String)>,
+    seek: Option<Json<Seek>>,
+) -> Response {
+    let Some(player) = player(&name) else {
+        return error(StatusCode::NOT_FOUND, "unknown player");
+    };
+    match (action.as_str(), seek) {
+        ("pause", _) => state.clips.pause(player),
+        ("resume", _) => state.clips.resume(player),
+        ("stop", _) => state.clips.stop(player),
+        ("seek", Some(Json(to))) => state.clips.seek(player, to.position_ms),
+        ("seek", None) => return error(StatusCode::BAD_REQUEST, "positionMs is required"),
+        _ => return error(StatusCode::NOT_FOUND, "unknown action"),
+    }
+    Json(state.clips.state(player)).into_response()
 }
 
 async fn start_recording(
