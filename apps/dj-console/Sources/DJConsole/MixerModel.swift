@@ -47,6 +47,29 @@ final class MixerModel: ObservableObject {
         if next == nil { levels.now = EngineLevels() }
     }
 
+    // MARK: Recording
+
+    var isRecording: Bool { status?.recording.active ?? false }
+
+    func record(folder: String, name: String) async {
+        await recording("Recording did not start") { try await self.client.record(folder: folder, name: name) }
+    }
+
+    func stopRecording() async {
+        await recording("Could not stop the recording") { try await self.client.stopRecording() }
+    }
+
+    private func recording(_ failure: String, _ ask: () async throws -> EngineStatus) async {
+        do {
+            let next = try await ask()
+            changes += 1
+            status?.recording = next.recording
+            error = ""
+        } catch {
+            self.error = "\(failure): \(error.localizedDescription)"
+        }
+    }
+
     // MARK: Changes
 
     func setMonitor(_ uid: String) { change("/api/config", ["monitor": uid]) { $0.monitor = uid } }
@@ -161,5 +184,42 @@ enum GainScale {
         if db <= range.lowerBound { return "Off" }
         let rounded = (db * 2).rounded() / 2
         return String(format: rounded > 0 ? "+%.1f dB" : "%.1f dB", rounded == 0 ? 0 : rounded)
+    }
+}
+
+enum RecordingSpace {
+    /// 48 kHz, 24-bit, stereo.
+    static let bytesPerSecond = 288_000.0
+    /// The engine stops recording with this much left (`RESERVE_BYTES` in recorder.rs).
+    static let reserve = 200_000_000.0
+    static let low: TimeInterval = 30 * 60
+
+    /// How much longer this folder's disk can record, or nil when the folder is missing.
+    static func seconds(folder: String) -> TimeInterval? {
+        let values = try? FileManager.default.attributesOfFileSystem(forPath: folder)
+        return (values?[.systemFreeSize] as? NSNumber).map { seconds(freeBytes: $0.doubleValue) }
+    }
+
+    static func seconds(freeBytes: Double) -> TimeInterval {
+        max(freeBytes - reserve, 0) / bytesPerSecond
+    }
+
+    static func label(_ seconds: TimeInterval) -> String {
+        let minutes = Int(seconds / 60)
+        if minutes >= 100 * 60 { return "Over 100 hours" }
+        return minutes >= 60 ? "\(minutes / 60) hr \(minutes % 60) min" : "\(minutes) min"
+    }
+
+    static func clock(_ seconds: TimeInterval) -> String {
+        let whole = Int(seconds)
+        return String(format: "%d:%02d:%02d", whole / 3600, whole / 60 % 60, whole % 60)
+    }
+
+    /// Such as "Listening Room 2026-12-22 19.30". Sorts by date, and a colon is not allowed in a file name.
+    static func fileName(title: String, at date: Date = Date()) -> String {
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX")
+        format.dateFormat = "yyyy-MM-dd HH.mm"
+        return title.trimmed.ifEmpty("Listening Room") + " " + format.string(from: date)
     }
 }

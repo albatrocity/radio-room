@@ -58,7 +58,7 @@ struct ChecksView: View {
     }
 
     private static let audioIds: Set<String> = [
-        "ah", "loopback", "farrago", "ducking", "tts", "engine", "headphones", "mic", "music",
+        "ah", "loopback", "farrago", "ducking", "tts", "engine", "headphones", "mic", "music", "recording",
     ]
 
     private func rows(_ include: (HealthItem) -> Bool) -> some View {

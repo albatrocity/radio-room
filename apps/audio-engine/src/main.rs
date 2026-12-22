@@ -3,11 +3,13 @@ mod bridge;
 mod hal;
 mod host;
 mod mixer;
+mod recorder;
 mod settings;
 
 use crate::api::{router, ApiState};
 use crate::host::{HostStatus, TapTargets};
 use crate::mixer::{mix_offline, MixerParams, SharedMeters, ENGINE_RATE};
+use crate::recorder::Recorder;
 use crate::settings::Controls;
 use anyhow::{bail, Context, Result};
 use arc_swap::ArcSwap;
@@ -142,12 +144,18 @@ async fn main() -> Result<()> {
         .with_context(|| format!("listen on {addr}"))?;
     info!(%addr, "audio engine listening");
 
+    let marker = args
+        .state_file
+        .as_ref()
+        .map(|file| file.with_extension("recording"));
+    let recorder = Arc::new(Recorder::start(marker)?);
     let controls = Arc::new(Controls::load(args.state_file));
     let meters = Arc::new(SharedMeters::default());
     let targets = Arc::new(ArcSwap::from_pointee(TapTargets::default()));
     let status = Arc::new(ArcSwap::from_pointee(HostStatus::default()));
-    let _host = host::start(
+    let host = host::start(
         controls.clone(),
+        recorder.clone(),
         meters.clone(),
         targets.clone(),
         status.clone(),
@@ -159,6 +167,7 @@ async fn main() -> Result<()> {
         controls,
         meters,
         host: status,
+        recorder: recorder.clone(),
     });
     // Open connections are dropped on the way out. Waiting for them could hold up quitting.
     tokio::select! {
@@ -166,6 +175,9 @@ async fn main() -> Result<()> {
         stopped = asked_to_stop() => stopped?,
     }
     info!("stopping");
+    drop(host);
+    // After the last audio, so the end of a recording is kept.
+    recorder.finish();
     Ok(())
 }
 

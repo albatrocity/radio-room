@@ -241,6 +241,10 @@ extension AppModel {
     /// heard through it.
     func setMode(_ mode: RuntimeMode) async {
         guard !busy, mode != config.mode else { return }
+        if mixer.isRecording {
+            errorMessage = "Stop the recording before changing who handles the audio."
+            return
+        }
         busy = true
         errorMessage = ""
         defer { busy = false }
@@ -273,6 +277,15 @@ extension AppModel {
         } catch {
             errorMessage = error.localizedDescription
         }
+    }
+
+    func toggleRecording() async {
+        if mixer.isRecording { return await mixer.stopRecording() }
+        let folder = config.recordingFolder
+        if folder == ConsoleConfig.defaultRecordingFolder {
+            try? FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+        }
+        await mixer.record(folder: folder, name: RecordingSpace.fileName(title: config.lastRoomTitle))
     }
 
     // MARK: Crashes

@@ -20,6 +20,7 @@ private final class FakeEngine: URLProtocol {
             "running": true, "fault": NSNull(), "monitorDevice": "Speakers", "micDevice": "Scarlett",
             "micPermission": "allowed", "micChannels": 4, "sampleRate": 48000.0, "tappedProcesses": 1,
             "programmeSilent": false, "monitor": "", "mic": "scarlett", "programmeGain": 1.0, "strips": strips,
+            "recording": ["active": false, "file": NSNull(), "seconds": 0.0, "problem": NSNull()] as [String: Any],
         ]
     }
 
@@ -44,6 +45,18 @@ private final class FakeEngine: URLProtocol {
                 Self.state["strips"] = strips
             }
             answer = Self.state
+        } else if path == "/api/recording" {
+            let start = request.httpMethod == "POST"
+            if start, let body = try? JSONSerialization.jsonObject(with: request.bodyData) as? [String: Any] {
+                Self.sent.append((path, body))
+            }
+            if Self.refuses {
+                code = 409
+                answer = ["error": "the disk is full"]
+            } else {
+                Self.state["recording"] = ["active": start, "file": "/Shows/a.caf", "seconds": 5.0, "problem": NSNull()] as [String: Any]
+                answer = Self.state
+            }
         } else if path == "/api/devices" {
             answer = ["devices": [
                 ["name": "Speakers", "uid": "BuiltInSpeakerDevice", "inputChannels": 0, "outputChannels": 2],
@@ -150,12 +163,40 @@ final class MixerTests: XCTestCase {
 
     func testChecksNameWhatIsMissing() async {
         var status = (await openMixer()).status!
-        XCTAssertTrue(BuiltInAudioBackend.health(status).allSatisfy(\.ok))
+        XCTAssertTrue(BuiltInAudioBackend.health(status, recordingSpace: 9000).allSatisfy(\.ok))
         status.monitorDevice = nil
         status.strips[0].present = false
         status.programmeSilent = true
-        XCTAssertEqual(BuiltInAudioBackend.health(status).filter { !$0.ok }.map(\.id), ["headphones", "mic", "music"])
-        XCTAssertEqual(BuiltInAudioBackend.health(nil).map(\.ok), [false])
+        XCTAssertEqual(
+            BuiltInAudioBackend.health(status, recordingSpace: 60).filter { !$0.ok }.map(\.id),
+            ["headphones", "mic", "music", "recording"]
+        )
+        XCTAssertEqual(BuiltInAudioBackend.health(nil, recordingSpace: nil).map(\.ok), [false])
+    }
+
+    func testRecordingStartsStopsAndSaysWhyItCannot() async {
+        let mixer = await openMixer()
+        await mixer.record(folder: "/Shows", name: "a")
+        XCTAssertTrue(mixer.isRecording)
+        XCTAssertEqual(FakeEngine.sent.last?.body["folder"] as? String, "/Shows")
+        await mixer.stopRecording()
+        XCTAssertFalse(mixer.isRecording)
+        XCTAssertEqual(mixer.status?.recording.file, "/Shows/a.caf")
+        FakeEngine.refuses = true
+        await mixer.record(folder: "/Shows", name: "a")
+        XCTAssertFalse(mixer.isRecording)
+        XCTAssertEqual(mixer.error, "Recording did not start: the disk is full")
+    }
+
+    func testRecordingSpaceAndNames() {
+        XCTAssertEqual(RecordingSpace.seconds(freeBytes: 200_000_000 + 288_000 * 60), 60)
+        XCTAssertEqual(RecordingSpace.seconds(freeBytes: 1), 0)
+        XCTAssertNil(RecordingSpace.seconds(folder: "/Volumes/not-connected"))
+        XCTAssertEqual(RecordingSpace.label(3 * 3600 + 120), "3 hr 2 min")
+        XCTAssertEqual(RecordingSpace.label(29 * 60 + 59), "29 min")
+        XCTAssertEqual(RecordingSpace.clock(3 * 3600 + 61), "3:01:01")
+        let name = RecordingSpace.fileName(title: " ", at: Date(timeIntervalSince1970: 0))
+        XCTAssertNotNil(name.range(of: #"^Listening Room \d{4}-\d\d-\d\d \d\d\.\d\d$"#, options: .regularExpression))
     }
 
     func testEachModeHasItsOwnAudioPage() {

@@ -39,8 +39,65 @@ struct MixerView: View {
             } footer: {
                 Footnote("Every player shares one level. Speech, voicemail, and themes do not go through the mixer yet.")
             }
+            Section("Recording") { recording(status.recording) }
         }
         .formStyle(.grouped)
+    }
+
+    // MARK: Recording
+
+    @ViewBuilder
+    private func recording(_ recording: EngineStatus.Recording) -> some View {
+        LabeledContent {
+            Button(recording.active ? "Stop" : "Record", systemImage: recording.active ? "stop.fill" : "record.circle") {
+                Task { await model.toggleRecording() }
+            }
+            .tint(.red)
+            .disabled(!recording.active && mixer.status?.running != true)
+        } label: {
+            if recording.active {
+                Label(RecordingSpace.clock(recording.seconds), systemImage: "record.circle.fill")
+                    .monospacedDigit()
+                    .foregroundStyle(.red)
+            } else {
+                Text("Record the mix")
+            }
+        }
+        if let problem = recording.problem { Warning(problem) }
+        FolderField(title: "Save in", path: Binding(
+            get: { model.config.recordingFolder },
+            set: {
+                model.config.recordingFolder = $0
+                model.saveConfig()
+            }
+        ))
+        .disabled(recording.active)
+        space(model.recordingSpace)
+        if let file = recording.file {
+            LabeledContent(recording.active ? "File" : "Last recording") {
+                HStack {
+                    Text((file as NSString).lastPathComponent).lineLimit(1).truncationMode(.middle).help(file)
+                    Button("Show in Finder", systemImage: "magnifyingglass.circle.fill") {
+                        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: file)])
+                    }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.borderless)
+                    .help("Show in Finder")
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func space(_ left: TimeInterval?) -> some View {
+        if let left {
+            LabeledContent("Room for", value: RecordingSpace.label(left))
+            if left < RecordingSpace.low {
+                Warning("This disk is nearly full. Free some space or choose another folder.")
+            }
+        } else {
+            Warning("This folder was not found. Its disk may not be connected.")
+        }
     }
 
     // MARK: Headphones

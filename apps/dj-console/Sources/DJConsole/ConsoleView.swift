@@ -60,6 +60,9 @@ struct ConsoleView: View {
 
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
+        ToolbarItem(placement: .navigation) {
+            RecordingBadge(mixer: model.mixer) { model.page = .mixer }
+        }
         ToolbarItemGroup(placement: .primaryAction) {
             if model.busy {
                 ProgressView().controlSize(.small)
@@ -80,6 +83,24 @@ struct ConsoleView: View {
                 Label("Room View", systemImage: "sidebar.right")
             }
             .help("Show the room here. This Mac joins it as a listener while the view is open.")
+        }
+    }
+}
+
+/// Shows on every page while recording, so nobody has to wonder.
+private struct RecordingBadge: View {
+    @ObservedObject var mixer: MixerModel
+    let open: () -> Void
+
+    var body: some View {
+        if let recording = mixer.status?.recording, recording.active {
+            Button(action: open) {
+                Label(RecordingSpace.clock(recording.seconds), systemImage: "record.circle.fill")
+                    .labelStyle(.titleAndIcon)
+                    .monospacedDigit()
+                    .foregroundStyle(.red)
+            }
+            .help("Recording. Open the mixer")
         }
     }
 }

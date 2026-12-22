@@ -204,7 +204,10 @@ mod tests {
         let again = Controls::load(Some(file.clone()));
         let _ = fs::remove_file(file);
         assert_eq!(again.settings(), controls.settings());
-        assert!(again.params.load().strips[0].mute, "the first mic starts muted");
+        assert!(
+            again.params.load().strips[0].mute,
+            "the first mic starts muted"
+        );
         assert_eq!(again.params.load().strips[1].input, Some(1));
     }
 

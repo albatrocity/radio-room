@@ -131,6 +131,14 @@ final class AppModel: ObservableObject {
             || (lastLocalConfig["platformApiBaseUrl"] as? String).map(normalizeBaseURL) != normalizeBaseURL(config.apiBaseURL)
     }
 
+    /// The default folder is made by the first recording, so measure its parent until then.
+    var recordingSpace: TimeInterval? {
+        let folder = config.recordingFolder
+        return RecordingSpace.seconds(folder: folder)
+            ?? (folder == ConsoleConfig.defaultRecordingFolder
+                ? RecordingSpace.seconds(folder: (folder as NSString).deletingLastPathComponent) : nil)
+    }
+
     var needsLink: Bool { bridgeLink != .linked || roomOutOfStep }
 
     private var libraryCheck: HealthItem {
@@ -222,12 +230,16 @@ final class AppModel: ObservableObject {
             }
             await refreshSoundboard()
         }
+        // An engine that Advanced mode does not use would only fail to answer.
+        if config.mode == .simple { await mixer.refresh() }
         let snapshot = DaemonSnapshot(
             status: status,
             localConfig: status == nil ? nil : await get("/api/config"),
             bridgeConfig: status == nil ? nil : (await get("/api/bridge/config")).map(unwrapBridgeConfig),
             ducking: ducking,
-            soundboardHasTiles: soundboard.sets.contains { !$0.tiles.isEmpty }
+            soundboardHasTiles: soundboard.sets.contains { !$0.tiles.isEmpty },
+            engine: config.mode == .simple ? mixer.status : nil,
+            recordingSpace: recordingSpace
         )
 
         if let status {

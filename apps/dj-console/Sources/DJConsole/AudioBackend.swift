@@ -8,6 +8,10 @@ struct DaemonSnapshot {
     var bridgeConfig: [String: Any]?
     var ducking: Result<[String: Any], Error>
     var soundboardHasTiles = false
+    /// Only in Simple mode.
+    var engine: EngineStatus?
+    /// How long the recording disk lasts. Nil when its folder is missing.
+    var recordingSpace: TimeInterval?
 
     func feature(_ name: String) -> [String: Any] {
         (localConfig?["features"] as? [String: Any])?[name] as? [String: Any] ?? [:]
@@ -149,10 +153,10 @@ final class BuiltInAudioBackend: AudioBackend {
     }
 
     func health(config: ConsoleConfig, snapshot: DaemonSnapshot, supervisor: ProcessSupervisor) async -> [HealthItem] {
-        Self.health(try? await EngineClient(baseURL: config.audioEngineURL).status())
+        Self.health(snapshot.engine, recordingSpace: snapshot.recordingSpace)
     }
 
-    static func health(_ status: EngineStatus?) -> [HealthItem] {
+    static func health(_ status: EngineStatus?, recordingSpace: TimeInterval?) -> [HealthItem] {
         guard let status else {
             return [HealthItem(id: "engine", label: "Mixer", ok: false, detail: "Not running. Start it on the Mixer page")]
         }
@@ -171,6 +175,14 @@ final class BuiltInAudioBackend: AudioBackend {
             items.append(HealthItem(
                 id: "music", label: "Music", ok: false,
                 detail: "A player is running but no sound arrives. Check the System Audio Recording permission"
+            ))
+        }
+        if let problem = status.recording.problem {
+            items.append(HealthItem(id: "recording", label: "Recording", ok: false, detail: problem))
+        } else if let recordingSpace {
+            items.append(HealthItem(
+                id: "recording", label: "Recording space", ok: recordingSpace >= RecordingSpace.low,
+                detail: RecordingSpace.label(recordingSpace)
             ))
         }
         return items

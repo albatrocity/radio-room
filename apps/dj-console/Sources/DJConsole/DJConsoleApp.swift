@@ -63,11 +63,11 @@ struct DJConsoleApp: App {
 @MainActor
 final class ConsoleAppDelegate: NSObject, NSApplicationDelegate {
     weak var model: AppModel?
-    var confirmQuit: ([ManagedService]) -> Bool = ConsoleAppDelegate.askToQuit
+    var confirmQuit: ([ManagedService], Bool) -> Bool = ConsoleAppDelegate.askToQuit
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard let model, !model.supervisor.running.isEmpty else { return .terminateNow }
-        guard confirmQuit(model.supervisor.running) else { return .terminateCancel }
+        guard confirmQuit(model.supervisor.running, model.mixer.isRecording) else { return .terminateCancel }
         let finishStopping = model.supervisor.beginStopping(bridgePid: model.bridgePid)
         Task.detached {
             await finishStopping()
@@ -80,11 +80,12 @@ final class ConsoleAppDelegate: NSObject, NSApplicationDelegate {
         return .terminateLater
     }
 
-    private static func askToQuit(_ services: [ManagedService]) -> Bool {
+    private static func askToQuit(_ services: [ManagedService], recording: Bool) -> Bool {
         let names = services.flatMap { $0 == .localRemote ? [$0.title, "Bridge"] : [$0.title] }
         let alert = NSAlert()
         alert.messageText = "Quit Listening Room?"
         alert.informativeText = "This also stops \(names.formatted(.list(type: .and))). Music playing from this Mac will stop."
+            + (recording ? " The recording will end and be saved." : "")
         alert.addButton(withTitle: "Quit")
         alert.addButton(withTitle: "Cancel")
         return alert.runModal() == .alertFirstButtonReturn

@@ -15,6 +15,15 @@ struct EngineStatus: Decodable, Equatable {
         var present: Bool
     }
 
+    struct Recording: Decodable, Equatable {
+        var active = false
+        /// The file being written, or the last one that was.
+        var file: String?
+        var seconds = 0.0
+        /// Why it stopped by itself, or what went wrong while it carried on.
+        var problem: String?
+    }
+
     var running: Bool
     var fault: String?
     /// The device in use. Nil while the chosen one is missing.
@@ -29,6 +38,7 @@ struct EngineStatus: Decodable, Equatable {
     var mic: String
     var programmeGain: Double
     var strips: [Strip]
+    var recording: Recording
 }
 
 struct EngineLevels: Decodable, Equatable {
@@ -51,6 +61,8 @@ struct EngineDevice: Decodable, Equatable, Identifiable {
     var isMacSpeakers: Bool { uid == "BuiltInSpeakerDevice" }
 }
 
+private struct Refusal: Decodable { var error: String }
+
 /// Calls the engine. The token is read each time, because every engine launch makes a new one.
 struct EngineClient {
     var baseURL: String
@@ -66,22 +78,34 @@ struct EngineClient {
     }
 
     func change(_ path: String, _ body: [String: Any]) async throws -> EngineStatus {
-        try await call(path, body: body)
+        try await call(path, method: "PUT", body: body)
     }
 
-    private func call<Answer: Decodable>(_ path: String, body: [String: Any]? = nil) async throws -> Answer {
+    func record(folder: String, name: String) async throws -> EngineStatus {
+        try await call("/api/recording", method: "POST", body: ["folder": folder, "name": name])
+    }
+
+    /// Answers once the file is complete, which an external disk can take a while over.
+    func stopRecording() async throws -> EngineStatus {
+        try await call("/api/recording", method: "DELETE", timeout: 20)
+    }
+
+    private func call<Answer: Decodable>(
+        _ path: String, method: String = "GET", body: [String: Any]? = nil, timeout: TimeInterval = 3
+    ) async throws -> Answer {
         guard let url = URL(string: baseURL + path) else { throw APIError.message("Bad audio engine URL") }
         let token = (try? String(contentsOf: tokenURL, encoding: .utf8))?.trimmed ?? ""
-        var request = URLRequest(url: url, timeoutInterval: 3)
+        var request = URLRequest(url: url, timeoutInterval: timeout)
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.httpMethod = method
         if let body {
-            request.httpMethod = "PUT"
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = try JSONSerialization.data(withJSONObject: body)
         }
         let (data, response) = try await URLSession.shared.data(for: request)
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(code) else {
+            if let refusal = try? JSONDecoder().decode(Refusal.self, from: data) { throw APIError.message(refusal.error) }
             throw APIError.status(code, String(data: data, encoding: .utf8) ?? "")
         }
         return try JSONDecoder().decode(Answer.self, from: data)

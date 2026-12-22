@@ -305,7 +305,7 @@ private struct AdvancedSettings: View {
             )) {
                 ForEach(RuntimeMode.allCases) { Text($0.title).tag($0) }
             }
-            .disabled(model.busy || !Self.engineSupported)
+            .disabled(model.busy || model.mixer.isRecording || !Self.engineSupported)
             .confirmationDialog("Let this app handle the audio?", isPresented: $confirmingSimple) {
                 Button("Use This App") { Task { await model.setMode(.simple) } }
                 Button("Cancel", role: .cancel) {}
@@ -316,7 +316,7 @@ private struct AdvancedSettings: View {
             Text("Audio")
         } footer: {
             Footnote(Self.engineSupported
-                ? "The preview mixes mics and music to your headphones. It cannot broadcast or record yet."
+                ? "The preview mixes mics and music to your headphones. It can record, but cannot broadcast yet."
                 : "This app needs macOS 14.2 or later to handle the audio.")
         }
     }

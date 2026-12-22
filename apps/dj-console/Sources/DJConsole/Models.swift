@@ -29,6 +29,7 @@ struct ConsoleConfig: Codable, Equatable {
     var platformUserId: String
     var platformUserName: String
     var showRoomView: Bool
+    var recordingFolder: String
 
     static func `default`() -> ConsoleConfig {
         let home = FileManager.default.homeDirectoryForCurrentUser.path
@@ -46,15 +47,19 @@ struct ConsoleConfig: Codable, Equatable {
             lastRoomTitle: "",
             platformUserId: "",
             platformUserName: "",
-            showRoomView: false
+            showRoomView: false,
+            recordingFolder: defaultRecordingFolder
         )
     }
+
+    static let defaultRecordingFolder =
+        FileManager.default.homeDirectoryForCurrentUser.path + "/Music/Listening Room"
 
     enum CodingKeys: String, CodingKey {
         case apiBaseURL, webBaseURL, localRemoteURL, localRemoteBinary
         case navidromeBinary, navidromeDataFolder, navidromeURL, musicFolder, mode
         case lastRoomId, lastRoomTitle, platformUserId, platformUserName
-        case showRoomView
+        case showRoomView, recordingFolder
     }
 
     init(
@@ -71,7 +76,8 @@ struct ConsoleConfig: Codable, Equatable {
         lastRoomTitle: String,
         platformUserId: String,
         platformUserName: String,
-        showRoomView: Bool
+        showRoomView: Bool,
+        recordingFolder: String
     ) {
         self.apiBaseURL = apiBaseURL
         self.webBaseURL = webBaseURL
@@ -87,6 +93,7 @@ struct ConsoleConfig: Codable, Equatable {
         self.platformUserId = platformUserId
         self.platformUserName = platformUserName
         self.showRoomView = showRoomView
+        self.recordingFolder = recordingFolder
     }
 
     init(from decoder: Decoder) throws {
@@ -106,6 +113,7 @@ struct ConsoleConfig: Codable, Equatable {
         platformUserId = try container.decodeIfPresent(String.self, forKey: .platformUserId) ?? defaults.platformUserId
         platformUserName = try container.decodeIfPresent(String.self, forKey: .platformUserName) ?? defaults.platformUserName
         showRoomView = try container.decodeIfPresent(Bool.self, forKey: .showRoomView) ?? false
+        recordingFolder = try container.decodeIfPresent(String.self, forKey: .recordingFolder) ?? defaults.recordingFolder
     }
 }
 

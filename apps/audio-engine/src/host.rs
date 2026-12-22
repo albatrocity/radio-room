@@ -5,6 +5,7 @@
 
 use crate::hal::{self, Aggregate, Device, Io, MicPermission, Tap};
 use crate::mixer::{Mixer, SharedMeters, ENGINE_RATE, MAX_STRIPS};
+use crate::recorder::{AirFeed, Recorder};
 use crate::settings::{Controls, LiveParams, Settings};
 use arc_swap::ArcSwap;
 use serde::Serialize;
@@ -160,6 +161,7 @@ struct CallbackState {
     params: Arc<LiveParams>,
     meters: Arc<SharedMeters>,
     heard: Arc<AtomicBool>,
+    air: AirFeed,
     audible: bool,
     mic_offset: usize,
     mic_channels: usize,
@@ -272,16 +274,16 @@ unsafe extern "C" fn audio_cb(
         None => 0.0,
     };
     let mut loudest = 0.0f32;
-    for i in 0..frames as usize {
+    let mixer = &mut state.mixer;
+    let meters = &state.meters;
+    state.air.write(frames as usize, |i| {
         let (l, r) = (read(tap_l, i), read(tap_r, i));
         loudest = loudest.max(l.abs()).max(r.abs());
         let mut voices = [0.0f32; MAX_STRIPS];
         for (voice, mic) in voices.iter_mut().zip(mics) {
             *voice = read(mic, i);
         }
-        let (l, r, _, _) = state
-            .mixer
-            .process_frame(l, r, &voices, &params, Some(&state.meters));
+        let (l, r, air_l, air_r) = mixer.process_frame(l, r, &voices, &params, Some(meters));
         match (out_l, out_r) {
             (Some(left), Some(right)) => {
                 *left.data.add(i * left.stride) = l;
@@ -290,7 +292,8 @@ unsafe extern "C" fn audio_cb(
             (Some(mono), None) => *mono.data.add(i * mono.stride) = (l + r) * 0.5,
             _ => {}
         }
-    }
+        (air_l, air_r)
+    });
     if loudest > 0.0 {
         state.heard.store(true, Ordering::Relaxed);
     }
@@ -328,6 +331,7 @@ impl Drop for HostHandle {
 
 pub fn start(
     controls: Arc<Controls>,
+    recorder: Arc<Recorder>,
     meters: Arc<SharedMeters>,
     targets: Arc<ArcSwap<TapTargets>>,
     status: Arc<ArcSwap<HostStatus>>,
@@ -340,6 +344,7 @@ pub fn start(
         .spawn(move || {
             let host = Host {
                 controls,
+                recorder,
                 meters,
                 targets,
                 status,
@@ -366,6 +371,7 @@ pub fn start(
 
 struct Host {
     controls: Arc<Controls>,
+    recorder: Arc<Recorder>,
     meters: Arc<SharedMeters>,
     targets: Arc<ArcSwap<TapTargets>>,
     status: Arc<ArcSwap<HostStatus>>,
@@ -454,23 +460,19 @@ impl Host {
                 }
             }
         }
-        let tap = match &mut self.tap {
-            Some(tap) => tap,
-            None => {
-                let tap = Tap::new(&processes)?;
-                self.tapped = processes;
-                self.tap.insert(tap)
-            }
-        };
+        if self.tap.is_none() {
+            self.tap = Some(Tap::new(&processes)?);
+            self.tapped = processes;
+        }
         if self.graph.is_some() {
             return Ok(());
         }
-        let mut graph = open(plan, true, tap, &self.controls, &self.meters, &self.heard);
+        let mut graph = self.open(plan, true);
         if let (Err(e), Some(mic)) = (&graph, &plan.mic) {
             // A mic that will not open must not take the music with it. It is tried again when the
             // devices change, not over and over while music plays.
             warn!(mic = %mic.name, "opening without the mic: {e}");
-            graph = open(plan, false, tap, &self.controls, &self.meters, &self.heard);
+            graph = self.open(plan, false);
         }
         let graph = graph?;
         info!(
@@ -521,6 +523,46 @@ impl Host {
         }
     }
 
+    fn open(&self, plan: &Plan, with_mic: bool) -> Result<Graph, String> {
+        let tap = self.tap.as_ref().ok_or("there is no process tap")?;
+        let mic = plan.mic.as_ref().filter(|_| with_mic);
+        let mic_uid = mic.map(|m| m.uid.as_str());
+        let device = Aggregate::new(&plan.output.uid, mic_uid, tap)?;
+        // The new device needs a moment before it takes settings.
+        thread::sleep(TICK);
+        if device.rate() != ENGINE_RATE as f64 && device.set_rate(ENGINE_RATE as f64) {
+            wait_for(|| device.rate() == ENGINE_RATE as f64);
+        }
+        // Some devices, such as Bluetooth headphones, cannot run at 48 kHz. The mixer follows them.
+        let rate = device.rate();
+        if rate <= 0.0 {
+            return Err("the audio device reports no sample rate".into());
+        }
+        device.set_buffer_frames(BUFFER_FRAMES);
+        let state = CallbackState {
+            mixer: Mixer::new(rate as f32),
+            params: self.controls.params.clone(),
+            meters: self.meters.clone(),
+            heard: self.heard.clone(),
+            air: self.recorder.feed(rate),
+            audible: plan.audible,
+            mic_offset: plan.mic_offset(),
+            mic_channels: mic.map_or(0, Device::mic_channels),
+            output_channels: plan.output.output_channels,
+        };
+        // Safety: `audio_cb` reads its context as a `CallbackState`.
+        let io = unsafe { Io::start(device, audio_cb, state)? };
+        if !wait_for(|| io.device.is_running()) {
+            return Err("the audio devices did not start".into());
+        }
+        Ok(Graph {
+            plan: plan.clone(),
+            with_mic,
+            rate,
+            io,
+        })
+    }
+
     fn publish(&self) {
         let graph = self.graph.as_ref();
         let plan = graph.map(|g| &g.plan);
@@ -537,51 +579,6 @@ impl Host {
             programme_silent: self.silent_since.is_some_and(|t| t.elapsed() > SILENT),
         }));
     }
-}
-
-fn open(
-    plan: &Plan,
-    with_mic: bool,
-    tap: &Tap,
-    controls: &Controls,
-    meters: &Arc<SharedMeters>,
-    heard: &Arc<AtomicBool>,
-) -> Result<Graph, String> {
-    let mic = plan.mic.as_ref().filter(|_| with_mic);
-    let mic_uid = mic.map(|m| m.uid.as_str());
-    let device = Aggregate::new(&plan.output.uid, mic_uid, tap)?;
-    // The new device needs a moment before it takes settings.
-    thread::sleep(TICK);
-    if device.rate() != ENGINE_RATE as f64 && device.set_rate(ENGINE_RATE as f64) {
-        wait_for(|| device.rate() == ENGINE_RATE as f64);
-    }
-    // Some devices, such as Bluetooth headphones, cannot run at 48 kHz. The mixer follows them.
-    let rate = device.rate();
-    if rate <= 0.0 {
-        return Err("the audio device reports no sample rate".into());
-    }
-    device.set_buffer_frames(BUFFER_FRAMES);
-    let state = CallbackState {
-        mixer: Mixer::new(rate as f32),
-        params: controls.params.clone(),
-        meters: meters.clone(),
-        heard: heard.clone(),
-        audible: plan.audible,
-        mic_offset: plan.mic_offset(),
-        mic_channels: mic.map_or(0, Device::mic_channels),
-        output_channels: plan.output.output_channels,
-    };
-    // Safety: `audio_cb` reads its context as a `CallbackState`.
-    let io = unsafe { Io::start(device, audio_cb, state)? };
-    if !wait_for(|| io.device.is_running()) {
-        return Err("the audio devices did not start".into());
-    }
-    Ok(Graph {
-        plan: plan.clone(),
-        with_mic,
-        rate,
-        io,
-    })
 }
 
 fn wait_for(ready: impl Fn() -> bool) -> bool {

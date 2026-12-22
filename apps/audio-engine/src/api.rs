@@ -3,13 +3,14 @@
 use crate::hal::list_devices;
 use crate::host::HostStatus;
 use crate::mixer::{SharedMeters, MAX_STRIPS};
+use crate::recorder::{Recorder, RecordingRequest, RecordingStatus};
 use crate::settings::{Controls, StripSettings};
 use arc_swap::ArcSwap;
 use axum::extract::{Path, Request, State};
 use axum::http::{header::AUTHORIZATION, HeaderMap, StatusCode};
 use axum::middleware::{from_fn_with_state, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, put};
+use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -20,6 +21,7 @@ pub struct ApiState {
     pub controls: Arc<Controls>,
     pub meters: Arc<SharedMeters>,
     pub host: Arc<ArcSwap<HostStatus>>,
+    pub recorder: Arc<Recorder>,
 }
 
 pub fn router(state: ApiState) -> Router {
@@ -29,6 +31,10 @@ pub fn router(state: ApiState) -> Router {
         .route("/api/meters", get(get_meters))
         .route("/api/config", put(put_config))
         .route("/api/strips/{id}", put(put_strip))
+        .route(
+            "/api/recording",
+            post(start_recording).delete(stop_recording),
+        )
         // Covers every path, so a new route cannot be added without the check.
         .layer(from_fn_with_state(state.clone(), require_token))
         .with_state(state)
@@ -71,6 +77,7 @@ struct StatusBody {
     strips: Vec<StripBody>,
     io_cycles: u32,
     meters: MeterBody,
+    recording: RecordingStatus,
 }
 
 #[derive(Serialize)]
@@ -125,6 +132,7 @@ fn status(state: &ApiState) -> StatusBody {
             .io_cycles
             .load(std::sync::atomic::Ordering::Relaxed),
         meters: meters(&state.meters),
+        recording: state.recorder.status(),
         host,
     }
 }
@@ -201,6 +209,22 @@ async fn put_strip(
         set(&mut strip.in_monitor, change.in_monitor);
     });
     Json(status(&state)).into_response()
+}
+
+async fn start_recording(
+    State(state): State<ApiState>,
+    Json(request): Json<RecordingRequest>,
+) -> Response {
+    match state.recorder.record(request).await {
+        Ok(()) => Json(status(&state)).into_response(),
+        Err(why) => error(StatusCode::CONFLICT, &why),
+    }
+}
+
+/// Answers once the file is complete.
+async fn stop_recording(State(state): State<ApiState>) -> Json<StatusBody> {
+    state.recorder.stop().await;
+    Json(status(&state))
 }
 
 fn set<T>(to: &mut T, from: Option<T>) {

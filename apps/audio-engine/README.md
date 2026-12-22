@@ -1,6 +1,6 @@
 # Audio engine
 
-The mixer for the Mac app's Simple mode ([ADR 0281](../../docs/adrs/0281-simple-mode-audio-engine-process.md)). It captures the players Bridge started, adds mic strips, ducks the music under them, and plays the result to the headphones. It is not on air yet: recording, clips, and broadcasting are later stages of [the plan](../../.cursor/plans/simple_mode_audio_engine.plan.md).
+The mixer for the Mac app's Simple mode ([ADR 0281](../../docs/adrs/0281-simple-mode-audio-engine-process.md)). It captures the players Bridge started, adds mic strips, ducks the music under them, and plays the result to the headphones. It also records that mix. It is not on air yet: clips and broadcasting are later stages of [the plan](../../.cursor/plans/simple_mode_audio_engine.plan.md).
 
 It needs macOS 14.2 or later.
 
@@ -11,6 +11,7 @@ It needs macOS 14.2 or later.
 | `native/hal.m`, `src/hal.rs` | Core Audio: devices, process taps, the combined device, and its callback |
 | `src/host.rs` | Keeps the right devices open as they come and go. Holds the audio callback |
 | `src/mixer.rs` | Strips, ducking, limiter, meters. No Core Audio, so tests run without hardware |
+| `src/recorder.rs` | Writes the limited mix to disk, on its own thread |
 | `src/settings.rs` | What the co-host chose, saved to disk and passed to the callback |
 | `src/bridge.rs` | Reads player process IDs from Bridge |
 | `src/api.rs` | Control API |
@@ -44,5 +45,16 @@ Every call needs `Authorization: Bearer <token>`.
 | `GET /api/meters` | Levels only |
 | `PUT /api/config` | `monitor`, `mic` (name or UID, empty for the Mac's default), `programmeGain` |
 | `PUT /api/strips/{0-7}` | `input` (from 1, 0 for unused), `gain`, `mute`, `mixIntoAir`, `duckAudio`, `inMonitor` |
+| `POST /api/recording` | Start, with `folder` (must exist) and `name`. 409 with the reason if it cannot |
+| `DELETE /api/recording` | Stop. Answers once the file is complete |
 
 A strip with an `input` but `present: false` has lost its mic. `monitorDevice` is null while the chosen monitor is missing.
+
+## Recording
+
+48 kHz 24-bit stereo CAF, about 1 GB an hour. The header says the audio runs to the end of the file, so a recording cut off by a crash plays without repair. A normal stop writes the length.
+
+- After a crash, an engine restarted within two minutes carries on in a new file. `engine.recording`, beside the state file, is how it knows.
+- It also starts a new file when the devices change to another sample rate, such as Bluetooth headphones.
+- It stops with 200 MB left on the disk. The mix is not affected.
+- `recording.problem` in the status says why a recording stopped by itself or what is missing from it.

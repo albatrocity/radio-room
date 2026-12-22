@@ -4,7 +4,7 @@ Replace Audio Hijack, Loopback, and Farrago with an audio engine inside the Mac 
 
 This plan covers phase 3 ("Simple mode") and its engine spikes from the [packaged DJ runtime plan](packaged_dj_runtime_5a5f3f20.plan.md). Where the two disagree about the engine, this one wins. [Changes from the parent plan](#changes-from-the-parent-plan) lists each difference.
 
-**Status:** Stage 1 is built, but not yet accepted: see [what is left](#stage-1-engine-and-mixer-not-on-air). In Stage 0, S2, S3, S4, S5, and S7 pass on this Mac, with the gaps listed in [Results so far](#results-so-far). S1 and S6 wait for the Scarlett, so the clock method can still change.
+**Status:** Stages 1 and 2 are built, but not yet accepted: see what is left under [Stage 1](#stage-1-engine-and-mixer-not-on-air) and [Stage 2](#stage-2-recording). In Stage 0, S2, S3, S4, S5, and S7 pass on this Mac, with the gaps listed in [Results so far](#results-so-far). S1 and S6 wait for the Scarlett, so the clock method can still change.
 
 ## Goal
 
@@ -241,6 +241,10 @@ Each stage works on its own, and Advanced mode's tests pass at every stage.
 - Recorder, free-space check, file naming, Record button.
 
 **Done when** a 3-hour recording matches what was heard, and a killed engine leaves a playable file.
+
+**Built and checked** on this Mac with a test tone and silent virtual devices: a killed engine left every sample playable and carried on in a new file, a full disk stopped only the recording, and changing the output broke the tone only at the change. The engine writes one file, with no repair step, instead of one per minute.
+
+**Left before this stage is done:** the 3-hour recording, compared by ear.
 
 Recording comes before broadcasting so a full rehearsal can be judged by ear with nobody listening.
 
