@@ -6,7 +6,13 @@ This plan covers phase 3 ("Simple mode") and its engine spikes from the [package
 
 **Status:** Stages 1 to 4b are built, but not yet accepted: see what is left under [Stage 1](#stage-1-engine-and-mixer-not-on-air), [Stage 2](#stage-2-recording), [Stage 3](#stage-3-clips), and [Stage 4](#stage-4-going-live). In Stage 0, S2, S3, S4, S5, and S7 pass on this Mac, with the gaps listed in [Results so far](#results-so-far). S1 and S6 wait for the Scarlett, so the clock method can still change.
 
-**Next:** [Stage 4b](#stage-4b-desk-mode-and-buffer-size), desk mode and a buffer setting, is built and waits for a test on the DJ Mac. Then Stage 5.
+**Next:** [Stage 4b](#stage-4b-desk-mode-and-buffer-size) works on the DJ Mac in short tests: routing, mixing, ducking, desk mode, titles, and the broadcast. A full-length show there is still to do. The order of work from here, agreed on 23 December 2026:
+
+1. [Stage 4c](#stage-4c-ducking-controls): ducking controls. Built.
+2. [Stage 4d](#stage-4d-broadcast-loudness): a loudness mode in front of the limiter. Built.
+3. [Stage 4e](#stage-4e-players-without-chrome): a spike for Spotify without Chrome. Passed.
+4. [Stage 5](#stage-5-soundboard): soundboard.
+5. Move Spotify into the app.
 
 ## Goal
 
@@ -359,6 +365,75 @@ About 6.2 ms of each is the hardware and its drivers. Keep 128 as the default un
 
 **Done when** the DJ Mac records a full show in desk mode beside Audio Hijack, the two sound the same, and there are no dropouts. Only the recording is needed; Audio Hijack stays on air.
 
+### Stage 4c: ducking controls
+
+**Built** on 23 December 2026, and checked on a silent 32-channel device. **Accepted:** Ross uses it on the DJ Mac and calls it perfect.
+
+The engine first ducked with fixed values taken from the DJ Mac's Ableton compressor. This stage adds controls to the Mixer page, where Loopback's Ducking page already takes their place in Advanced mode. Each mode keeps its own settings.
+
+- **Main controls:** on or off, threshold, the most the music may drop, and recovery time. **Advanced:** attack, ratio, knee, and low cut. One button goes back to the show defaults.
+- **The most it may drop** is new. Without it, music falls further the louder the voice.
+- The defaults sound the same as before.
+- Changes work on air, so they glide. A threshold or on/off change that jumps would click.
+- Desk mode uses the same controls.
+
+**Done when** Ross sets it by ear on the DJ Mac during a show.
+
+### Stage 4d: broadcast loudness
+
+**Built** on 23 December 2026. See [ADR 0285](../../docs/adrs/0285-built-in-maximizer-instead-of-plug-ins.md). It takes the threshold and ceiling Ross uses in Ozone 9 Maximizer (-3.3 and -0.6 dB) and starts with them, but is off until turned on. On a silent 32-channel device a recording came out 2.7 dB louder with peaks at -0.6 dB, and the loudness shown matched ffmpeg's.
+
+**Found on the way:** the old limiter added about 1% distortion to bass when it worked all the time. The new one adds well under a tenth of that to a steady bass note.
+
+**Left before this stage is done:** the comparison with Audio Hijack at the end of this stage.
+
+The limiter only catches peaks above −1 dBFS. The DJ Mac's analog mix comes back well below that, and today a limiter in Audio Hijack raises it to the level people expect from a stream.
+
+- A mode in front of the limiter: **Safety only** (today's sound) and **Maximize**, which raises the mix by a set amount into the limiter. Show how much is being limited, and the loudness.
+- Check that the limiter sounds right when it works all the time. It was built for rare peaks.
+- It changes air and recordings, never the headphones or what goes out to the desk.
+- Compare a recording with one from Audio Hijack, at the same loudness.
+
+**Plug-ins are not needed for this.** If a show needs one later: Audio Units only, in a separate process on the air path, with the built-in limiter always last.
+
+### Stage 4e: players without Chrome
+
+`WKWebView` played Spotify and YouTube in an earlier spike (parent plan, "WKWebView playback"). YouTube is rarely used, so it can stay in Chrome. Chrome also stays as a fallback for Spotify.
+
+Spike, before any build:
+
+1. A helper app with its own bundle ID hosts the Spotify page. Its sound must not mix with the room view's (parent G2).
+2. **The tap finds the right process.** WebKit plays sound from a process that is not a child of the helper, so today's search by parent process will miss it.
+3. Bridge drives the page without Chrome's debugging connection (parent G1).
+4. The 5-minute idle lease and an hour of playback hold up.
+5. YouTube Premium sign-in, only to know. A failure does not stop Spotify.
+
+**Go for Spotify**, with Chrome kept as the fallback. Tested on this Mac (macOS 15.7.9) on 23 December 2026: control and capture with a stand-in for Spotify's script and test tones, then playback with real Spotify. Source: [`spikes/packaged-dj-runtime/spotify-helper/`](../../spikes/packaged-dj-runtime/spotify-helper/README.md).
+
+| Check | Result |
+| --- | --- |
+| Mixer captures the helper | Pass, with no engine change. The helper reports the ID of its sound process, and Bridge would pass that on instead of Chrome's |
+| Told the helper's own ID | Captures nothing, as expected. WebKit's sound process is not its child |
+| Room view stays out | Pass. A second app's tone was below -128 dB in the recording |
+| Sound process crashes | Pass. WebKit starts another, the helper reports it, and capture resumes once the page plays again |
+| Bridge drives the page | Pass. The real `SpotifyDeviceHost` ran unmodified over a pipe: ready, state, title, end of song, lease renewal, and recovery from a playback error and an expired login. One call takes 0.2 ms |
+| Helper ends with Bridge | Pass. It quits when its pipe closes |
+| 6 minutes idle | Pass with an invisible window that WebKit counts as visible. With a plain hidden window, page timers slow to 1 a second |
+| Intel | Builds. Not run on the DJ Mac |
+| Real Spotify | Pass. Ready in 1.5 to 2.5 seconds. Play, pause, resume, skip, and titles work |
+| 5.5 minutes paused | Pass. Bridge renewed the player, and sound came 2.5 seconds after asking |
+| Long playback | Pass for 42 minutes, as long as the login token lasted. No stalls, dropouts, errors, or gaps inside a song. The helper itself stayed at 65 to 70 MB |
+| Song changes in an album | Work, and Bridge saw each ending once, but the 10 in the long run had 1.6 to 5 seconds of silence. **Not yet compared with Chrome** |
+| Network drop | Not tested on purpose. In one earlier try the next song never started, just as this Mac's own request to Spotify timed out |
+| Token renewal after an hour | Not tested |
+| YouTube Premium sign-in | Not tested yet. Needs Ross |
+
+The process ID and the visible-window setting use private WebKit calls. Both exist on macOS 15.7.9, and a macOS update could remove them, so Chrome has to stay as the fallback.
+
+**Check while building:** the silence between songs against Chrome, recovery from a network drop, token renewal, and the DJ Mac.
+
+**Done when** each has a result and there is a go or no-go for Spotify.
+
 ### Stage 5: soundboard
 
 - Tile library, player, and a shared Soundboard page.
@@ -368,7 +443,7 @@ About 6.2 ms of each is the hardware and its drivers. Keep 128 as the default un
 ### Stage 6: setup and Simple mode in the app
 
 - Setup asks who handles the audio. Simple mode then asks for a mic, headphones, and server login, and runs the pre-show check.
-- The rest of the mixer page: ducking settings and time on air. The basic page was built in Stage 1 and clip levels in Stage 3.
+- Time on air on the mixer page. The basic page was built in Stage 1 and clip levels in Stage 3.
 - Checks shows the engine's items instead of Audio Hijack, Loopback, and Farrago.
 - Mode cannot change while live or recording. Saving it was built in Stage 1.
 - Simple mode needs macOS 14.2. The app itself supports 14.0, so older Macs are offered Advanced only.
@@ -413,10 +488,10 @@ Write these when Stage 0 is finished, before Stage 1. Take the next free ADR num
 
 - Moving the DJ Mac off Audio Hijack. Stage 4b builds desk mode, and Ross decides after comparing recordings (parent phase 4).
 - Per-strip recordings, EQ, or effects.
-- Plug-in hosting, or a general Audio Hijack replacement.
+- Plug-in hosting ([Stage 4d](#stage-4d-broadcast-loudness) says why), or a general Audio Hijack replacement.
 - Importing Farrago sets.
 - Hosts in different places.
-- The WKWebView player (parent phase 2), unless S3 fails.
+- YouTube without Chrome. [Stage 4e](#stage-4e-players-without-chrome) covers Spotify.
 
 ## Needed from Ross
 
