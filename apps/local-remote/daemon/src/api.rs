@@ -48,6 +48,7 @@ pub fn build_router(state: SharedState) -> Router {
         .route("/api/bridge/restart", post(bridge_restart))
         .route("/api/ducking/status", get(get_ducking_status))
         .route("/api/ducking", put(put_ducking))
+        .route("/api/ducking/pause", put(put_ducking_pause))
         .with_state(state)
         .layer(
             CorsLayer::new()
@@ -190,6 +191,23 @@ async fn put_config(
         state.ducking_apply.notify_one();
     }
     Json(body).into_response()
+}
+
+#[derive(serde::Deserialize)]
+struct DuckingPause {
+    paused: bool,
+}
+
+/// Stops ducking for a minute without changing the saved settings. The Mac app sends this again and
+/// again while its own mixer ducks, so ducking comes back by itself after the app is gone.
+async fn put_ducking_pause(
+    State(state): State<SharedState>,
+    Json(body): Json<DuckingPause>,
+) -> StatusCode {
+    if state.ducking_supervisor.set_paused(body.paused) {
+        state.ducking_apply.notify_one();
+    }
+    StatusCode::NO_CONTENT
 }
 
 /// Persist ducking only — does not reconnect Redis or restart the bridge child.

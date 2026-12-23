@@ -282,6 +282,19 @@ extension AppModel {
         return saved.map(unwrapBridgeConfig) ?? bridgeConfig
     }
 
+    /// Simple mode ducks in the engine, so local-remote must not look for the Loopback device. A pause runs
+    /// out after a minute, so it is sent on every poll. The saved ducking settings do not change.
+    private func sendDuckingPause(_ paused: Bool) async {
+        _ = try? await LocalClient.sendJSON(
+            URL(string: config.localRemoteURL + "/api/ducking/pause")!, method: "PUT", body: ["paused": paused]
+        )
+    }
+
+    func pauseLoopbackDucking(_ status: [String: Any]) async {
+        guard let paused = LoopbackDucking.pause(status: status, mode: config.mode) else { return }
+        await sendDuckingPause(paused)
+    }
+
     func startMixer() async {
         guard !busy else { return }
         busy = true

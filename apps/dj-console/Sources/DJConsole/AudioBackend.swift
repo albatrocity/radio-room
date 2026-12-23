@@ -228,6 +228,15 @@ final class BuiltInAudioBackend: AudioBackend {
     }
 }
 
+enum LoopbackDucking {
+    /// What to tell local-remote, or nil to say nothing. An older one does not report `paused`.
+    static func pause(status: [String: Any], mode: RuntimeMode) -> Bool? {
+        guard let paused = status["paused"] as? Bool else { return nil }
+        if mode == .simple { return true }
+        return paused ? false : nil
+    }
+}
+
 /// Which engine Bridge's config sends clips to. Kept apart from the Settings form, because it follows the
 /// audio mode and is not something to edit or save.
 enum BridgeClips {

@@ -241,6 +241,7 @@ final class AppModel: ObservableObject {
             } catch {
                 ducking = .failure(error)
             }
+            if case .success(let status) = ducking { await pauseLoopbackDucking(status) }
             await refreshSoundboard()
         }
         // An engine that Advanced mode does not use would only fail to answer.

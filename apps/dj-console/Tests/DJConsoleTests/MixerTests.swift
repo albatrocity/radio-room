@@ -240,6 +240,14 @@ final class MixerTests: XCTestCase {
         XCTAssertEqual(mixer.musicLossDb ?? 0, 18, accuracy: 0.1)
     }
 
+    func testLoopbackDuckingIsPausedOnlyInSimpleMode() {
+        XCTAssertEqual(LoopbackDucking.pause(status: ["paused": false], mode: .simple), true)
+        XCTAssertEqual(LoopbackDucking.pause(status: ["paused": true], mode: .simple), true, "it runs out, so keep asking")
+        XCTAssertEqual(LoopbackDucking.pause(status: ["paused": true], mode: .advanced), false)
+        XCTAssertNil(LoopbackDucking.pause(status: ["paused": false], mode: .advanced))
+        XCTAssertNil(LoopbackDucking.pause(status: [:], mode: .simple), "an older local-remote")
+    }
+
     func testPairsOfChannels() {
         XCTAssertEqual(MixerModel.pairs(1), [])
         XCTAssertEqual(MixerModel.pairs(5), [1, 3])

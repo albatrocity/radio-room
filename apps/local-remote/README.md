@@ -84,7 +84,7 @@ Sidechain compressor on a multi-channel Loopback device (default name **`Ducking
 4. Talk into mics: meters should show sidechain level + gain reduction; music on Neve Out / Show Output should duck.
 5. Rebuild via `npm run pack:dj-mac` after changing this binary — ducking ships inside `local-remote` (no Node child).
 
-Config keys live under `features.ducking` in `config.json`. Status/meters: `GET /api/ducking/status`.
+Config keys live under `features.ducking` in `config.json`. Status/meters: `GET /api/ducking/status`. `PUT /api/ducking/pause` with `{"paused": true}` stops ducking for a minute without changing the config; the Mac app repeats it in Simple mode, where its own mixer ducks.
 
 ## OSC connection test
 
