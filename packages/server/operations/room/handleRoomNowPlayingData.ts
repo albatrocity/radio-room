@@ -40,6 +40,8 @@ type HandleRoomNowPlayingDataParams = {
   roomId: string
   submission?: MediaSourceSubmission
   error?: string
+  /** With no submission: the stream is up, but it names no track. */
+  onAir?: boolean
 }
 
 /**
@@ -101,6 +103,7 @@ async function persistRoomNowPlaying({
   roomId,
   submission,
   error,
+  onAir,
 }: HandleRoomNowPlayingDataParams) {
   const room = await findRoom({ context, roomId })
 
@@ -114,7 +117,7 @@ async function persistRoomNowPlaying({
     ? (room!.type as "radio" | "live")
     : ("jukebox" as const)
 
-  // Handle no submission (offline or error state)
+  // Handle no submission (offline, error, or on air without a track)
   if (!submission) {
     if (!isStreamingMode(room)) {
       await clearRoomCurrent({ context, roomId })
@@ -123,7 +126,7 @@ async function persistRoomNowPlaying({
     // For live rooms, stream health (MediaMTX webhook) is the sole authority
     // for online/offline status. NOW_PLAYING_CHANGED only clears metadata.
     if (room?.type !== "live" && context.systemEvents) {
-      const status = error ? ("error" as const) : ("offline" as const)
+      const status = error ? "error" : onAir ? "online" : "offline"
       await context.systemEvents.emit(roomId, "MEDIA_SOURCE_STATUS_CHANGED", {
         roomId,
         status,

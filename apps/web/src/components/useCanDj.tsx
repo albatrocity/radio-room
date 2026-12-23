@@ -1,19 +1,25 @@
 import { isNil } from "lodash/fp"
 import {
-  useStationMeta,
-  useIsAuthenticated,
+  useCanAddToQueue,
+  useCurrentRoom,
   useIsAdmin,
-  useIsDjaying,
-  useIsDeputyDjaying,
+  useIsAuthenticated,
+  useStationMeta,
 } from "../hooks/useActors"
+import { canOfferAddToQueue } from "../lib/canDj"
 
 export default function useCanDj() {
   const meta = useStationMeta()
-  const accountIsPlaying = !isNil(meta?.title ?? meta?.track)
-  const isDeputyDj = useIsDeputyDjaying()
-  const isDj = useIsDjaying()
+  const room = useCurrentRoom()
+  const isDj = useCanAddToQueue()
   const isAdmin = useIsAdmin()
   const isAuthenticated = useIsAuthenticated()
 
-  return accountIsPlaying && isAuthenticated && (isDeputyDj || isDj || isAdmin)
+  return canOfferAddToQueue({
+    playbackMode: room?.playbackMode,
+    hasNowPlaying: !isNil(meta?.title ?? meta?.track),
+    isAuthenticated,
+    isDj,
+    isAdmin,
+  })
 }

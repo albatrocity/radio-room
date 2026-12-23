@@ -8,12 +8,13 @@ import { getRoomCurrent } from "../operations/data"
  */
 export function createJobApi(context: AppContext): JobApi {
   return {
-    submitMediaData: async ({ roomId, submission, error }) => {
+    submitMediaData: async ({ roomId, submission, error, onAir }) => {
       await handleRoomNowPlayingData({
         context,
         roomId,
         submission,
         error,
+        onAir,
       })
     },
 

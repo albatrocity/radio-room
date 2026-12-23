@@ -1,5 +1,5 @@
 import { memo, lazy, Suspense, useMemo } from "react"
-import { Box, Center, Flex, Spinner } from "@chakra-ui/react"
+import { Box, Center, Flex, HStack, Spinner } from "@chakra-ui/react"
 
 import NowPlaying from "./NowPlaying"
 
@@ -13,7 +13,9 @@ import {
   useCurrentRoomHasAudio,
 } from "../hooks/useActors"
 import JukeboxControls from "./JukeboxControls"
+import ButtonAddToQueue from "./ButtonAddToQueue"
 import ButtonPlaylist from "./ButtonPlaylist"
+import useCanDj from "./useCanDj"
 const RadioControls = lazy(() => import("./RadioControls"))
 const LivePlayer = lazy(() => import("./LivePlayer"))
 import { useHybridListeningTransport } from "../hooks/useHybridListeningTransport"
@@ -35,6 +37,7 @@ const PlayerUi = ({ onShowPlaylist, hasPlaylist }: PlayerUiProps) => {
   const isPlaying = useIsPlaying()
   const meta = useStationMeta()
   const trackId = useCurrentTrackId()
+  const canDj = useCanDj()
   const { listeningTransport, isHybrid, hybridReady, webrtcExperimentalStatus } =
     useHybridListeningTransport()
 
@@ -53,8 +56,8 @@ const PlayerUi = ({ onShowPlaylist, hasPlaylist }: PlayerUiProps) => {
     webrtcExperimentalStatus,
   ])
 
-  /** Stream rooms only: fallback playlist opener when the stream player strip is hidden. Jukebox rooms use {@link JukeboxControls} only — never combine both or you duplicate Library/Reactions rows (same layout as {@link RadioControls}). */
-  const showPlaylistOnly = hasAudio && !showPlayer && hasPlaylist
+  /** Stream rooms only: fallback playlist opener (and, on phones, Add to Queue) when the stream player strip is hidden. Jukebox rooms use {@link JukeboxControls} only — never combine both or you duplicate Library/Reactions rows (same layout as {@link RadioControls}). */
+  const showOfflineControls = hasAudio && !showPlayer && (hasPlaylist || canDj)
 
   return (
     <Flex
@@ -114,9 +117,17 @@ const PlayerUi = ({ onShowPlaylist, hasPlaylist }: PlayerUiProps) => {
             </Suspense>
           )}
 
-          {showPlaylistOnly && (
-            <Box p={2} bg="actionBg">
-              <ButtonPlaylist onClick={onShowPlaylist} />
+          {showOfflineControls && (
+            <Box p={2} bg="actionBgDark" hideFrom={hasPlaylist ? undefined : "sm"}>
+              <HStack justify="space-between">
+                {hasPlaylist && (
+                  <ButtonPlaylist variant="bright" colorPalette="action" onClick={onShowPlaylist} />
+                )}
+                {/* Wider screens have this button in NowPlaying. */}
+                <Box hideFrom="sm" ms="auto">
+                  <ButtonAddToQueue variant="bright" />
+                </Box>
+              </HStack>
             </Box>
           )}
         </>

@@ -1,5 +1,10 @@
-import { MediaSourceAdapter, JobApi, AppContext, JobRegistration } from "@repo/types"
+import { MediaSourceAdapter, JobApi, AppContext, JobRegistration, Room } from "@repo/types"
 import getStation from "./lib/shoutcast"
+
+/** Room settings edit `radioMetaUrl`. `mediaSourceConfig` keeps the URL the room was created with. */
+function stationUrl(room: Room | null | undefined): string | undefined {
+  return room?.radioMetaUrl?.trim() || room?.mediaSourceConfig?.url
+}
 
 export const mediaSource: MediaSourceAdapter = {
   register: async (config) => {
@@ -31,13 +36,10 @@ export const mediaSource: MediaSourceAdapter = {
     const { findRoom } = await import("@repo/server/operations/data")
     const room = await findRoom({ context, roomId })
 
-    if (!room || !room.mediaSourceConfig?.url) {
-      console.error(`Shoutcast: No mediaSourceConfig.url found for room ${roomId}`)
+    if (!stationUrl(room)) {
+      console.error(`Shoutcast: No station URL found for room ${roomId}`)
       return
     }
-
-    const streamUrl = room.mediaSourceConfig.url
-    const streamProtocol = room.radioProtocol || "shoutcastv2"
 
     // Create the polling job
     const job: JobRegistration = {
@@ -48,12 +50,15 @@ export const mediaSource: MediaSourceAdapter = {
       runAt: Date.now(),
       handler: async ({ api }: { api: JobApi; context: AppContext }) => {
         try {
-          // Fetch station metadata
-          const station = await getStation(streamUrl, streamProtocol)
+          // Read the room on every poll, so a corrected URL works without a restart
+          const current = await findRoom({ context, roomId })
+          const url = stationUrl(current)
+          if (!url) return
+          const station = await getStation(url, current?.radioProtocol || "shoutcastv2")
 
           if (!station.title) {
-            // No title - media source is offline
-            await api.submitMediaData({ roomId })
+            // Between tracks, or before the first one, a station can be on air without a title
+            await api.submitMediaData({ roomId, onAir: station.onAir })
             return
           }
 
