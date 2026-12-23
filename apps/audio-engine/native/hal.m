@@ -11,6 +11,9 @@
 #import <stdatomic.h>
 #import <stdio.h>
 #import <string.h>
+#ifdef __x86_64__
+#import <immintrin.h>
+#endif
 
 static AudioObjectPropertyAddress addr(AudioObjectPropertySelector selector) {
     AudioObjectPropertyAddress a;
@@ -312,6 +315,11 @@ static OSStatus lr_ioproc(
     (void)device;
     (void)now;
     (void)input_time;
+#ifdef __x86_64__
+    // Treat numbers too small to hear as zero. Intel chips take many times longer over them, and every
+    // fade and meter ends in some.
+    _mm_setcsr(_mm_getcsr() | 0x8040);
+#endif
     lr_ioproc_box *box = (lr_ioproc_box *)client;
     const float *in_data[LR_MAX_BUFS];
     uint32_t in_ch[LR_MAX_BUFS];

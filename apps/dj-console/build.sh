@@ -4,7 +4,8 @@
 # Usage: ./apps/dj-console/build.sh
 #
 # Environment:
-#   ARCH=arm64|x64       Architecture to build for (default: this Mac).
+#   ARCH=arm64|x64|universal   Mac to build for: Apple Silicon, Intel, or both (default: this Mac).
+#   WITH_NAVIDROME=0     Leave Navidrome out. The app then uses the one installed on the Mac.
 #   BUNDLE_RUNTIME=0     Leave the runtime out. The app then uses the services installed on the Mac.
 #   LR_SIGN_IDENTITY     Signing identity (default: "Listening Room Console" from the keychain).
 #   OUT, SCRATCH         Output folder and Swift build folder.
@@ -19,16 +20,45 @@ APP="${OUT}/Listening Room.app"
 IDENTITY="${LR_SIGN_IDENTITY:-}"
 
 case "$ARCH" in
-  arm64) SWIFT_ARCH=arm64 ;;
-  x64 | x86_64) SWIFT_ARCH=x86_64 ;;
+  arm64) ARCHS=(arm64) ;;
+  x64 | x86_64) ARCHS=(x86_64) ;;
+  universal) ARCHS=(arm64 x86_64) ;;
   *) echo "error: unknown architecture ${ARCH}" >&2; exit 1 ;;
 esac
 
-swift_build() {
-  swift build -c release --arch "$SWIFT_ARCH" --package-path "$ROOT" --scratch-path "$SCRATCH" --product DJConsole "$@"
+if [[ "$ARCH" == universal && -n "${NODE_BIN:-}${NAVIDROME_BIN:-}" ]]; then
+  echo "error: NODE_BIN and NAVIDROME_BIN are for one architecture. Leave them out of a universal build" >&2
+  exit 1
+fi
+
+swift_build() { # <arch> [options...]
+  local arch="$1"
+  shift
+  swift build -c release --arch "$arch" --package-path "$ROOT" --scratch-path "$SCRATCH" --product DJConsole "$@"
 }
-swift_build
-BIN="$(swift_build --show-bin-path)/DJConsole"
+BINS=()
+for arch in "${ARCHS[@]}"; do
+  swift_build "$arch"
+  BINS+=("$(swift_build "$arch" --show-bin-path)/DJConsole")
+done
+
+# Add the programs of a second runtime to the first, so each holds both architectures.
+merge_runtime() { # <into> <from>
+  local program other
+  if ! diff <(cd "$1" && find . -type f | sort) <(cd "$2" && find . -type f | sort) >&2; then
+    echo "error: the two runtimes do not have the same files" >&2
+    return 1
+  fi
+  while IFS= read -r -d '' program; do
+    file -b "$program" | grep -q "Mach-O" || continue
+    other="$2/${program#"$1"/}"
+    # A module that already holds both is the same file twice.
+    cmp -s "$program" "$other" && continue
+    lipo -create "$program" "$other" -output "${program}.both"
+    chmod 755 "${program}.both"
+    mv "${program}.both" "$program"
+  done < <(find "$1" -type f \( -perm -u+x -o -name '*.node' -o -name '*.dylib' \) -print0)
+}
 
 # Assemble beside the old app and swap at the end, so a failed build leaves the old one in place.
 mkdir -p "$OUT"
@@ -36,11 +66,19 @@ STAGE="$(mktemp -d "${OUT}/.build-app.XXXXXX")"
 trap 'rm -rf "$STAGE"' EXIT
 NEXT="${STAGE}/Listening Room.app"
 mkdir -p "${NEXT}/Contents/MacOS" "${NEXT}/Contents/Resources"
-cp "$BIN" "${NEXT}/Contents/MacOS/DJConsole"
+lipo -create "${BINS[@]}" -output "${NEXT}/Contents/MacOS/DJConsole"
 cp "${ROOT}/Info.plist" "${NEXT}/Contents/Info.plist"
 
 if [[ "${BUNDLE_RUNTIME:-1}" == 1 ]]; then
-  WITH_NAVIDROME=1 WITH_MEDIA_TOOLS=1 "${ROOT}/../../scripts/stage-dj-runtime.sh" "${NEXT}/Contents/Resources/dj-runtime" "$ARCH"
+  RUNTIME="${NEXT}/Contents/Resources/dj-runtime"
+  for arch in "${ARCHS[@]}"; do
+    WITH_NAVIDROME="${WITH_NAVIDROME:-1}" WITH_MEDIA_TOOLS=1 "${ROOT}/../../scripts/stage-dj-runtime.sh" "${STAGE}/runtime-${arch}" "$arch"
+    if [[ ! -d "$RUNTIME" ]]; then
+      mv "${STAGE}/runtime-${arch}" "$RUNTIME"
+    else
+      merge_runtime "$RUNTIME" "${STAGE}/runtime-${arch}"
+    fi
+  done
 fi
 
 if [[ -z "$IDENTITY" ]]; then

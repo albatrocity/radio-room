@@ -12,7 +12,8 @@ open "apps/dj-console/dist/Listening Room.app"
 The app carries its own `local-remote`, `audio-engine`, Bridge, Node, Navidrome, mpv, and ffmpeg. The first build downloads Node and Navidrome, compiles small audio-only copies of mpv and ffmpeg ([ADR 0280](../../docs/adrs/0280-bundled-audio-only-mpv-and-ffmpeg.md)), and checks every download against a known checksum. It needs Xcode, Rust, npm, and Python 3. Useful settings:
 
 - `BUNDLE_RUNTIME=0` leaves them out, so the app uses the services already installed on this Mac.
-- `ARCH=x64` builds for an Intel Mac.
+- `ARCH=universal` builds one app for Apple Silicon and Intel Macs. It takes about twice the space. `ARCH=x64` builds for Intel only.
+- `WITH_NAVIDROME=0` leaves only Navidrome out.
 - `NODE_BIN` and `NAVIDROME_BIN` use local binaries instead of downloading.
 
 Chrome and TIDAL are not included. To use another mpv, set its path in Settings → Advanced. Quit the app before rebuilding.
