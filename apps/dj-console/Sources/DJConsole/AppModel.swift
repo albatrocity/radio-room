@@ -96,11 +96,15 @@ final class AppModel: ObservableObject {
     private let builtInAudio = BuiltInAudioBackend()
     var backend: AudioBackend { config.mode == .simple ? builtInAudio : externalAudio }
     let mixer: MixerModel
+    /// The built-in soundboard. `soundboard` is Farrago's.
+    let board: BoardModel
 
     init() {
         let config = ConfigStore.load()
         self.config = config
-        self.mixer = MixerModel(client: EngineClient(baseURL: config.audioEngineURL))
+        let engine = EngineClient(baseURL: config.audioEngineURL)
+        self.mixer = MixerModel(client: engine)
+        self.board = BoardModel(client: engine)
         self.api = APIClient(
             apiBaseURL: URL(string: config.apiBaseURL) ?? URL(string: "http://127.0.0.1:3000")!,
             webBaseURL: URL(string: config.webBaseURL) ?? URL(string: "http://127.0.0.1:8000")!

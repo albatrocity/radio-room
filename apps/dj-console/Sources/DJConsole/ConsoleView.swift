@@ -47,7 +47,8 @@ struct ConsoleView: View {
     private var page: some View {
         switch model.page {
         case .show: ShowView()
-        case .soundboard: SoundboardView()
+        case .soundboard:
+            if model.config.mode == .simple { BoardView(board: model.board) } else { SoundboardView() }
         case .mixer: MixerView(mixer: model.mixer)
         case .ducking: DuckingView()
         case .checks: ChecksView()

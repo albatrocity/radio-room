@@ -5,7 +5,7 @@
 
 use crate::air::AirFeed;
 use crate::broadcast::Broadcaster;
-use crate::clips::{ClipFeed, Clips, Frame, PLAYERS};
+use crate::clips::{ClipFeed, Clips, Frame, SOURCES};
 use crate::hal::{self, Aggregate, Device, Io, MicPermission, Tap};
 use crate::live::Live;
 use crate::mixer::{Mixer, MixerParams, SharedMeters, ENGINE_RATE, MAX_STRIPS};
@@ -348,7 +348,7 @@ unsafe extern "C" fn audio_cb(
     let mixer = &mut state.mixer;
     let meters = &state.meters;
     let air = &mut state.air;
-    let mix = |next_clips: &mut dyn FnMut() -> [Frame; PLAYERS.len()]| {
+    let mix = |next_clips: &mut dyn FnMut() -> [Frame; SOURCES]| {
         air.write(frames as usize, |i| {
             let [l, r] = music.next_frame();
             let mut voices = [0.0f32; MAX_STRIPS];

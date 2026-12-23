@@ -13,6 +13,8 @@ It needs macOS 14.2 or later.
 | `src/mixer.rs` | Strips, ducking, limiter, meters. No Core Audio, so tests run without hardware |
 | `src/music.rs` | Carries the players' sound from the tap's device to the mixer |
 | `src/clips.rs` | Decodes clips with mpv and plays them. Queue, pause, seek, and end of clip |
+| `src/remote.rs`, `ui/soundboard.html` | The soundboard page for other devices on the network |
+| `src/board.rs` | The soundboard: its tiles, which stay in memory, and what is playing ([ADR 0286](../../docs/adrs/0286-built-in-soundboard.md)) |
 | `src/live.rs` | Hands values to the audio callback without locks |
 | `src/recorder.rs` | Writes the limited mix to disk, on its own thread |
 | `src/air.rs` | Carries the limited mix out of the audio callback, to the recorder and the broadcast |
@@ -34,7 +36,7 @@ npm test -w audio-engine
 npm run build -w audio-engine
 ```
 
-`audio-engine --token-file PATH [--state-file PATH] [--listen 127.0.0.1:18767] [--bridge URL] [--mpv PATH] [--ffmpeg PATH]`
+`audio-engine --token-file PATH [--state-file PATH] [--listen 127.0.0.1:18767] [--remote-listen 0.0.0.0:9877] [--bridge URL] [--mpv PATH] [--ffmpeg PATH]`
 
 Without `--mpv` or `--ffmpeg` it uses the copy beside it, then Homebrew's.
 
@@ -55,8 +57,19 @@ Every call needs `Authorization: Bearer <token>`.
 | `PUT /api/ducking` | `enabled`, `thresholdDb`, `maxReductionDb`, `releaseMs`, `attackMs`, `ratio`, `kneeDb`, `lowCutHz`. `reset: true` goes back to the defaults first. Works on air |
 | `PUT /api/loudness` | `maximize`, `thresholdDb`, `ceilingDb`. Changes air and recordings only. Works on air |
 | `PUT /api/strips/{0-7}` | `input` (from 1, 0 for unused), `gain`, `mute`, `mixIntoAir`, `duckAudio`, `inMonitor` |
-| `PUT /api/strips/{speech,ducked,dry}` | The same for a clip player, without `input` |
+| `PUT /api/strips/{speech,ducked,dry,soundboard}` | The same for a clip player or the whole soundboard, without `input`. `duckAudio` does nothing for the soundboard, because each tile has its own |
 | `GET /api/clips/{player}` | `state`, `progressMs`, `durationMs`, `observed`, `problem`, and `ready` |
+| `GET /api/soundboard` | `folder`, `sets` (`id` and `name`), and `tiles`, in order of set and `cell`, with `playing`, `positionSeconds`, and `problem` |
+| `POST /api/soundboard/tiles` | Add `file`, already copied into `folder`, with a `name`, `color`, and `set`. The file name is the tile's ID. It goes on the first empty square from `cell` on, or after the last tile |
+| `PUT /api/soundboard/tiles/{file}` | `name`, `color`, `emoji`, `set`, `gain`, `duckAudio`, `mode` (`once`, `loop`, `hold`) |
+| `PUT /api/soundboard/cells` | Move tiles: the new square of each one, by file. Squares count from 0 in rows of 6. Refused if two tiles would share one |
+| `POST /api/soundboard/sets` | Add a set by `name` |
+| `PUT /api/soundboard/sets/{id}` | `name`, `index` |
+| `DELETE /api/soundboard/sets/{id}` | Refused if it has tiles or is the only one |
+| `DELETE /api/soundboard/tiles/{file}` | Take it off the board. The file stays |
+| `POST /api/soundboard/tiles/{file}/{press,stop}` | `press` stops a tile that is playing, unless its mode is `hold` |
+| `DELETE /api/soundboard/playing` | Stop every tile |
+| `PUT /api/soundboard/remote` | `on`: serve the soundboard page to the network on port 9877, without a token ([ADR 0287](../../docs/adrs/0287-soundboard-remote-on-the-network.md)). `GET /api/soundboard` reports it as `remote` |
 | `POST /api/clips/{player}` | Play `source` (https URL or file path), replacing what plays, or after it with `enqueue`. 409 with the reason if it cannot |
 | `POST /api/clips/{player}/{pause,resume,stop,seek}` | `seek` takes `positionMs` |
 | `POST /api/recording` | Start, with `folder` (must exist) and `name`. 409 with the reason if it cannot |

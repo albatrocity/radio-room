@@ -164,6 +164,10 @@ pub struct Settings {
     pub strips: Vec<StripSettings>,
     /// In the order of `clips::PLAYERS`. Their `input` is not used.
     pub clips: Vec<StripSettings>,
+    /// Every soundboard tile together. Each tile has its own ducking switch, so this one is not used.
+    pub board: StripSettings,
+    /// Other devices on the network can play the soundboard.
+    pub board_remote: bool,
     pub ducking: Ducking,
     pub loudness: Loudness,
     pub buffer_frames: u32,
@@ -197,6 +201,8 @@ impl Default for Settings {
             programme_gain: 1.0,
             strips,
             clips: (0..PLAYERS.len()).map(default_clip).collect(),
+            board: StripSettings::default(),
+            board_remote: false,
             ducking: Ducking::default(),
             loudness: Loudness::default(),
             buffer_frames: DEFAULT_BUFFER,
@@ -243,7 +249,8 @@ impl Settings {
         self.clips.truncate(PLAYERS.len());
         self.clips
             .extend((self.clips.len()..PLAYERS.len()).map(default_clip));
-        for strip in self.strips.iter_mut().chain(&mut self.clips) {
+        let all = self.strips.iter_mut().chain(&mut self.clips);
+        for strip in all.chain([&mut self.board]) {
             strip.gain = clamp_gain(strip.gain);
             strip.input = strip.input.min(MAX_CHANNEL);
         }
@@ -266,8 +273,13 @@ impl Settings {
             compressor: self.ducking.params(),
             ..MixerParams::default()
         };
+        // The two soundboard sources, in the order of `clips::SOURCES`.
+        let board = [false, true].map(|duck_audio| StripSettings {
+            duck_audio,
+            ..self.board.clone()
+        });
         let to = params.strips.iter_mut().chain(&mut params.clips);
-        for (to, from) in to.zip(self.strips.iter().chain(&self.clips)) {
+        for (to, from) in to.zip(self.strips.iter().chain(&self.clips).chain(&board)) {
             *to = StripParams {
                 input: (from.input as usize).checked_sub(1),
                 gain: from.gain,
@@ -281,7 +293,7 @@ impl Settings {
     }
 }
 
-fn clamp_gain(gain: f32) -> f32 {
+pub fn clamp_gain(gain: f32) -> f32 {
     if gain.is_finite() {
         gain.clamp(0.0, MAX_GAIN)
     } else {
@@ -333,7 +345,7 @@ impl Controls {
         }
         self.params.store(next.mixer_params());
         if let Some(file) = &self.file {
-            if let Err(e) = write(file, &next) {
+            if let Err(e) = write_json(file, &next) {
                 warn!("could not save engine settings: {e}");
             }
         }
@@ -353,9 +365,10 @@ fn read(file: &Path) -> Option<Settings> {
     }
 }
 
-fn write(file: &Path, settings: &Settings) -> std::io::Result<()> {
+/// Never leaves half a file behind.
+pub fn write_json(file: &Path, value: &impl Serialize) -> std::io::Result<()> {
     let next = file.with_extension("tmp");
-    fs::write(&next, serde_json::to_vec_pretty(settings)?)?;
+    fs::write(&next, serde_json::to_vec_pretty(value)?)?;
     fs::rename(next, file)
 }
 
@@ -395,7 +408,8 @@ mod tests {
             .iter()
             .map(|c| c.duck_audio)
             .collect();
-        assert_eq!(ducks, [true, true, false]);
+        // The last two are the soundboard.
+        assert_eq!(ducks, [true, true, false, false, true]);
     }
 
     #[test]

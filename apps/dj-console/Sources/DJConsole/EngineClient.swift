@@ -176,6 +176,52 @@ struct EngineClient {
         let _: EngineStatus.Playing = try await call("/api/clips/\(player)/stop", method: "POST")
     }
 
+    // MARK: Soundboard
+
+    func board() async throws -> Board { try await call("/api/soundboard") }
+
+    /// `file` is already in the board's folder.
+    func addTile(_ file: String, name: String, color: String, set: Int, cell: Int?) async throws -> Board {
+        var body: [String: Any] = ["file": file, "name": name, "color": color, "set": set]
+        body["cell"] = cell
+        return try await call("/api/soundboard/tiles", method: "POST", body: body)
+    }
+
+    func addSet(_ name: String) async throws -> Board {
+        try await call("/api/soundboard/sets", method: "POST", body: ["name": name])
+    }
+
+    func changeSet(_ id: Int, _ body: [String: Any]) async throws -> Board {
+        try await call("/api/soundboard/sets/\(id)", method: "PUT", body: body)
+    }
+
+    func removeSet(_ id: Int) async throws -> Board {
+        try await call("/api/soundboard/sets/\(id)", method: "DELETE")
+    }
+
+    func arrangeTiles(_ cells: [String: Int]) async throws -> Board {
+        try await call("/api/soundboard/cells", method: "PUT", body: cells)
+    }
+
+    func changeTile(_ file: String, _ body: [String: Any]) async throws -> Board {
+        try await call("/api/soundboard/tiles/\(file)", method: "PUT", body: body)
+    }
+
+    func removeTile(_ file: String) async throws -> Board {
+        try await call("/api/soundboard/tiles/\(file)", method: "DELETE")
+    }
+
+    /// `press` or `stop`.
+    func fire(_ file: String, _ action: String) async throws -> Board {
+        try await call("/api/soundboard/tiles/\(file)/\(action)", method: "POST")
+    }
+
+    func setBoardRemote(_ on: Bool) async throws -> Board {
+        try await call("/api/soundboard/remote", method: "PUT", body: ["on": on])
+    }
+
+    func stopTiles() async throws -> Board { try await call("/api/soundboard/playing", method: "DELETE") }
+
     func record(folder: String, name: String) async throws -> EngineStatus {
         try await call("/api/recording", method: "POST", body: ["folder": folder, "name": name])
     }

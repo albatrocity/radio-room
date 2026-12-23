@@ -1,21 +1,23 @@
 //! Localhost control API. Every call needs the launch token.
 
+use crate::board::{BoardState, NewTile, SetChange, TileChange};
 use crate::broadcast::{BroadcastRequest, BroadcastStatus, Broadcaster, State as OnAir};
-use crate::clips::{ClipState, Clips, PlayRequest, PLAYERS};
+use crate::clips::{ClipState, Clips, PlayRequest, PlayState, PLAYERS};
 use crate::hal::list_devices;
 use crate::host::HostStatus;
 use crate::mixer::{SharedMeters, MAX_STRIPS};
 use crate::recorder::{Recorder, RecordingRequest, RecordingStatus};
+use crate::remote::{Remote, RemoteState};
 use crate::settings::{Controls, Ducking, Loudness, Settings, StripSettings};
 use arc_swap::ArcSwap;
 use axum::extract::{Path, Request, State};
 use axum::http::{header::AUTHORIZATION, HeaderMap, StatusCode};
 use axum::middleware::{from_fn_with_state, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post, put};
+use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 #[derive(Clone)]
@@ -27,6 +29,7 @@ pub struct ApiState {
     pub host: Arc<ArcSwap<HostStatus>>,
     pub recorder: Arc<Recorder>,
     pub broadcaster: Arc<Broadcaster>,
+    pub remote: Arc<Remote>,
 }
 
 pub fn router(state: ApiState) -> Router {
@@ -40,6 +43,21 @@ pub fn router(state: ApiState) -> Router {
         .route("/api/strips/{id}", put(put_strip))
         .route("/api/clips/{player}", get(get_clip).post(play_clip))
         .route("/api/clips/{player}/{action}", post(move_clip))
+        .route("/api/soundboard", get(get_board))
+        .route("/api/soundboard/cells", put(arrange_tiles))
+        .route("/api/soundboard/sets", post(add_set))
+        .route(
+            "/api/soundboard/sets/{id}",
+            put(change_set).delete(remove_set),
+        )
+        .route("/api/soundboard/remote", put(put_remote))
+        .route("/api/soundboard/playing", delete(stop_tiles))
+        .route("/api/soundboard/tiles", post(add_tile))
+        .route(
+            "/api/soundboard/tiles/{file}",
+            put(change_tile).delete(remove_tile),
+        )
+        .route("/api/soundboard/tiles/{file}/{action}", post(fire_tile))
         .route(
             "/api/recording",
             post(start_recording).delete(stop_recording),
@@ -52,6 +70,9 @@ pub fn router(state: ApiState) -> Router {
         .layer(from_fn_with_state(state.clone(), require_token))
         .with_state(state)
 }
+
+/// The soundboard's strip, among the clip players.
+const BOARD: &str = "soundboard";
 
 fn error(status: StatusCode, message: &str) -> Response {
     (status, Json(serde_json::json!({ "error": message }))).into_response()
@@ -150,7 +171,17 @@ fn meters(meters: &SharedMeters) -> MeterBody {
         limited_db: m.limited_db,
         air_lufs: m.air_lufs,
         strips: m.strip_db.to_vec(),
-        clips: PLAYERS.into_iter().zip(m.clip_db).collect(),
+        clips: PLAYERS
+            .into_iter()
+            .zip(m.clip_db)
+            // Two sources, for tiles that duck the music and tiles that do not.
+            .chain([(
+                BOARD,
+                m.clip_db[PLAYERS.len()..]
+                    .iter()
+                    .fold(-120.0, |a: f32, b| a.max(*b)),
+            )])
+            .collect(),
     }
 }
 
@@ -170,14 +201,16 @@ fn status(state: &ApiState) -> StatusBody {
             .into_iter()
             .zip(settings.clips)
             .enumerate()
-            .map(|(i, (name, strip))| {
+            .map(|(i, (name, strip))| (name, strip, state.clips.state(i)))
+            .chain([(BOARD, settings.board, board_playing(state))])
+            .map(|(name, strip, playing)| {
                 let body = ClipBody {
                     gain: strip.gain,
                     mute: strip.mute,
                     mix_into_air: strip.mix_into_air,
                     duck_audio: strip.duck_audio,
                     in_monitor: strip.in_monitor,
-                    playing: state.clips.state(i),
+                    playing,
                 };
                 (name, body)
             })
@@ -200,6 +233,17 @@ fn status(state: &ApiState) -> StatusBody {
         recording: state.recorder.status(),
         broadcast: state.broadcaster.status(),
         host,
+    }
+}
+
+fn board_playing(state: &ApiState) -> ClipState {
+    ClipState {
+        state: if state.clips.board.playing() {
+            PlayState::Playing
+        } else {
+            PlayState::Stopped
+        },
+        ..ClipState::default()
     }
 }
 
@@ -331,14 +375,15 @@ async fn put_strip(
 ) -> Response {
     let clip = player(&id);
     let mic = id.parse::<usize>().ok().filter(|id| *id < MAX_STRIPS);
-    if clip.is_none() && mic.is_none() {
+    let board = id == BOARD;
+    if clip.is_none() && mic.is_none() && !board {
         return error(StatusCode::NOT_FOUND, "unknown strip");
     }
     update(&state, |s| {
         let strip = match (mic, clip) {
             (Some(id), _) => &mut s.strips[id],
             (None, Some(id)) => &mut s.clips[id],
-            (None, None) => return,
+            (None, None) => &mut s.board,
         };
         if mic.is_some() {
             set(&mut strip.input, change.input);
@@ -415,6 +460,119 @@ async fn move_clip(
         _ => return error(StatusCode::NOT_FOUND, "unknown action"),
     }
     Json(state.clips.state(player)).into_response()
+}
+
+#[derive(Serialize)]
+struct BoardBody {
+    #[serde(flatten)]
+    board: BoardState,
+    remote: RemoteState,
+}
+
+async fn get_board(State(state): State<ApiState>) -> Json<BoardBody> {
+    Json(BoardBody {
+        board: state.clips.board.state(),
+        remote: state.remote.state(),
+    })
+}
+
+#[derive(Deserialize)]
+struct RemoteChange {
+    on: bool,
+}
+
+async fn put_remote(state: State<ApiState>, Json(change): Json<RemoteChange>) -> Response {
+    // Allowed on air, because it changes nothing that listeners hear.
+    if let Err(why) = state.controls.update(false, |s| s.board_remote = change.on) {
+        return error(StatusCode::CONFLICT, &why);
+    }
+    state.remote.set(change.on);
+    get_board(state).await.into_response()
+}
+
+async fn board(state: ApiState, done: Result<(), String>) -> Response {
+    match done {
+        Ok(()) => get_board(State(state)).await.into_response(),
+        Err(why) => error(StatusCode::CONFLICT, &why),
+    }
+}
+
+async fn add_tile(State(state): State<ApiState>, Json(new): Json<NewTile>) -> Response {
+    let done = state.clips.board.add(new);
+    board(state, done).await
+}
+
+#[derive(Deserialize)]
+struct NewSet {
+    name: String,
+}
+
+async fn add_set(State(state): State<ApiState>, Json(new): Json<NewSet>) -> Response {
+    let done = state.clips.board.add_set(&new.name);
+    board(state, done).await
+}
+
+async fn change_set(
+    State(state): State<ApiState>,
+    Path(id): Path<u32>,
+    Json(change): Json<SetChange>,
+) -> Response {
+    let done = state.clips.board.change_set(id, change);
+    board(state, done).await
+}
+
+async fn remove_set(State(state): State<ApiState>, Path(id): Path<u32>) -> Response {
+    let done = state.clips.board.remove_set(id);
+    board(state, done).await
+}
+
+async fn change_tile(
+    State(state): State<ApiState>,
+    Path(file): Path<String>,
+    Json(change): Json<TileChange>,
+) -> Response {
+    let done = state.clips.board.change(&file, change);
+    board(state, done).await
+}
+
+/// The new square of each tile that moves, by file.
+async fn arrange_tiles(
+    State(state): State<ApiState>,
+    Json(cells): Json<HashMap<String, usize>>,
+) -> Response {
+    let done = state.clips.board.arrange(&cells);
+    board(state, done).await
+}
+
+async fn remove_tile(State(state): State<ApiState>, Path(file): Path<String>) -> Response {
+    let done = state.clips.board.remove(&file);
+    board(state, done).await
+}
+
+async fn fire_tile(
+    State(state): State<ApiState>,
+    Path((file, action)): Path<(String, String)>,
+) -> Response {
+    let tiles = &state.clips.board;
+    match action.as_str() {
+        "press" if !state.host.load().running => {
+            error(StatusCode::CONFLICT, "The mixer has no audio device")
+        }
+        "press" => {
+            let done = tiles.press(&file);
+            board(state, done).await
+        }
+        "stop" => {
+            let done = tiles.stop(&file);
+            board(state, done).await
+        }
+        _ => error(StatusCode::NOT_FOUND, "unknown action"),
+    }
+}
+
+async fn stop_tiles(state: State<ApiState>) -> Json<BoardBody> {
+    state.clips.board.stop_all();
+    get_board(state).await
 }
 
 async fn start_recording(

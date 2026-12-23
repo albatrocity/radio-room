@@ -1,7 +1,7 @@
 # 0030. local-remote: Farrago soundboard (bidirectional OSC)
 
 **Date:** 2026-04-05  
-**Status:** Accepted
+**Status:** Partially superseded by [0286](0286-built-in-soundboard.md) (Simple mode has its own soundboard)
 
 ## Context
 

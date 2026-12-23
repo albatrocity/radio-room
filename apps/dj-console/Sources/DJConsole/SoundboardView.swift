@@ -1,5 +1,6 @@
 import SwiftUI
 
+/// Farrago's tiles, in Advanced mode. `BoardView` is the built-in soundboard.
 struct SoundboardView: View {
     @EnvironmentObject var model: AppModel
 
@@ -84,7 +85,7 @@ struct SoundboardView: View {
     }
 }
 
-private extension Color {
+extension Color {
     init(hex: String) {
         let cleaned = hex.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
         var value: UInt64 = 0

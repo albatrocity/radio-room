@@ -1,5 +1,6 @@
 mod air;
 mod api;
+mod board;
 mod bridge;
 mod broadcast;
 mod clips;
@@ -10,6 +11,7 @@ mod live;
 mod mixer;
 mod music;
 mod recorder;
+mod remote;
 mod settings;
 mod station;
 mod tools;
@@ -20,6 +22,7 @@ use crate::clips::Clips;
 use crate::host::{HostStatus, TapTargets};
 use crate::mixer::{mix_offline, MixerParams, SharedMeters, ENGINE_RATE};
 use crate::recorder::Recorder;
+use crate::remote::Remote;
 use crate::settings::Controls;
 use anyhow::{bail, Context, Result};
 use arc_swap::ArcSwap;
@@ -35,12 +38,15 @@ use tracing_subscriber::EnvFilter;
 
 const DEFAULT_LISTEN: &str = "127.0.0.1:18767";
 const DEFAULT_BRIDGE: &str = "http://127.0.0.1:18766";
+/// Every address, so other devices can reach it. Nothing listens here until the co-host turns it on.
+const DEFAULT_REMOTE: &str = "0.0.0.0:9877";
 const USAGE: &str = "\
-audio-engine --token-file PATH [--state-file PATH] [--listen 127.0.0.1:18767] [--bridge URL] [--mpv PATH] [--ffmpeg PATH]
+audio-engine --token-file PATH [--state-file PATH] [--listen 127.0.0.1:18767] [--remote-listen 0.0.0.0:9877] [--bridge URL] [--mpv PATH] [--ffmpeg PATH]
 audio-engine --offline --programme FILE --voice FILE --out FILE";
 
 struct Args {
     listen: String,
+    remote_listen: String,
     token_file: Option<String>,
     state_file: Option<PathBuf>,
     bridge: String,
@@ -55,6 +61,7 @@ struct Args {
 fn parse_args() -> Result<Args> {
     let mut args = Args {
         listen: DEFAULT_LISTEN.into(),
+        remote_listen: DEFAULT_REMOTE.into(),
         token_file: None,
         state_file: None,
         bridge: DEFAULT_BRIDGE.into(),
@@ -70,6 +77,7 @@ fn parse_args() -> Result<Args> {
         let mut take = || raw.next().with_context(|| format!("{flag} needs a value"));
         match flag.as_str() {
             "--listen" => args.listen = take()?,
+            "--remote-listen" => args.remote_listen = take()?,
             "--token-file" => args.token_file = Some(take()?),
             "--state-file" => args.state_file = Some(take()?.into()),
             "--bridge" => args.bridge = take()?,
@@ -154,6 +162,10 @@ async fn main() -> Result<()> {
     if !addr.ip().is_loopback() {
         bail!("the engine listens on this Mac only");
     }
+    let remote_addr = args
+        .remote_listen
+        .parse()
+        .context("remote listen address")?;
     // Before any audio starts, so a second engine cannot take the players from the first.
     let listener = tokio::net::TcpListener::bind(addr)
         .await
@@ -164,9 +176,13 @@ async fn main() -> Result<()> {
         .state_file
         .as_ref()
         .map(|file| file.with_extension("recording"));
+    let tiles = args
+        .state_file
+        .as_ref()
+        .map(|file| file.with_file_name("Soundboard"));
     let recorder = Arc::new(Recorder::start(marker)?);
     let controls = Arc::new(Controls::load(args.state_file));
-    let clips = Clips::start(args.mpv)?;
+    let clips = Clips::start(args.mpv, tiles)?;
     let meters = Arc::new(SharedMeters::default());
     let ffmpeg = args.ffmpeg.unwrap_or_else(|| tools::find("ffmpeg"));
     let broadcaster = Arc::new(Broadcaster::new(ffmpeg, controls.clone(), meters.clone()));
@@ -183,7 +199,8 @@ async fn main() -> Result<()> {
     )?;
     tokio::spawn(follow_bridge(args.bridge, targets, broadcaster.clone()));
 
-    let app = router(ApiState {
+    let remote = Arc::new(Remote::new(remote_addr, controls.settings().board_remote));
+    let state = ApiState {
         token: token.into(),
         controls,
         clips: clips.clone(),
@@ -191,7 +208,10 @@ async fn main() -> Result<()> {
         host: status,
         recorder: recorder.clone(),
         broadcaster: broadcaster.clone(),
-    });
+        remote,
+    };
+    tokio::spawn(remote::serve(state.clone()));
+    let app = router(state);
     // Open connections are dropped on the way out. Waiting for them could hold up quitting.
     tokio::select! {
         served = axum::serve(listener, app) => served?,

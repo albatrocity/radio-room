@@ -1,13 +1,13 @@
 //! In-process mixer: programme tap, voice strips, ducking, limiter, meters.
 
-use crate::clips::{Frame, PLAYERS};
+use crate::clips::{Frame, SOURCES};
 use audio_dsp::{
     db_to_lin, lin_to_db, DuckingParams, Limiter, Loudness, SidechainCompressor, SILENT_LUFS,
 };
 use std::sync::atomic::{AtomicU32, Ordering};
 
 pub const MAX_STRIPS: usize = 8;
-const CLIPS: usize = PLAYERS.len();
+const CLIPS: usize = SOURCES;
 pub const ENGINE_RATE: f32 = 48_000.0;
 /// How fast a gain or switch takes effect. Long enough that a mute does not click.
 const FADE_MS: f32 = 5.0;
@@ -221,7 +221,7 @@ impl Mixer {
     }
 
     /// Mix one frame. `voices` are mono strip samples, zero for a strip with no working input.
-    /// `clips` has one stereo frame from each clip player.
+    /// `clips` has one stereo frame from each clip player, and two from the soundboard.
     /// `desk` is the hardware mixer's mix, when one is used. It alone goes to air, and mics are left
     /// out of the monitor, because the hardware mixer adds them.
     /// Returns (monitor_l, monitor_r, air_l, air_r).
@@ -528,14 +528,16 @@ mod tests {
             }
             last
         };
-        let (l, r) = run(&params, &[[0.0; 2], [0.8, 0.0], [0.0; 2]]);
+        let mut theme = NO_CLIPS;
+        theme[1] = [0.8, 0.0];
+        let (l, r) = run(&params, &theme);
         assert!(r < 0.4, "music under a theme should be quieter, got {r}");
         assert!(
             (l - r - 0.8).abs() < 1.0e-3,
             "a left-only clip leaked right"
         );
         params.clips[1].duck_audio = false;
-        let (_, r) = run(&params, &[[0.0; 2], [0.8, 0.0], [0.0; 2]]);
+        let (_, r) = run(&params, &theme);
         assert!(r > 0.49, "ducking was off, got {r}");
     }
 
@@ -545,7 +547,8 @@ mod tests {
         let run = |voice: f32, desk: Frame, clip: f32| {
             let mut mixer = Mixer::new(ENGINE_RATE);
             let mut voices = [0.0; MAX_STRIPS];
-            let clips = [[0.0; 2], [0.0; 2], [clip; 2]];
+            let mut clips = NO_CLIPS;
+            clips[2] = [clip; 2];
             let mut last = (0.0, 0.0, 0.0, 0.0);
             for i in 0..16_000 {
                 if i % 128 == 0 {

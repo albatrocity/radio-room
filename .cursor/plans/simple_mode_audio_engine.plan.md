@@ -4,14 +4,14 @@ Replace Audio Hijack, Loopback, and Farrago with an audio engine inside the Mac 
 
 This plan covers phase 3 ("Simple mode") and its engine spikes from the [packaged DJ runtime plan](packaged_dj_runtime_5a5f3f20.plan.md). Where the two disagree about the engine, this one wins. [Changes from the parent plan](#changes-from-the-parent-plan) lists each difference.
 
-**Status:** Stages 1 to 4b are built, but not yet accepted: see what is left under [Stage 1](#stage-1-engine-and-mixer-not-on-air), [Stage 2](#stage-2-recording), [Stage 3](#stage-3-clips), and [Stage 4](#stage-4-going-live). In Stage 0, S2, S3, S4, S5, and S7 pass on this Mac, with the gaps listed in [Results so far](#results-so-far). S1 and S6 wait for the Scarlett, so the clock method can still change.
+**Status:** Stages 1 to 5 are built, but not yet accepted: see what is left under [Stage 1](#stage-1-engine-and-mixer-not-on-air), [Stage 2](#stage-2-recording), [Stage 3](#stage-3-clips), and [Stage 4](#stage-4-going-live). In Stage 0, S2, S3, S4, S5, and S7 pass on this Mac, with the gaps listed in [Results so far](#results-so-far). S1 and S6 wait for the Scarlett, so the clock method can still change.
 
 **Next:** [Stage 4b](#stage-4b-desk-mode-and-buffer-size) works on the DJ Mac in short tests: routing, mixing, ducking, desk mode, titles, and the broadcast. A full-length show there is still to do. The order of work from here, agreed on 23 December 2026:
 
 1. [Stage 4c](#stage-4c-ducking-controls): ducking controls. Built.
 2. [Stage 4d](#stage-4d-broadcast-loudness): a loudness mode in front of the limiter. Built.
 3. [Stage 4e](#stage-4e-players-without-chrome): a spike for Spotify without Chrome. Passed.
-4. [Stage 5](#stage-5-soundboard): soundboard.
+4. [Stage 5](#stage-5-soundboard): soundboard. Built.
 5. Move Spotify into the app.
 
 ## Goal
@@ -146,9 +146,10 @@ The Scarlett 4i4 has mics on inputs 1-2, line inputs on 3-4, and its own loopbac
 ### Soundboard
 
 - Add tiles by dragging audio files in. The app copies them, so moving the original does not break a tile.
-- Each tile has a name, color, gain, **Duck audio?**, and a mode: play once, loop, or hold. Pressing a playing tile stops it. **Stop All** has a shortcut.
+- Tiles are on sets, which are pages as in Farrago.
+- Each tile has a name, emoji, color, gain, **Duck audio?**, and a mode: play once, loop, or hold. Pressing a playing tile stops it. **Stop All** has a shortcut.
 - Short tiles are decoded into memory when the board loads, so a press starts within 20 ms.
-- The console's Soundboard page works for both modes through `AudioBackend`. The browser page at `:9876/soundboard` stays Farrago-only at first.
+- The console's Soundboard page works for both modes through `AudioBackend`. The browser page at `:9876/soundboard` stays Farrago-only. The engine serves its own to the network on `:9877`.
 - Tiles are fired by hand. Segments play themes, not tiles ([ADR 0279](../../docs/adrs/0279-remove-segment-farrago-cues.md)).
 
 ### Failures the engine must notice
@@ -439,6 +440,21 @@ The process ID and the visible-window setting use private WebKit calls. Both exi
 - Tile library, player, and a shared Soundboard page.
 
 **Done when** a co-host builds a board from files and runs a show with it.
+
+**Built and checked** on this Mac with a silent output. See [ADR 0286](../../docs/adrs/0286-built-in-soundboard.md).
+
+| Check | Result |
+| --- | --- |
+| Press to sound, in the engine | 3 ms, 3.5 at worst, over 30 presses. About 140 ms for a tile longer than 30 seconds |
+| Sound in the recording | Every sample of a WAV intact, and a loop has no gap over 6 turns |
+| Ducking, a broken file, a restart, dropouts | A tile set to duck called for 10 dB of ducking, with no music playing. The broken file is marked. The board came back. No dropouts |
+| Mouse | One press per click, on the way down. A held tile stops when let go. Playback also checked by hand |
+| Grid | Gaps stay, tiles make room as in Farrago, Escape cancels a drag, and several tiles can be changed or removed together. Checked with simulated events, not by hand |
+| Remote | Reached by the Mac's network address. Tap to playing in 1 to 2 ms on this Mac. A frozen device's held tile stopped after 3.5 s. Other websites are refused. Not tried from a real phone |
+
+**Different from the design above:** the engine keeps the tile list and the page talks to it directly, not through `AudioBackend`. Mix into air and In monitor are for the whole board, not each tile.
+
+**Left:** try the grid, selecting several tiles, and dropping files on a square by hand, play tiles from a phone, then use it in a show. Not built: a key for each tile, and importing Farrago sets.
 
 ### Stage 6: setup and Simple mode in the app
 

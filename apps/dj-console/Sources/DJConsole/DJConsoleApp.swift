@@ -44,6 +44,10 @@ struct DJConsoleApp: App {
                         .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: .command)
                 }
                 Divider()
+                if model.config.mode == .simple {
+                    Button("Stop All Sounds") { model.board.stopAll() }
+                        .keyboardShortcut(".", modifiers: .command)
+                }
                 Button("Start Services") {
                     Task { await model.startServices() }
                 }

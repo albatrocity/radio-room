@@ -222,11 +222,26 @@ struct MixerView: View {
     @ViewBuilder
     private func clipSections(_ clips: [String: EngineStatus.Clip]) -> some View {
         Section("Speech") { clip("speech", clips) }
+        if let board = clips["soundboard"] {
+            Section { soundboard(board) } header: {
+                Text("Soundboard")
+            } footer: {
+                Footnote("The level of every tile together. Each tile has its own level and ducking on the Soundboard page.")
+            }
+        }
         Section { clip("ducked", clips) } header: {
             Text("Voicemail and Segment Themes")
         } footer: {
             Footnote("Speech, voicemail, and themes are recorded with the rest of the mix.")
         }
+    }
+
+    @ViewBuilder
+    private func soundboard(_ strip: EngineStatus.Clip) -> some View {
+        GainSlider(title: "Level", gain: strip.gain) { mixer.setClipGain("soundboard", $0) }
+        LevelRow(title: "Signal", levels: mixer.levels, clip: "soundboard")
+        Button("Stop All", systemImage: "stop.fill") { model.board.stopAll() }
+            .disabled(!strip.isPlaying)
     }
 
     @ViewBuilder
@@ -493,7 +508,7 @@ private struct PairPicker: View {
     private func label(_ first: Int) -> String { "\(kind) \(first) and \(first + 1)" }
 }
 
-private struct GainSlider: View {
+struct GainSlider: View {
     let title: String
     let gain: Double
     let change: (Double) -> Void

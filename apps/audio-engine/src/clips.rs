@@ -1,8 +1,9 @@
-//! Plays speech, voicemail, and segment themes.
+//! Plays speech, voicemail, and segment themes. `board` plays soundboard tiles with the same parts.
 //!
 //! mpv decodes each clip to memory and the audio callback reads it from there. The answers match
 //! Bridge's own mpv players (ADR 0212), because the server waits on them to bring the music back.
 
+use crate::board::{Board, BoardFeed};
 use crate::live::Live;
 use crate::mixer::ENGINE_RATE;
 use crate::tools;
@@ -20,56 +21,70 @@ use tracing::{info, warn};
 /// In the order of `MixerParams::clips`.
 /// `ducked` plays voicemail and themes. `dry` is for clips that asked not to duck the music.
 pub const PLAYERS: [&str; 3] = ["speech", "ducked", "dry"];
+/// What reaches the mixer: every player, then the tiles that leave the music alone and those that duck it.
+pub const SOURCES: usize = PLAYERS.len() + 2;
 
-const RATE: usize = ENGINE_RATE as usize;
+pub const RATE: usize = ENGINE_RATE as usize;
 /// A tenth of a second.
 const CHUNK: usize = RATE / 10;
 /// About 230 MB. Only what a clip uses is allocated.
 const MAX_CHUNKS: usize = 10 * 60 * 10;
+/// Longer clips are cut off here.
+pub const MAX_SECONDS: usize = MAX_CHUNKS * CHUNK / RATE;
 /// Audio to have ready before starting, so a slow download does not stutter.
 const PREBUFFER: usize = RATE / 4;
 /// The same limit as Bridge's own players.
 const MAX_QUEUED: usize = 8;
 const TICK: Duration = Duration::from_millis(10);
 /// A clip that should be playing but has not moved. The audio devices are gone.
-const STUCK: Duration = Duration::from_secs(5);
+pub const STUCK: Duration = Duration::from_secs(5);
 /// Fade out over a few milliseconds when a clip is cut off, so it does not click.
 const TAIL: f32 = 0.985;
 const RAMP: f32 = 1.0 / 240.0;
 
 pub type Frame = [f32; 2];
 
-pub struct Clip {
-    id: u64,
+/// Audio in memory, or on its way there.
+pub struct Sound {
     source: String,
     /// Filled in order by the decoder and never changed after, so the callback can read without locks.
     chunks: Box<[OnceLock<Box<[Frame]>>]>,
     decoded: AtomicUsize,
     complete: AtomicBool,
-    position: AtomicUsize,
-    /// Frame to move to, or -1.
-    seek: AtomicI64,
-    paused: AtomicBool,
     decoder: Mutex<Option<Child>>,
-    /// Replaced or stopped, so there is no use in decoding the rest.
+    /// Not wanted any more, so there is no use in decoding the rest.
     dropped: AtomicBool,
 }
 
-impl Clip {
-    fn new(source: &str) -> Self {
-        static NEXT: AtomicU64 = AtomicU64::new(1);
+impl Sound {
+    pub fn new(source: &str) -> Self {
         Self {
-            id: NEXT.fetch_add(1, Ordering::Relaxed),
             source: source.into(),
             chunks: (0..MAX_CHUNKS).map(|_| OnceLock::new()).collect(),
             decoded: AtomicUsize::new(0),
             complete: AtomicBool::new(false),
-            position: AtomicUsize::new(0),
-            seek: AtomicI64::new(-1),
-            paused: AtomicBool::new(false),
             decoder: Mutex::new(None),
             dropped: AtomicBool::new(false),
         }
+    }
+
+    /// Stop decoding.
+    pub fn cancel(&self) {
+        self.dropped.store(true, Ordering::SeqCst);
+        self.stop_decoder();
+    }
+
+    pub fn failed(&self) -> bool {
+        self.ready() == (0, true)
+    }
+
+    /// Already in memory, for tests.
+    #[cfg(test)]
+    pub fn of(frames: &[Frame]) -> Self {
+        let sound = Self::new("/test.wav");
+        frames.chunks(CHUNK).for_each(|c| sound.push(c.into()));
+        sound.complete.store(true, Ordering::Release);
+        sound
     }
 
     fn push(&self, frames: Box<[Frame]>) {
@@ -90,21 +105,14 @@ impl Clip {
     }
 
     /// Frames ready, and whether that is all of them.
-    fn ready(&self) -> (usize, bool) {
+    pub fn ready(&self) -> (usize, bool) {
         // Read first. The other way round could miss the last frames.
         let complete = self.complete.load(Ordering::Acquire);
         (self.decoded.load(Ordering::Acquire), complete)
     }
 
-    fn at_end(&self) -> bool {
-        let (decoded, complete) = self.ready();
-        complete
-            && self.seek.load(Ordering::Acquire) < 0
-            && self.position.load(Ordering::Acquire) >= decoded
-    }
-
     /// Blocks until the whole clip is in memory.
-    fn decode(&self, mpv: &Path) {
+    pub fn decode(&self, mpv: &Path) {
         if let Err(e) = self.try_decode(mpv) {
             warn!(source = self.name(), "could not decode a clip: {e}");
         }
@@ -157,9 +165,39 @@ impl Clip {
     }
 
     /// For logs and the console. A voicemail link carries a signature that opens the file.
-    fn name(&self) -> &str {
+    pub fn name(&self) -> &str {
         let path = self.source.split(['?', '#']).next().unwrap_or("");
         path.rsplit('/').next().unwrap_or("")
+    }
+}
+
+/// One playing of a sound.
+pub struct Clip {
+    id: u64,
+    pub sound: Arc<Sound>,
+    pub position: AtomicUsize,
+    /// Frame to move to, or -1.
+    seek: AtomicI64,
+    paused: AtomicBool,
+}
+
+impl Clip {
+    pub fn new(sound: Arc<Sound>) -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        Self {
+            id: NEXT.fetch_add(1, Ordering::Relaxed),
+            sound,
+            position: AtomicUsize::new(0),
+            seek: AtomicI64::new(-1),
+            paused: AtomicBool::new(false),
+        }
+    }
+
+    pub fn at_end(&self) -> bool {
+        let (decoded, complete) = self.sound.ready();
+        complete
+            && self.seek.load(Ordering::Acquire) < 0
+            && self.position.load(Ordering::Acquire) >= decoded
     }
 }
 
@@ -270,19 +308,18 @@ impl Player {
     }
 
     fn load(&self, control: &mut Control, source: &str) {
-        let clip = Arc::new(Clip::new(source));
-        info!(clip = clip.name(), "playing a clip");
+        let clip = Arc::new(Clip::new(Arc::new(Sound::new(source))));
+        info!(clip = clip.sound.name(), "playing a clip");
         self.swap(control, Some(clip.clone()));
         control.used = true;
         let mpv = self.mpv.clone();
-        thread::spawn(move || clip.decode(&mpv));
+        thread::spawn(move || clip.sound.decode(&mpv));
     }
 
     fn swap(&self, control: &mut Control, clip: Option<Arc<Clip>>) {
         self.live.store(clip.clone());
         if let Some(old) = std::mem::replace(&mut control.clip, clip) {
-            old.dropped.store(true, Ordering::SeqCst);
-            old.stop_decoder();
+            old.sound.cancel();
         }
         control.seen = (0, None);
     }
@@ -325,7 +362,7 @@ impl Player {
             ..ClipState::default()
         };
         if let Some(clip) = &control.clip {
-            let (decoded, complete) = clip.ready();
+            let (decoded, complete) = clip.sound.ready();
             let seek = clip.seek.load(Ordering::Acquire);
             let position = usize::try_from(seek).unwrap_or(clip.position.load(Ordering::Acquire));
             let ms = |frames: usize| (frames * 1000 / RATE) as u64;
@@ -351,10 +388,10 @@ impl Player {
         let Some(clip) = control.clip.clone() else {
             return;
         };
-        let (decoded, complete) = clip.ready();
+        let (decoded, complete) = clip.sound.ready();
         let failed = complete && decoded == 0;
         if failed {
-            control.problem = Some(format!("{} could not be played.", clip.name()));
+            control.problem = Some(format!("{} could not be played.", clip.sound.name()));
         } else if self.is_stuck(&mut control, &clip, decoded) {
             warn!("a clip stopped moving");
             control.problem = Some("The mixer stopped during a clip.".into());
@@ -377,7 +414,7 @@ impl Player {
         let position = clip.position.load(Ordering::Acquire);
         let waiting = clip.paused.load(Ordering::Acquire)
             || clip.at_end()
-            || decoded < position + PREBUFFER && !clip.complete.load(Ordering::Acquire);
+            || decoded < position + PREBUFFER && !clip.sound.complete.load(Ordering::Acquire);
         let (last, since) = control.seen;
         if waiting || since.is_none() || last != position {
             control.seen = (position, Some(Instant::now()));
@@ -389,14 +426,17 @@ impl Player {
 
 pub struct Clips {
     players: [Player; PLAYERS.len()],
+    pub board: Board,
 }
 
 impl Clips {
-    pub fn start(mpv: Option<PathBuf>) -> std::io::Result<Arc<Self>> {
+    /// `board` is the folder that keeps the soundboard's tiles.
+    pub fn start(mpv: Option<PathBuf>, board: Option<PathBuf>) -> std::io::Result<Arc<Self>> {
         let mpv = mpv.unwrap_or_else(|| tools::find("mpv"));
         info!(mpv = %mpv.display(), "clip decoder");
         let clips = Arc::new(Self {
             players: std::array::from_fn(|_| Player::new(mpv.clone())),
+            board: Board::load(mpv, board),
         });
         let watched = Arc::downgrade(&clips);
         thread::Builder::new()
@@ -404,6 +444,7 @@ impl Clips {
             .spawn(move || {
                 while let Some(clips) = watched.upgrade() {
                     clips.players.iter().for_each(Player::tick);
+                    clips.board.tick();
                     drop(clips);
                     thread::sleep(TICK);
                 }
@@ -438,6 +479,7 @@ impl Clips {
     /// Stops the downloads too, which would otherwise outlive the engine.
     pub fn stop_all(&self) {
         self.players.iter().for_each(Player::stop);
+        self.board.close();
     }
 }
 
@@ -445,37 +487,45 @@ impl Clips {
 pub struct ClipFeed {
     clips: Arc<Clips>,
     voices: [Voice; PLAYERS.len()],
+    board: BoardFeed,
 }
 
 impl ClipFeed {
     pub fn new(clips: Arc<Clips>, sample_rate: f64) -> Self {
         Self {
             clips,
-            voices: std::array::from_fn(|_| Voice::new(RATE as f64 / sample_rate)),
+            voices: std::array::from_fn(|_| Voice::new(sample_rate)),
+            board: BoardFeed::new(sample_rate),
         }
     }
 
-    /// Calls `mix` with the samples of a block, one from each player.
-    pub fn block(
-        &mut self,
-        frames: usize,
-        mix: impl FnOnce(&mut dyn FnMut() -> [Frame; PLAYERS.len()]),
-    ) {
+    /// Calls `mix` with the samples of a block, one from each source.
+    pub fn block(&mut self, frames: usize, mix: impl FnOnce(&mut dyn FnMut() -> [Frame; SOURCES])) {
         // Held for the block, so the writer cannot free a clip that is being read.
         let clips: [_; PLAYERS.len()] = std::array::from_fn(|i| self.clips.players[i].live.load());
         for (voice, clip) in self.voices.iter_mut().zip(&clips) {
             voice.begin((***clip).as_deref(), frames);
         }
-        let voices = &mut self.voices;
-        mix(&mut || std::array::from_fn(|i| voices[i].next((**clips[i]).as_deref())));
+        let sounding = self.clips.board.sounding();
+        self.board.begin(&sounding, frames);
+        let (voices, board) = (&mut self.voices, &mut self.board);
+        mix(&mut || {
+            let mut out = [[0.0; 2]; SOURCES];
+            for ((out, voice), clip) in out.iter_mut().zip(voices.iter_mut()).zip(&clips) {
+                *out = voice.next((***clip).as_deref());
+            }
+            [out[PLAYERS.len()], out[PLAYERS.len() + 1]] = board.next(&sounding);
+            out
+        });
+        self.board.end(&sounding);
         for (voice, clip) in self.voices.iter_mut().zip(&clips) {
             voice.end((***clip).as_deref());
         }
     }
 }
 
-/// Reads one player's clip.
-struct Voice {
+/// Reads one clip.
+pub struct Voice {
     clip: u64,
     at: f64,
     /// Clip frames for each device frame. Not 1 only when the headphones cannot run at 48 kHz.
@@ -486,20 +536,23 @@ struct Voice {
     last: Frame,
     tail: Frame,
     ramp: f32,
+    /// Start again at the end, without a gap.
+    pub looping: bool,
 }
 
 impl Voice {
-    fn new(step: f64) -> Self {
+    pub fn new(sample_rate: f64) -> Self {
         Self {
             clip: 0,
             at: 0.0,
-            step,
+            step: RATE as f64 / sample_rate,
             sounding: false,
             ready: 0,
             complete: false,
             last: [0.0; 2],
             tail: [0.0; 2],
             ramp: 1.0,
+            looping: false,
         }
     }
 
@@ -511,7 +564,16 @@ impl Voice {
         }
     }
 
-    fn begin(&mut self, clip: Option<&Clip>, frames: usize) {
+    /// Nothing is playing or dying away.
+    pub fn silent(&self) -> bool {
+        !self.sounding && self.tail == [0.0; 2]
+    }
+
+    pub fn begin(&mut self, clip: Option<&Clip>, frames: usize) {
+        // Too quiet to hear. Numbers this small only shrink into ones that are slow to work with.
+        if self.tail.iter().all(|x| x.abs() < 1.0e-6) {
+            self.tail = [0.0; 2];
+        }
         let Some(clip) = clip else {
             return self.cut();
         };
@@ -520,7 +582,7 @@ impl Voice {
             self.clip = clip.id;
             self.at = clip.position.load(Ordering::Relaxed) as f64;
         }
-        (self.ready, self.complete) = clip.ready();
+        (self.ready, self.complete) = clip.sound.ready();
         let seek = clip.seek.load(Ordering::Acquire);
         if let Ok(to) = usize::try_from(seek) {
             self.cut();
@@ -552,15 +614,15 @@ impl Voice {
     }
 
     #[inline]
-    fn next(&mut self, clip: Option<&Clip>) -> Frame {
+    pub fn next(&mut self, clip: Option<&Clip>) -> Frame {
         let mut out = self.tail;
         self.tail = self.tail.map(|x| x * TAIL);
         if let Some(clip) = clip.filter(|_| self.sounding) {
             let whole = self.at as usize;
             let part = (self.at - whole as f64) as f32;
-            let now = clip.frame(whole);
+            let now = clip.sound.frame(whole);
             let then = if part > 0.0 && whole + 1 < self.ready {
-                clip.frame(whole + 1)
+                clip.sound.frame(whole + 1)
             } else {
                 now
             };
@@ -571,6 +633,10 @@ impl Voice {
             }
             self.at += self.step;
             if self.at >= self.ready as f64 {
+                if self.looping && self.complete {
+                    self.at -= self.ready as f64;
+                    return out;
+                }
                 self.at = self.ready as f64;
                 self.cut();
             }
@@ -578,7 +644,7 @@ impl Voice {
         out
     }
 
-    fn end(&mut self, clip: Option<&Clip>) {
+    pub fn end(&mut self, clip: Option<&Clip>) {
         if let Some(clip) = clip.filter(|c| c.id == self.clip) {
             clip.position.store(self.at as usize, Ordering::Release);
         }
@@ -593,14 +659,17 @@ mod tests {
     fn clips() -> Arc<Clips> {
         Arc::new(Clips {
             players: std::array::from_fn(|_| Player::new("/usr/bin/true".into())),
+            board: Board::load("/usr/bin/true".into(), None),
         })
     }
 
     fn load(clips: &Clips, frames: usize, complete: bool) -> Arc<Clip> {
-        let clip = Arc::new(Clip::new("https://x.test/a/theme.mp3?sig=secret"));
+        let clip = Arc::new(Clip::new(Arc::new(Sound::new(
+            "https://x.test/a/theme.mp3?sig=secret",
+        ))));
         let all: Vec<Frame> = (0..frames).map(|i| [i as f32 + 1.0, -1.0]).collect();
-        all.chunks(CHUNK).for_each(|c| clip.push(c.into()));
-        clip.complete.store(complete, Ordering::Release);
+        all.chunks(CHUNK).for_each(|c| clip.sound.push(c.into()));
+        clip.sound.complete.store(complete, Ordering::Release);
         let mut control = clips.players[1].control.lock().unwrap();
         clips.players[1].swap(&mut control, Some(clip.clone()));
         control.used = true;
@@ -652,10 +721,10 @@ mod tests {
     #[test]
     fn pause_seek_and_stop_do_not_click() {
         let clips = clips();
-        let clip = Arc::new(Clip::new("/a.wav"));
-        clip.push(vec![[0.5; 2]; CHUNK].into());
-        clip.push(vec![[0.5; 2]; CHUNK].into());
-        clip.complete.store(true, Ordering::Release);
+        let clip = Arc::new(Clip::new(Arc::new(Sound::new("/a.wav"))));
+        clip.sound.push(vec![[0.5; 2]; CHUNK].into());
+        clip.sound.push(vec![[0.5; 2]; CHUNK].into());
+        clip.sound.complete.store(true, Ordering::Release);
         clips.players[1].swap(&mut clips.players[1].control.lock().unwrap(), Some(clip));
         let mut feed = ClipFeed::new(clips.clone(), 48_000.0);
         let mut out = run(&mut feed, 1280);
@@ -715,7 +784,7 @@ mod tests {
             .push_back("/next.wav".into());
         clips.players[1].tick();
         let control = clips.players[1].control.lock().unwrap();
-        assert_eq!(control.clip.as_ref().unwrap().source, "/next.wav");
+        assert_eq!(control.clip.as_ref().unwrap().sound.source, "/next.wav");
     }
 
     #[test]
@@ -739,7 +808,7 @@ mod tests {
         ask(false).unwrap();
         let control = clips.players[1].control.lock().unwrap();
         assert!(control.queue.is_empty());
-        assert_eq!(control.clip.as_ref().unwrap().source, "/b.wav");
+        assert_eq!(control.clip.as_ref().unwrap().sound.source, "/b.wav");
     }
 
     #[test]

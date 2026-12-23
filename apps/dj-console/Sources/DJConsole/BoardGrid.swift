@@ -1,0 +1,142 @@
+import AppKit
+import SwiftUI
+
+/// Where tiles go when one is dragged. Squares are counted from 0, in rows.
+enum BoardLayout {
+    /// The same on every screen, so tiles stay where a co-host learned to find them.
+    static let columns = 6
+
+    /// Puts a tile on a square. Tiles in the way slide along, back towards where the drag came from in the
+    /// same row, and otherwise on to the next empty square. `cells` is the board as it was before the drag,
+    /// so a tile goes home again when the drag moves on.
+    static func move(_ file: String, to target: Int, from last: Int, in cells: [String: Int]) -> [String: Int] {
+        var next = cells
+        next[file] = nil
+        let taken = Dictionary(next.map { ($0.value, $0.key) }) { first, _ in first }
+        let cameFromLeft = last < target && last / columns == target / columns
+        for (tile, cell) in (cameFromLeft ? push(from: target, by: -1, taken) : nil) ?? push(from: target, by: 1, taken) ?? [:] {
+            next[tile] = cell
+        }
+        next[file] = target
+        return next
+    }
+
+    /// Nil when there is no room before the first square.
+    private static func push(from target: Int, by step: Int, _ taken: [Int: String]) -> [String: Int]? {
+        var moved: [String: Int] = [:]
+        var cell = target
+        while let tile = taken[cell] {
+            cell += step
+            if cell < 0 { return nil }
+            moved[tile] = cell
+        }
+        return moved
+    }
+}
+
+/// Turns squares into points and back.
+struct BoardGeometry: Equatable {
+    static let spacing = 10.0
+    static let height = 116.0
+    /// Below this the board scrolls sideways.
+    static let minimumWidth = 96.0
+
+    var tile: CGSize
+
+    init(width: Double) {
+        let columns = Double(BoardLayout.columns)
+        let share = (width - Self.spacing * (columns - 1)) / columns
+        tile = CGSize(width: max(share.rounded(.down), Self.minimumWidth), height: Self.height)
+    }
+
+    func frame(_ cell: Int) -> CGRect {
+        CGRect(origin: CGPoint(
+            x: Double(cell % BoardLayout.columns) * (tile.width + Self.spacing),
+            y: Double(cell / BoardLayout.columns) * (tile.height + Self.spacing)
+        ), size: tile)
+    }
+
+    /// The square nearest to a point.
+    func nearest(_ point: CGPoint) -> Int {
+        let column = Int(max(point.x + Self.spacing / 2, 0) / (tile.width + Self.spacing))
+        let row = Int(max(point.y + Self.spacing / 2, 0) / (tile.height + Self.spacing))
+        return row * BoardLayout.columns + min(column, BoardLayout.columns - 1)
+    }
+
+    func size(rows: Int) -> CGSize {
+        let last = frame(max(rows, 1) * BoardLayout.columns - 1)
+        return CGSize(width: last.maxX, height: last.maxY)
+    }
+
+    /// Rows that fit in a height.
+    func rows(in height: Double) -> Int { Int((height + Self.spacing) / (tile.height + Self.spacing)) }
+}
+
+/// The mouse and keyboard over the board while editing. AppKit gives every move in order, keeps scrolling at
+/// the edges, and says when Shift or Command is down.
+struct BoardMouse: NSViewRepresentable {
+    enum Key { case delete, selectAll, escape }
+
+    var down: (CGPoint) -> Void
+    var dragged: (CGPoint) -> Void
+    /// True when Shift or Command was held.
+    var up: (CGPoint, Bool) -> Void
+    var key: (Key) -> Void
+
+    func makeNSView(context: Context) -> MouseView { MouseView() }
+    func updateNSView(_ view: MouseView, context: Context) { view.actions = self }
+
+    final class MouseView: NSView {
+        var actions: BoardMouse?
+        private var start: CGPoint?
+        private var moved = false
+
+        override var isFlipped: Bool { true }
+        override var acceptsFirstResponder: Bool { true }
+
+        /// Right-clicks go through to the tile's own menu.
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            let event = NSApp.currentEvent
+            let isMenu = event?.type == .rightMouseDown || (event?.type == .leftMouseDown && event?.modifierFlags.contains(.control) == true)
+            return isMenu ? nil : super.hitTest(point)
+        }
+
+        private func point(_ event: NSEvent) -> CGPoint { convert(event.locationInWindow, from: nil) }
+
+        override func mouseDown(with event: NSEvent) {
+            window?.makeFirstResponder(self)
+            start = point(event)
+            moved = false
+            actions?.down(point(event))
+        }
+
+        override func mouseDragged(with event: NSEvent) {
+            guard let start else { return }
+            let now = point(event)
+            // A hand is never quite still during a click.
+            if !moved, hypot(now.x - start.x, now.y - start.y) < 4 { return }
+            moved = true
+            autoscroll(with: event)
+            actions?.dragged(point(event))
+        }
+
+        override func mouseUp(with event: NSEvent) {
+            guard start != nil else { return }
+            start = nil
+            actions?.up(point(event), !event.modifierFlags.isDisjoint(with: [.command, .shift]))
+        }
+
+        override func keyDown(with event: NSEvent) {
+            switch event.keyCode {
+            case 51, 117: actions?.key(.delete)
+            case 53:
+                // The rest of a cancelled drag is ignored.
+                start = nil
+                actions?.key(.escape)
+            default: super.keyDown(with: event)
+            }
+        }
+
+        override func selectAll(_ sender: Any?) { actions?.key(.selectAll) }
+    }
+}

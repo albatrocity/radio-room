@@ -1,7 +1,7 @@
 # 0281. Simple mode audio engine as its own process
 
 **Date:** 2026-12-22
-**Status:** Partially superseded by [0284](0284-hardware-mixer-mode-and-tap-device.md) (the taps have a device of their own)
+**Status:** Partially superseded by [0284](0284-hardware-mixer-mode-and-tap-device.md) (the taps have a device of their own) and [0287](0287-soundboard-remote-on-the-network.md) (the soundboard page is on the network)
 
 ## Context
 
