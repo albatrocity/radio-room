@@ -2,6 +2,14 @@ import XCTest
 @testable import DJConsole
 
 final class ServiceTests: XCTestCase {
+    @MainActor
+    func testTheRoomLoadsOnceForEachRoomAndPerson() {
+        let page = RoomWebView.Coordinator()
+        let (a, b) = (URL(string: "http://web.test/rooms/a")!, URL(string: "http://web.test/rooms/b")!)
+        let asks = [(a, "me"), (a, "me"), (b, "me"), (b, "me"), (b, "you"), (a, "you")]
+        XCTAssertEqual(asks.map { page.needsLoad($0.0, userId: $0.1) }, [true, false, true, false, true, true])
+    }
+
     func testSignInChallengeIsTheHashTheServerChecks() {
         // sha256("abc"), as consoleAuthController computes it.
         XCTAssertEqual(

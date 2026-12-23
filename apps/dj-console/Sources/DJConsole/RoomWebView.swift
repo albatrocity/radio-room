@@ -12,21 +12,15 @@ struct RoomWebView: NSViewRepresentable {
         config.websiteDataStore = .default()
         let view = WKWebView(frame: .zero, configuration: config)
         view.navigationDelegate = context.coordinator
-        context.coordinator.parent = self
-        injectSession(into: view)
         return view
     }
 
     func updateNSView(_ view: WKWebView, context: Context) {
-        context.coordinator.parent = self
-        if view.url != url || context.coordinator.userId != userId {
-            context.coordinator.userId = userId
-            injectSession(into: view)
-        }
+        if context.coordinator.needsLoad(url, userId: userId) { injectSession(into: view) }
     }
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(parent: self)
+        Coordinator()
     }
 
     private func injectSession(into view: WKWebView) {
@@ -55,11 +49,19 @@ struct RoomWebView: NSViewRepresentable {
     }
 
     final class Coordinator: NSObject, WKNavigationDelegate {
-        var parent: RoomWebView
-        var userId: String
-        init(parent: RoomWebView) {
-            self.parent = parent
-            self.userId = parent.userId
+        private var asked: (url: URL, userId: String)?
+
+        /// True for another room or another person. The page may change its own address, so what it shows
+        /// now says nothing. Comparing with that reloaded the room when the co-host changed pages.
+        func needsLoad(_ url: URL, userId: String) -> Bool {
+            if let asked, asked == (url, userId) { return false }
+            asked = (url, userId)
+            return true
+        }
+
+        func webView(_ view: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+            // A room that never opened is tried again on the next update. One that is open is left alone.
+            if view.url == nil, (error as NSError).code != NSURLErrorCancelled { asked = nil }
         }
     }
 }
