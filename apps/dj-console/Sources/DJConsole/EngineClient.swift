@@ -18,6 +18,7 @@ struct EngineStatus: Decodable, Equatable {
     /// A player for clips Bridge sends, such as speech or a segment theme.
     struct Clip: Decodable, Equatable {
         var gain: Double
+        var mute: Bool
         var duckAudio: Bool
         var state: String
         /// Why the last one did not play.
@@ -37,6 +38,26 @@ struct EngineStatus: Decodable, Equatable {
         var ratio: Double
         var kneeDb: Double
         var lowCutHz: Double
+
+        /// The engine's defaults (`show_defaults` in compressor.rs), for resetting one control.
+        static let normal = Ducking(
+            enabled: true, thresholdDb: -31.5, maxReductionDb: 40, releaseMs: 1714,
+            attackMs: 2.9, ratio: 100, kneeDb: 6, lowCutHz: 80
+        )
+
+        /// How far the music drops when the sidechain is this loud. Matches compressor.rs.
+        func reduction(at level: Double) -> Double {
+            let over = level - thresholdDb
+            let above: Double
+            if over <= -kneeDb / 2 {
+                above = 0
+            } else if over >= kneeDb / 2 {
+                above = over
+            } else {
+                above = pow(over + kneeDb / 2, 2) / (2 * kneeDb)
+            }
+            return min(above * (1 - 1 / max(ratio, 1)), maxReductionDb)
+        }
     }
 
     /// How loud the broadcast and recordings are.
@@ -45,6 +66,8 @@ struct EngineStatus: Decodable, Equatable {
         /// The mix is raised until this level lands on the ceiling.
         var thresholdDb: Double
         var ceilingDb: Double
+
+        static let normal = Loudness(maximize: false, thresholdDb: -3.3, ceilingDb: -0.6)
 
         var raisedDb: Double { ceilingDb - thresholdDb }
     }
@@ -93,6 +116,7 @@ struct EngineStatus: Decodable, Equatable {
     var programmeGain: Double
     var strips: [Strip]
     /// The rest is nil from an engine that is older than this app.
+    var programmeMute: Bool?
     var ducking: Ducking?
     var loudness: Loudness?
     /// Samples in one audio block, as chosen, and what the device settled on.
@@ -120,6 +144,12 @@ struct EngineStatus: Decodable, Equatable {
     var broadcast: Broadcast?
 }
 
+enum MeterID: Hashable {
+    case music, master
+    case mic(Int)
+    case clip(String)
+}
+
 struct EngineLevels: Decodable, Equatable {
     var programmeDb = EngineLevels.silent
     var airDb = EngineLevels.silent
@@ -131,6 +161,15 @@ struct EngineLevels: Decodable, Equatable {
     var clips: [String: Double]?
 
     var limited: Double { limitedDb ?? 0 }
+
+    subscript(meter: MeterID) -> Double {
+        switch meter {
+        case .music: programmeDb
+        case .master: airDb
+        case .mic(let strip): strips.indices.contains(strip) ? strips[strip] : Self.silent
+        case .clip(let player): clips?[player] ?? Self.silent
+        }
+    }
 
     static let silent = -120.0
 }

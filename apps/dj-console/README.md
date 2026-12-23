@@ -40,7 +40,7 @@ Setup has three steps:
 | --- | --- |
 | Show (⌘1) | Current track and any check that is failing |
 | Soundboard (⌘2) | Your own sounds, on pages of tiles |
-| Mixer (⌘3) | Going live, headphones, mics, music, ducking, loudness, speech, soundboard level, voicemail, themes, and recording |
+| Mixer (⌘3) | Going live, recording, a channel strip for each source, the ducker and maximizer, and audio setup |
 | Checks (⌘4) | Bridge, local library, audio, and accounts |
 | Room menu (toolbar) | Lobby listing, open in browser, link Bridge again, switch or delete the room |
 | Room View (toolbar) | The room beside the current page. This Mac counts as a listener while it is open |
@@ -64,19 +64,27 @@ The app mixes mics, music, speech, voicemail, and segment themes to your headpho
 
 New mics start muted. Choose your headphones before turning one on, because an open mic beside the Mac's speakers feeds back.
 
-Recordings go to `~/Music/Listening Room` unless you choose another folder on the Mixer page. They are CAF files, which QuickTime Player opens. An hour takes about 1 GB. A red timer in the toolbar shows on every page while recording.
+Recordings go to `~/Music/Listening Room` unless you choose another folder in the mixer's setup. They are CAF files, which QuickTime Player opens. An hour takes about 1 GB. A red timer in the toolbar shows on every page while recording.
 
-**Hardware mixer.** Turn on **Use a hardware mixer** on the Mixer page if a desk makes your mix. Choose the interface, the outputs that carry music to the desk, and the inputs its mix comes back on. Only that mix is broadcast and recorded. Add each mic's input to duck the music. Listen on the desk. Keep the Mac's own sound output (System Settings → Sound) on a stereo device, or music arrives too quiet ([ADR 0284](../../docs/adrs/0284-hardware-mixer-mode-and-tap-device.md)).
+**Mixer page.** Each source has a channel strip with a fader, a peak meter, and mute. Strips are columns when they fit and rows in a narrow pane, such as beside the room. Meters are after the fader.
 
-**Ducking.** Set the threshold, the most the music may drop, and how slowly it recovers on the Mixer page. Changes glide, so you can make them on air.
+- Drag a fader or knob. Hold Shift for fine steps, double-click to reset, or click its number to type one.
+- **Duck** sends a strip to the ducker's sidechain. The headphones button is a mic's monitor.
+- **Ducker** on Music and **Maximizer** on Master open their settings below the strips.
+- The number beside a level is its highest peak. Click it to clear it.
+- The gear button opens devices, buffer, hardware mixer, station, and recording folder.
 
-**Loudness.** **Maximize** raises the broadcast and recordings to the level of a normal stream, using the same threshold and ceiling as a maximizer plug-in. The page shows how much it is limiting, and the loudness in LUFS. When it is off, the mixer only stops peaks above -1 dB ([ADR 0285](../../docs/adrs/0285-built-in-maximizer-instead-of-plug-ins.md)).
+**Hardware mixer.** Turn on **Use a hardware mixer** in the mixer's setup if a desk makes your mix. Choose the interface, the outputs that carry music to the desk, and the inputs its mix comes back on. Only that mix is broadcast and recorded. Add each mic's input to duck the music. Listen on the desk. Keep the Mac's own sound output (System Settings → Sound) on a stereo device, or music arrives too quiet ([ADR 0284](../../docs/adrs/0284-hardware-mixer-mode-and-tap-device.md)).
+
+**Ducking.** The ducker has the usual compressor controls. Range is the most the music may drop. Changes glide, so you can make them on air.
+
+**Loudness.** The maximizer raises the broadcast and recordings to the level of a normal stream, using the same threshold and ceiling as a maximizer plug-in. The master strip shows how much it is limiting, and the loudness in LUFS. When it is off, the mixer only stops peaks above -1 dB ([ADR 0285](../../docs/adrs/0285-built-in-maximizer-instead-of-plug-ins.md)).
 
 **Soundboard.** Drag audio files onto the Soundboard page. The app keeps its own copies. Press a tile to play it and again to stop it, or press ⌘. on any page to stop every sound. Sets are pages of tiles: **+** adds one, right-click a set to rename, move, or delete it, and ⌥⌘1 to ⌥⌘9 switch between them. A green dot marks a set that is playing. Turn on **Edit** to change tiles without playing them. Click one to set its emoji, name, color, set, level, ducking, and whether it plays once, in a loop, or while held. Drag one to any square: empty squares stay empty, and tiles in the way move over. Select several with ⌘-click, ⌘A, or by dragging across empty space, then change or remove them together. Choose **Remote** to play tiles from phones and other computers on your network: turn it on, then scan the code or open the address. There is no password, so leave it off on a network you share with strangers ([ADR 0287](../../docs/adrs/0287-soundboard-remote-on-the-network.md)). Farrago sets are not imported ([ADR 0286](../../docs/adrs/0286-built-in-soundboard.md)).
 
 **Delay.** A smaller **Buffer** lets you hear yourself sooner, and risks dropouts. The page shows the delay and counts dropouts.
 
-To go on air, choose **Set Up…** under On Air on the Mixer page and enter the Shoutcast server, port, and source password. The password is kept in this Mac's Keychain. **Go Live** then connects and starts a recording ([ADR 0283](../../docs/adrs/0283-going-live-from-the-audio-engine.md)).
+To go on air, choose **Set Up…** under Station in the mixer's setup and enter the Shoutcast server, port, and source password. The password is kept in this Mac's Keychain. **Go Live** then connects and starts a recording ([ADR 0283](../../docs/adrs/0283-going-live-from-the-audio-engine.md)).
 
 - If someone is already on air on the station, the app asks before it tries.
 - After a lost connection the app reconnects by itself. The toolbar turns orange, and the Dock icon bounces if you are in another app.

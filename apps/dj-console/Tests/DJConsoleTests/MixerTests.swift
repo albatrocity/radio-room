@@ -22,9 +22,9 @@ private final class FakeEngine: URLProtocol {
             "running": true, "fault": NSNull(), "monitorDevice": "Speakers", "micDevice": "Scarlett",
             "micPermission": "allowed", "micChannels": 4, "sampleRate": 48000.0, "tappedProcesses": 1,
             "bufferFrames": 128, "desk": false, "deskInterface": "", "deskOutput": 1, "deskReturn": 0, "playerChannels": 2,
-            "programmeSilent": false, "monitor": "", "mic": "scarlett", "programmeGain": 1.0, "strips": strips,
+            "programmeSilent": false, "monitor": "", "mic": "scarlett", "programmeGain": 1.0, "programmeMute": false, "strips": strips,
             "clips": ["speech", "ducked", "dry"].reduce(into: [String: Any]()) {
-                $0[$1] = ["gain": 1.0, "duckAudio": $1 != "dry", "state": "playing", "problem": NSNull()] as [String: Any]
+                $0[$1] = ["gain": 1.0, "mute": false, "duckAudio": $1 != "dry", "state": "playing", "problem": NSNull()] as [String: Any]
             },
             "recording": ["active": false, "file": NSNull(), "seconds": 0.0, "problem": NSNull()] as [String: Any],
             "broadcast": broadcast("off"),
@@ -230,13 +230,93 @@ final class MixerTests: XCTestCase {
 
     func testGainInDecibels() {
         XCTAssertEqual(GainScale.gain(db: 0), 1)
-        XCTAssertEqual(GainScale.gain(db: -40), 0, "the bottom of the slider is off")
-        XCTAssertEqual(GainScale.db(gain: 0), -40)
+        XCTAssertEqual(GainScale.gain(db: -60), 0, "the bottom of the fader is off")
+        XCTAssertEqual(GainScale.db(gain: 0), -60)
         XCTAssertEqual(GainScale.db(gain: GainScale.gain(db: -12.5)), -12.5, accuracy: 0.001)
         XCTAssertLessThanOrEqual(GainScale.gain(db: 12), 4, "the engine's limit")
-        XCTAssertEqual(GainScale.label(db: -0.1), "0.0 dB")
-        XCTAssertEqual(GainScale.label(db: 6), "+6.0 dB")
-        XCTAssertEqual(GainScale.label(db: -40), "Off")
+        XCTAssertEqual(GainScale.label(db: -0.1), "-0.1")
+        XCTAssertEqual(GainScale.label(db: -0.01), "0.0")
+        XCTAssertEqual(GainScale.label(db: 6), "+6.0")
+        XCTAssertEqual(GainScale.label(db: -60), "-∞")
+    }
+
+    func testTheFaderGivesTheUsefulLevelsMostOfItsTravel() {
+        XCTAssertEqual([-60, 0, 12].map(GainScale.position), [0, 0.78, 1])
+        for db in stride(from: -60.0, through: 12, by: 0.7) {
+            XCTAssertEqual(GainScale.db(position: GainScale.position(db: db)), db, accuracy: 0.001)
+        }
+        XCTAssertEqual(GainScale.position(db: -120), 0)
+        XCTAssertEqual(GainScale.db(position: 2), 12)
+    }
+
+    func testTypedValues() {
+        let typed = ["-6": -6, "+1.5 dB": 1.5, "−3,5": -3.5, ".5": 0.5, "80 Hz": 80, "4:1": 4, "-inf": -Double.infinity]
+        for (text, number) in typed { XCTAssertEqual(NumberField.number(text), number, text) }
+        XCTAssertNil(NumberField.number("loud"))
+        XCTAssertEqual(GainScale.gain(db: -.infinity), 0)
+        XCTAssertEqual(["1.7 s", "250", "2.9 ms"].map(Parameter.milliseconds), [1700, 250, 2.9])
+    }
+
+    func testKnobsKeepToTheirRange() {
+        let attack = Parameter(title: "Attack", range: 0.1...200, step: 0.1, normal: 2.9, isLog: true) { "\($0)" }
+        XCTAssertEqual(attack.value(at: 0), 0.1, accuracy: 0.001)
+        XCTAssertEqual(attack.value(at: 1), 200, accuracy: 0.001)
+        XCTAssertEqual(attack.value(at: attack.position(2.9)), 2.9, accuracy: 0.001)
+        XCTAssertEqual(attack.rounded(900), 200)
+    }
+
+    func testPeaksHoldThenFallButTheHighestStaysUntilCleared() {
+        let levels = MixerLevels()
+        let start = Date()
+        func play(_ db: Double, after seconds: Double) {
+            var next = EngineLevels()
+            next.strips = [db]
+            levels.update(next, at: start.addingTimeInterval(seconds))
+        }
+        play(-3, after: 0)
+        play(-30, after: 1)
+        XCTAssertEqual(levels.peaks[.mic(0)]?.line, -3)
+        play(-30, after: 2)
+        XCTAssertEqual(levels.peaks[.mic(0)]?.line, -30)
+        XCTAssertEqual(levels.peaks[.mic(0)]?.top, -3)
+        levels.clearPeaks()
+        play(-30, after: 2.1)
+        XCTAssertEqual(levels.peaks[.mic(0)]?.top, -30)
+    }
+
+    /// The same numbers as `soft_knee_gain_reduction_db` in compressor.rs.
+    func testTheDuckersCurveMatchesTheEngine() {
+        var ducking = EngineStatus.Ducking.normal
+        XCTAssertEqual(ducking.reduction(at: -60), 0)
+        XCTAssertEqual(ducking.reduction(at: -31.5), 0.7425, accuracy: 0.0001)
+        XCTAssertEqual(ducking.reduction(at: -11.5), 19.8, accuracy: 0.0001)
+        ducking.maxReductionDb = 12
+        ducking.kneeDb = 0
+        XCTAssertEqual(ducking.reduction(at: -11.5), 12)
+        XCTAssertEqual(ducking.reduction(at: -31.5), 0)
+    }
+
+    func testMusicAndClipsCanBeMuted() async throws {
+        let mixer = await openMixer()
+        mixer.setMusicMute(true)
+        mixer.setClipMute("speech", true)
+        XCTAssertEqual(mixer.status?.programmeMute, true, "shown at once")
+        try await settle {
+            FakeEngine.state["programmeMute"] as? Bool == true
+                && (FakeEngine.state["clips"] as! [String: [String: Any]])["speech"]!["mute"] as? Bool == true
+        }
+        XCTAssertEqual(FakeEngine.state["programmeGain"] as? Double, 1, "its level is kept")
+    }
+
+    func testProblemsSayWhereToFixThem() async {
+        let mixer = await openMixer()
+        XCTAssertEqual(mixer.problems(recordingSpace: 9000).map(\.fix), [.setup], "only the speakers")
+        FakeEngine.state["monitorDevice"] = "Scarlett"
+        FakeEngine.state["micPermission"] = "denied"
+        FakeEngine.state["dropouts"] = 2
+        await mixer.refresh()
+        XCTAssertEqual(mixer.problems(recordingSpace: 60).map(\.fix), [.setup, .privacy("Privacy_Microphone"), .setup])
+        XCTAssertEqual(mixer.sidechain, "Mic 1, Speech, VM + Themes")
     }
 
     func testChecksNameWhatIsMissing() async {

@@ -463,6 +463,7 @@ The process ID and the visible-window setting use private WebKit calls. Both exi
 
 - Setup asks for a mic, headphones, and server login, and runs the pre-show check.
 - Time on air on the mixer page. The basic page was built in Stage 1 and clip levels in Stage 3.
+- Mixer page as a console, for people who know DAWs. **Built:** channel strips (columns, or rows beside the room), the ducker and maximizer as inserts, and audio setup in its own sheet. Music can be muted. There is no solo, because it would change what listeners hear.
 
 **Done when** a co-host who has never seen the app gets to a recorded rehearsal using only the app.
 

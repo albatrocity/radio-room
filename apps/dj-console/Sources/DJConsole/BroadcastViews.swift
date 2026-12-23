@@ -1,40 +1,47 @@
 import SwiftUI
 
-/// The top of the Mixer page: going live, and how it is going.
-struct OnAirSection: View {
+/// The top of the Mixer page: on air, recording, and the devices in use.
+struct TransportBar: View {
     @EnvironmentObject var model: AppModel
     @ObservedObject var mixer: MixerModel
-    let broadcast: EngineStatus.Broadcast
+    let status: EngineStatus
+    let openSetup: () -> Void
     @State private var confirmingEnd = false
 
+    private var broadcast: EngineStatus.Broadcast? { status.broadcast }
+
     var body: some View {
-        Section {
-            LabeledContent {
-                button
-            } label: {
-                if broadcast.isOn {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                if let broadcast { air(broadcast) }
+                record
+                Spacer(minLength: 0)
+                ViewThatFits(in: .horizontal) {
+                    setup(engineLabel)
+                    setup(nil)
+                }
+            }
+            if let broadcast, broadcast.isOn {
+                HStack(spacing: 12) {
                     OnAirLabel(broadcast: broadcast)
-                } else {
-                    Text(model.goingLive ? "Connecting…" : "Off air")
+                    Label(broadcast.listeners.map(String.init) ?? "—", systemImage: "person.2.fill")
+                        .monospacedDigit()
+                        .help("Listeners")
+                        .accessibilityLabel("Listeners")
+                        .accessibilityValue(broadcast.listeners.map(String.init) ?? "Not known")
+                    Label(broadcast.title.ifEmpty("No title sent yet"), systemImage: "music.note")
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .foregroundStyle(.secondary)
+                        .help("The title listeners see")
                 }
+                .font(.callout)
             }
-            ForEach(broadcast.problems, id: \.self) { Warning($0) }
-            if broadcast.isOn {
-                LabeledContent("Listeners", value: broadcast.listeners.map(String.init) ?? "—")
-                LabeledContent("Title sent", value: broadcast.title.ifEmpty("None yet"))
-            }
-            LabeledContent("Station") {
-                HStack {
-                    Text(model.config.stationAddress.ifEmpty("Not set up")).foregroundStyle(.secondary)
-                    Button(model.station == nil ? "Set Up…" : "Change…") { model.editingStation = true }
-                        .disabled(broadcast.isOn || model.goingLive)
-                }
-            }
-        } header: {
-            Text("On Air")
-        } footer: {
-            if !broadcast.isOn { Footnote("Going live also starts a recording.") }
         }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.bar)
         .confirmationDialog("End the broadcast?", isPresented: $confirmingEnd) {
             Button("End Broadcast", role: .destructive) { Task { await model.endBroadcast() } }
             Button("Cancel", role: .cancel) {}
@@ -56,15 +63,54 @@ struct OnAirSection: View {
     }
 
     @ViewBuilder
-    private var button: some View {
+    private func air(_ broadcast: EngineStatus.Broadcast) -> some View {
         if broadcast.isOn {
             Button("End Broadcast…", systemImage: "stop.fill") { confirmingEnd = true }
         } else {
-            Button("Go Live", systemImage: "dot.radiowaves.left.and.right") { Task { await model.goLive() } }
-                .buttonStyle(.borderedProminent)
-                .tint(.red)
-                .disabled(model.goingLive || model.busy || mixer.status?.running != true)
+            Button(model.goingLive ? "Connecting…" : "Go Live", systemImage: "dot.radiowaves.left.and.right") {
+                Task { await model.goLive() }
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(.red)
+            .disabled(model.goingLive || model.busy || !status.running)
+            .help("Goes on air, and starts a recording")
         }
+    }
+
+    private var record: some View {
+        let recording = status.recording
+        return Button { Task { await model.toggleRecording() } } label: {
+            Label(
+                recording.active ? RecordingSpace.clock(recording.seconds) : "Record",
+                systemImage: recording.active ? "stop.fill" : "record.circle.fill"
+            )
+            .monospacedDigit()
+            .foregroundStyle(recording.active ? .red : .primary)
+        }
+        .disabled(!recording.active && !status.running)
+        .help(recording.active ? "Stop recording" : "Record the master")
+        .accessibilityLabel(recording.active ? "Stop Recording" : "Record")
+    }
+
+    private func setup(_ label: String?) -> some View {
+        Button(action: openSetup) {
+            HStack(spacing: 6) {
+                if let label { Text(label).monospacedDigit().lineLimit(1) }
+                Image(systemName: "gearshape")
+            }
+        }
+        .help("Audio devices, buffer, hardware mixer, station, and recording folder")
+        .accessibilityLabel("Mixer Setup")
+        .accessibilityValue(label ?? "")
+    }
+
+    /// Such as "Scarlett 4i4 · 128 · 5.3 ms".
+    private var engineLabel: String {
+        guard status.running else { return "Audio stopped" }
+        var parts = [mixer.usesDesk ? mixer.deskDevice?.name ?? "No interface" : status.monitorDevice ?? "No headphones"]
+        if let used = status.bufferInUse ?? status.bufferFrames { parts.append("\(used)") }
+        if let ms = status.latencyMs { parts.append(String(format: "%.1f ms", ms)) }
+        return parts.joined(separator: " · ")
     }
 }
 
@@ -82,7 +128,7 @@ struct OnAirLabel: View {
     }
 }
 
-private struct StationSheet: View {
+struct StationSheet: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @State var address: String

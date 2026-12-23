@@ -161,6 +161,7 @@ pub struct Settings {
     /// Device name or UID. Empty follows the Mac's default input.
     pub mic: String,
     pub programme_gain: f32,
+    pub programme_mute: bool,
     pub strips: Vec<StripSettings>,
     /// In the order of `clips::PLAYERS`. Their `input` is not used.
     pub clips: Vec<StripSettings>,
@@ -199,6 +200,7 @@ impl Default for Settings {
             monitor: String::new(),
             mic: String::new(),
             programme_gain: 1.0,
+            programme_mute: false,
             strips,
             clips: (0..PLAYERS.len()).map(default_clip).collect(),
             board: StripSettings::default(),
@@ -269,7 +271,11 @@ impl Settings {
         let mut params = MixerParams {
             limiter_threshold_db,
             limiter_ceiling_db,
-            programme_gain: self.programme_gain,
+            programme_gain: if self.programme_mute {
+                0.0
+            } else {
+                self.programme_gain
+            },
             compressor: self.ducking.params(),
             ..MixerParams::default()
         };
@@ -424,6 +430,21 @@ mod tests {
         let settings = controls.settings();
         assert_eq!(settings.programme_gain, MAX_GAIN);
         assert_eq!(settings.strips[0].gain, 1.0);
+    }
+
+    #[test]
+    fn muted_music_keeps_its_level_for_later() {
+        let controls = Controls::load(None);
+        let mute = |on: bool| {
+            controls
+                .update(true, |s| {
+                    s.programme_gain = 0.5;
+                    s.programme_mute = on;
+                })
+                .expect("it can change on air");
+            controls.params.load().programme_gain
+        };
+        assert_eq!((mute(true), mute(false)), (0.0, 0.5));
     }
 
     #[test]

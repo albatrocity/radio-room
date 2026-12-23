@@ -1,10 +1,44 @@
 import Foundation
 
-/// Levels change ten times a second, so they are apart from the rest of the mixer. Otherwise every
-/// update would redraw the pickers and sliders too.
+/// The highest level on one meter.
+struct PeakHold: Equatable {
+    /// How long the line on the meter stays up.
+    static let hold: TimeInterval = 1.5
+
+    /// Since it was last cleared.
+    private(set) var top = EngineLevels.silent
+    /// The line on the meter.
+    private(set) var line = EngineLevels.silent
+    private var since = Date.distantPast
+
+    mutating func add(_ db: Double, at time: Date) {
+        top = max(top, db)
+        if db > line || (db < line && time.timeIntervalSince(since) > Self.hold) {
+            line = db
+            since = time
+        }
+    }
+
+    mutating func clear() { top = EngineLevels.silent }
+}
+
+/// Levels change many times a second, so they are apart from the rest of the mixer. Otherwise every
+/// update would redraw the menus and faders too.
 @MainActor
 final class MixerLevels: ObservableObject {
-    @Published var now = EngineLevels()
+    @Published private(set) var now = EngineLevels()
+    @Published private(set) var peaks: [MeterID: PeakHold] = [:]
+
+    func update(_ next: EngineLevels, at time: Date = Date()) {
+        if next != now { now = next }
+        let meters = [.music, .master] + next.strips.indices.map(MeterID.mic) + (next.clips ?? [:]).keys.map(MeterID.clip)
+        var held = peaks
+        for meter in meters { held[meter, default: PeakHold()].add(next[meter], at: time) }
+        if held != peaks { peaks = held }
+    }
+
+    func clearPeak(_ meter: MeterID) { peaks[meter]?.clear() }
+    func clearPeaks() { for meter in peaks.keys { clearPeak(meter) } }
 }
 
 /// The Mixer page's copy of the engine's state. The engine owns the settings and saves them.
@@ -31,10 +65,10 @@ final class MixerModel: ObservableObject {
     func watch() async {
         var tick = 0
         while !Task.isCancelled {
-            if tick % 10 == 0 { await refresh() }
-            if status != nil, let next = try? await client.levels(), next != levels.now { levels.now = next }
+            if tick % 20 == 0 { await refresh() }
+            if status != nil, let next = try? await client.levels() { levels.update(next) }
             tick += 1
-            try? await Task.sleep(nanoseconds: 100_000_000)
+            try? await Task.sleep(nanoseconds: 50_000_000)
         }
     }
 
@@ -44,7 +78,7 @@ final class MixerModel: ObservableObject {
         if let found = try? await client.devices(), found != devices { devices = found }
         guard before == changes, !sending, !Task.isCancelled else { return }
         if next != status { status = next }
-        if next == nil { levels.now = EngineLevels() }
+        if next == nil { levels.update(EngineLevels()) }
     }
 
     // MARK: Recording
@@ -98,6 +132,7 @@ final class MixerModel: ObservableObject {
     func setMonitor(_ uid: String) { change("/api/config", ["monitor": uid]) { $0.monitor = uid } }
     func setMic(_ uid: String) { change("/api/config", ["mic": uid]) { $0.mic = uid } }
     func setMusicGain(_ gain: Double) { change("/api/config", ["programmeGain": gain]) { $0.programmeGain = gain } }
+    func setMusicMute(_ on: Bool) { change("/api/config", ["programmeMute": on]) { $0.programmeMute = on } }
 
     func setBuffer(_ frames: Int) { change("/api/config", ["bufferFrames": frames]) { $0.bufferFrames = frames } }
     func setDesk(_ on: Bool) { change("/api/config", ["desk": on]) { $0.desk = on } }
@@ -130,6 +165,7 @@ final class MixerModel: ObservableObject {
     func setInput(_ strip: Int, _ input: Int) { changeStrip(strip, ["input": input]) { $0.input = input } }
 
     func setClipGain(_ player: String, _ gain: Double) { changeClip(player, ["gain": gain]) { $0.gain = gain } }
+    func setClipMute(_ player: String, _ on: Bool) { changeClip(player, ["mute": on]) { $0.mute = on } }
     func setClipDucks(_ player: String, _ on: Bool) { changeClip(player, ["duckAudio": on]) { $0.duckAudio = on } }
 
     private func changeClip(_ player: String, _ body: [String: Any], _ apply: (inout EngineStatus.Clip) -> Void) {
@@ -270,9 +306,27 @@ final class MixerModel: ObservableObject {
 
 /// The engine stores gain as a multiplier. People set it in dB.
 enum GainScale {
-    static let range = -40.0...12.0
+    static let range = -60.0...12.0
 
-    /// The bottom of the slider is off, not -40 dB.
+    /// A fader's travel, bottom to top. The levels people mix at get most of it. Meters share it, so
+    /// one scale serves both.
+    private static let travel: [(db: Double, position: Double)] = [(-60, 0), (-40, 0.14), (-20, 0.4), (0, 0.78), (12, 1)]
+
+    static func position(db: Double) -> Double {
+        let db = min(max(db, range.lowerBound), range.upperBound)
+        let i = travel.dropFirst().firstIndex { db <= $0.db }!
+        let (from, to) = (travel[i - 1], travel[i])
+        return from.position + (db - from.db) / (to.db - from.db) * (to.position - from.position)
+    }
+
+    static func db(position: Double) -> Double {
+        let position = min(max(position, 0), 1)
+        let i = travel.dropFirst().firstIndex { position <= $0.position }!
+        let (from, to) = (travel[i - 1], travel[i])
+        return from.db + (position - from.position) / (to.position - from.position) * (to.db - from.db)
+    }
+
+    /// The bottom of the fader is off, not -60 dB.
     static func gain(db: Double) -> Double {
         db <= range.lowerBound ? 0 : pow(10, min(db, range.upperBound) / 20)
     }
@@ -282,9 +336,9 @@ enum GainScale {
     }
 
     static func label(db: Double) -> String {
-        if db <= range.lowerBound { return "Off" }
-        let rounded = (db * 2).rounded() / 2
-        return String(format: rounded > 0 ? "+%.1f dB" : "%.1f dB", rounded == 0 ? 0 : rounded)
+        if db <= range.lowerBound { return "-∞" }
+        let rounded = (db * 10).rounded() / 10
+        return String(format: rounded > 0 ? "+%.1f" : "%.1f", rounded == 0 ? 0 : rounded)
     }
 }
 

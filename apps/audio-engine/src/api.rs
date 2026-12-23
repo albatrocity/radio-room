@@ -108,6 +108,7 @@ struct StatusBody {
     monitor: String,
     mic: String,
     programme_gain: f32,
+    programme_mute: bool,
     ducking: Ducking,
     loudness: Loudness,
     buffer_frames: u32,
@@ -218,6 +219,7 @@ fn status(state: &ApiState) -> StatusBody {
         monitor: settings.monitor,
         mic: settings.mic,
         programme_gain: settings.programme_gain,
+        programme_mute: settings.programme_mute,
         ducking: settings.ducking,
         loudness: settings.loudness,
         buffer_frames: settings.buffer_frames,
@@ -276,6 +278,7 @@ struct ConfigChange {
     monitor: Option<String>,
     mic: Option<String>,
     programme_gain: Option<f32>,
+    programme_mute: Option<bool>,
     buffer_frames: Option<u32>,
     desk: Option<bool>,
     desk_interface: Option<String>,
@@ -297,6 +300,7 @@ async fn put_config(State(state): State<ApiState>, Json(change): Json<ConfigChan
         set(&mut s.monitor, change.monitor);
         set(&mut s.mic, change.mic);
         set(&mut s.programme_gain, change.programme_gain);
+        set(&mut s.programme_mute, change.programme_mute);
         set(&mut s.buffer_frames, change.buffer_frames);
         set(&mut s.desk, change.desk);
         set(&mut s.desk_interface, change.desk_interface);
