@@ -16,7 +16,7 @@ In Advanced mode, Audio Hijack encodes the show and sends it to a Shoutcast 2 se
 5. **Reconnecting** — At once, then every two seconds for a minute, then every ten. Audio older than a second is dropped at a new connection, so listeners do not fall behind.
 6. **One broadcaster** — Go Live checks the stats page first. If someone is on air, or the page does not answer, the co-host has to confirm. After a minute off air, the engine checks before each new attempt and waits while someone else is on.
 7. **Password** — The Mac app keeps it in the login Keychain and sends it to the engine at Go Live. The engine keeps it in memory only. After an engine crash the app sends it again, with `resume`, which skips the check in item 6.
-8. **Titles** — The engine reads the current track from Bridge, which it already asks for player process IDs, and sends `Title | Artist | Album`, the format the server expects. This does not depend on the app being open or awake. The last title stays between tracks.
+8. **Titles** — The engine reads the current track from Bridge, which it already asks for player process IDs, and sends `Title | Artist | Album`, the format the server expects. This does not depend on the app being open or awake. The last title stays between tracks. Bridge also reports songs the DJ starts in a Spotify app on the Bridge device, which the API knows nothing about.
 9. **Recording** — Go Live starts a recording. Ending the broadcast does not stop it.
 
 ## Consequences

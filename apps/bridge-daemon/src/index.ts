@@ -13,7 +13,7 @@ import { YoutubeDriver } from "./drivers/youtube"
 import { LocalDriver } from "./drivers/local"
 import { TidalDriver } from "./drivers/tidal"
 import type { Driver } from "./drivers/Driver"
-import { NowPlayingPublisher, postNowPlaying } from "./nowPlaying"
+import { HandStartedTracks, NowPlayingPublisher, postNowPlaying } from "./nowPlaying"
 import { DeviceClient } from "./deviceClient"
 import { Presence } from "./presence"
 import { Router } from "./router"
@@ -223,6 +223,11 @@ async function connectNow(roomId: string, config: BridgeDaemonConfig) {
     activeConfig.nowPlayingFormat,
   )
   const nowPlayingPath = nowPlaying.resolvedPath()
+  const handStarted = new HandStartedTracks(nowPlaying, ({ trackId, ...meta }) => {
+    nowPlaying
+      .publish(roomId, { ...meta, mediaSource: { type: "spotify", trackId } })
+      .catch((e) => console.warn("[now-playing] publish failed:", e))
+  })
   const presence = new Presence((event) => device.emitEvent(event), roomId)
 
   // Spotify SDK device is opt-in via services; not a Driver / not in CAPABILITIES
@@ -237,6 +242,7 @@ async function connectNow(roomId: string, config: BridgeDaemonConfig) {
       },
       roomId,
       presence,
+      (track) => handStarted.observe(track),
     )
   }
   const router = new Router(drivers, presence, nowPlaying, roomId, spotifyDevice)

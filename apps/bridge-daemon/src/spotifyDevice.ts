@@ -3,6 +3,7 @@ import { isApproachingEnd, isNaturalFinish, isNearEnd, trackIdsEqual } from "@re
 import { BRIDGE_SPOTIFY_DEVICE_NAME } from "@repo/adapter-bridge/protocol"
 import type { ChromeManager } from "./chrome"
 import type { DriverState } from "./drivers/Driver"
+import type { PlayingTrack } from "./nowPlaying"
 import type { Presence } from "./presence"
 import type { StaticHost } from "./staticHost"
 
@@ -144,6 +145,8 @@ export class SpotifyDeviceHost {
     private readonly link: SpotifyDeviceLink,
     private readonly roomId: string,
     private readonly presence: Presence,
+    /** Called every second with the playing track, or null when nothing plays. */
+    private readonly onPlaying: (track: PlayingTrack | null) => void = () => {},
   ) {}
 
   async start(): Promise<void> {
@@ -266,6 +269,9 @@ export class SpotifyDeviceHost {
     duration: number | null
     trackId: string | null
     volumePercent: number | null
+    title: string
+    artist: string
+    album: string
   } | null> {
     if (!this.page || this.page.isClosed()) return null
     const snapshot = await this.readSdkSnapshotFromPage()
@@ -283,6 +289,9 @@ export class SpotifyDeviceHost {
     duration: number | null
     trackId: string | null
     volumePercent: number | null
+    title: string
+    artist: string
+    album: string
   } | null> {
     if (!this.page || this.page.isClosed()) return null
     return this.page.evaluate(async () => {
@@ -317,6 +326,12 @@ export class SpotifyDeviceHost {
         // Prefer linked_from so relinked playable ids still match the queued URI.
         trackId: linkedFrom || track?.id || null,
         volumePercent,
+        title: String(track?.name ?? ""),
+        artist: ((track?.artists ?? []) as { name?: string }[])
+          .map((a) => a.name)
+          .filter(Boolean)
+          .join(", "),
+        album: String(track?.album?.name ?? ""),
       }
     })
   }
@@ -893,6 +908,12 @@ export class SpotifyDeviceHost {
     try {
       const snapshot = await this.readSdkSnapshot()
       this.handleTransportSnapshot(snapshot, { publishState: true })
+      const { trackId, title, artist, album } = snapshot ?? {}
+      this.onPlaying(
+        !snapshot?.paused && trackId && title
+          ? { trackId, title, artist: artist ?? "", album: album ?? "" }
+          : null,
+      )
     } catch {
       /* ignore */
     }

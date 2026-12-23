@@ -1,9 +1,9 @@
 import { mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { defaultNowPlayingPath, expandUserPath, resolveNowPlayingPath } from "./config"
-import { formatAudioHijackNowPlaying, NowPlayingPublisher } from "./nowPlaying"
+import { formatAudioHijackNowPlaying, HandStartedTracks, NowPlayingPublisher } from "./nowPlaying"
 
 describe("expandUserPath / resolveNowPlayingPath", () => {
   const home = "/Users/dj"
@@ -104,5 +104,59 @@ describe("NowPlayingPublisher current track", () => {
     )
     await expect(pub.publish("room", song("1"))).rejects.toThrow("offline")
     expect(pub.current()?.title).toBe("Song 1")
+  })
+})
+
+describe("HandStartedTracks", () => {
+  const track = (trackId: string, title: string) => ({ trackId, title, artist: "Artist", album: "LP" })
+  let post: ReturnType<typeof vi.fn>
+  let nowPlaying: NowPlayingPublisher
+  let tracks: HandStartedTracks
+  const dir = mkdtempSync(join(tmpdir(), "np-"))
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    post = vi.fn(async () => {})
+    nowPlaying = new NowPlayingPublisher(post as never, join(dir, "Now Playing.txt"))
+    tracks = new HandStartedTracks(nowPlaying, (t) => void nowPlaying.publish("r1", t))
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  function play(seconds: number, playing: ReturnType<typeof track> | null) {
+    for (let i = 0; i < seconds; i++) {
+      tracks.observe(playing)
+      vi.advanceTimersByTime(1000)
+    }
+  }
+
+  it("reports each song the DJ starts once", () => {
+    play(10, track("a", "One"))
+    expect(nowPlaying.current()).toEqual({ title: "One", artist: "Artist", album: "LP" })
+    play(10, track("b", "Two"))
+    expect(nowPlaying.current()?.title).toBe("Two")
+    expect(post).toHaveBeenCalledTimes(2)
+  })
+
+  it("leaves a song the API reports to the API, before or after it is seen", () => {
+    play(1, track("a", "One"))
+    void nowPlaying.publish("r1", { title: "One (from search)" })
+    play(10, track("a", "One"))
+    void nowPlaying.publish("r1", { title: "Two" })
+    play(10, track("b", "Two"))
+    expect(post).toHaveBeenCalledTimes(2)
+  })
+
+  it("stays quiet about a pause, and reports a song resumed after another source", () => {
+    play(5, track("a", "One"))
+    play(5, null)
+    play(5, track("a", "One"))
+    expect(post).toHaveBeenCalledTimes(1)
+    play(1, null)
+    void nowPlaying.publish("r1", { title: "A local file" })
+    play(5, track("a", "One"))
+    expect(nowPlaying.current()?.title).toBe("One")
   })
 })
