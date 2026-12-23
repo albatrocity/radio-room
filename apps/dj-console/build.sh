@@ -68,6 +68,7 @@ NEXT="${STAGE}/Listening Room.app"
 mkdir -p "${NEXT}/Contents/MacOS" "${NEXT}/Contents/Resources"
 lipo -create "${BINS[@]}" -output "${NEXT}/Contents/MacOS/DJConsole"
 cp "${ROOT}/Info.plist" "${NEXT}/Contents/Info.plist"
+cp "${ROOT}/AppIcon.icns" "${NEXT}/Contents/Resources/AppIcon.icns"
 
 if [[ "${BUNDLE_RUNTIME:-1}" == 1 ]]; then
   RUNTIME="${NEXT}/Contents/Resources/dj-runtime"
