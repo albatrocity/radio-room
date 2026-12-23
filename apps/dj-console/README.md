@@ -39,7 +39,7 @@ Setup has three steps:
 | Show (⌘1) | Current track and any check that is failing |
 | Soundboard (⌘2) | Farrago tiles, fired through local-remote |
 | Ducking (⌘3) | On, bypass, threshold, and levels, with Audio Hijack and Loopback |
-| Mixer (⌘3) | Going live, headphones, mics, music, speech, voicemail, themes, and recording, when this app handles the audio |
+| Mixer (⌘3) | Going live, headphones, mics, music, ducking, loudness, speech, voicemail, themes, and recording, when this app handles the audio |
 | Checks (⌘4) | Bridge, local library, audio apps, and accounts |
 | Room menu (toolbar) | Lobby listing, open in browser, link Bridge again, switch or delete the room |
 | Room View (toolbar) | The room beside the current page. This Mac counts as a listener while it is open |
@@ -68,6 +68,10 @@ New mics start muted. Choose your headphones before turning one on, because an o
 Recordings go to `~/Music/Listening Room` unless you choose another folder on the Mixer page. They are CAF files, which QuickTime Player opens. An hour takes about 1 GB. A red timer in the toolbar shows on every page while recording.
 
 **Hardware mixer.** Turn on **Use a hardware mixer** on the Mixer page if a desk makes your mix. Choose the interface, the outputs that carry music to the desk, and the inputs its mix comes back on. Only that mix is broadcast and recorded. Add each mic's input to duck the music. Listen on the desk. Keep the Mac's own sound output (System Settings → Sound) on a stereo device, or music arrives too quiet ([ADR 0284](../../docs/adrs/0284-hardware-mixer-mode-and-tap-device.md)).
+
+**Ducking.** Set the threshold, the most the music may drop, and how slowly it recovers on the Mixer page. Changes glide, so you can make them on air. These settings are apart from the Loopback ones under Audio Hijack.
+
+**Loudness.** **Maximize** raises the broadcast and recordings to the level of a normal stream, using the same threshold and ceiling as a maximizer plug-in. The page shows how much it is limiting, and the loudness in LUFS. When it is off, the mixer only stops peaks above -1 dB ([ADR 0285](../../docs/adrs/0285-built-in-maximizer-instead-of-plug-ins.md)).
 
 **Delay.** A smaller **Buffer** lets you hear yourself sooner, and risks dropouts. The page shows the delay and counts dropouts.
 

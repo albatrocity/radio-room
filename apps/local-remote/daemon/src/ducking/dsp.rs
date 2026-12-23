@@ -19,6 +19,7 @@ pub fn params_from_feature(f: &DuckingFeature) -> DuckingParams {
         release_ms: f.release_ms.max(1.0),
         knee_db: f.knee_db.max(0.0),
         makeup_db: f.makeup_db,
+        max_reduction_db: f32::INFINITY,
         sidechain_hpf_hz: f.sidechain_hpf_hz.max(0.0),
         bypass: f.bypass,
     }

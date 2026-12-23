@@ -105,6 +105,24 @@ final class MixerModel: ObservableObject {
     func setDeskOutput(_ first: Int) { change("/api/config", ["deskOutput": first]) { $0.deskOutput = first } }
     func setDeskReturn(_ first: Int) { change("/api/config", ["deskReturn": first]) { $0.deskReturn = first } }
 
+    func setDucking<Value>(_ setting: WritableKeyPath<EngineStatus.Ducking, Value>, _ name: String, _ value: Value) {
+        guard var ducking = status?.ducking else { return }
+        ducking[keyPath: setting] = value
+        change("/api/ducking", [name: value]) { $0.ducking = ducking }
+    }
+
+    /// The engine knows its defaults, so the controls move when it answers.
+    func resetDucking() {
+        waiting["/api/ducking"] = nil
+        change("/api/ducking", ["reset": true]) { _ in }
+    }
+
+    func setLoudness<Value>(_ setting: WritableKeyPath<EngineStatus.Loudness, Value>, _ name: String, _ value: Value) {
+        guard var loudness = status?.loudness else { return }
+        loudness[keyPath: setting] = value
+        change("/api/loudness", [name: value]) { $0.loudness = loudness }
+    }
+
     func setGain(_ strip: Int, _ gain: Double) { changeStrip(strip, ["gain": gain]) { $0.gain = gain } }
     func setMute(_ strip: Int, _ on: Bool) { changeStrip(strip, ["mute": on]) { $0.mute = on } }
     func setDucks(_ strip: Int, _ on: Bool) { changeStrip(strip, ["duckAudio": on]) { $0.duckAudio = on } }

@@ -28,8 +28,15 @@ private final class FakeEngine: URLProtocol {
             },
             "recording": ["active": false, "file": NSNull(), "seconds": 0.0, "problem": NSNull()] as [String: Any],
             "broadcast": broadcast("off"),
+            "ducking": defaultDucking,
+            "loudness": ["maximize": false, "thresholdDb": -3.3, "ceilingDb": -0.6] as [String: Any],
         ]
     }
+
+    static let defaultDucking: [String: Any] = [
+        "enabled": true, "thresholdDb": -31.5, "maxReductionDb": 40.0, "releaseMs": 1714.0,
+        "attackMs": 2.9, "ratio": 100.0, "kneeDb": 6.0, "lowCutHz": 80.0,
+    ]
 
     static func broadcast(_ state: String, listeners: Any = NSNull(), problems: [String] = []) -> [String: Any] {
         ["state": state, "seconds": 5.0, "drops": 0, "listeners": listeners, "title": "", "problems": problems]
@@ -50,6 +57,12 @@ private final class FakeEngine: URLProtocol {
                 code = 500
             } else if path == "/api/config" {
                 Self.state.merge(body) { $1 }
+            } else if path == "/api/loudness" {
+                Self.state["loudness"] = (Self.state["loudness"] as! [String: Any]).merging(body) { $1 }
+            } else if path == "/api/ducking" {
+                var ducking = body["reset"] as? Bool == true ? Self.defaultDucking : Self.state["ducking"] as! [String: Any]
+                ducking.merge(body.filter { $0.key != "reset" }) { $1 }
+                Self.state["ducking"] = ducking
             } else if let player = path.split(separator: "/").last.map(String.init), Int(player) == nil {
                 var clips = Self.state["clips"] as! [String: [String: Any]]
                 clips[player]!.merge(body) { $1 }
@@ -163,6 +176,38 @@ final class MixerTests: XCTestCase {
         FakeEngine.refuses = true
         mixer.setMute(0, true)
         try await settle { !mixer.error.isEmpty && mixer.status?.strips[0].mute == false }
+    }
+
+    func testDuckingIsChangedAndReset() async throws {
+        let mixer = await openMixer()
+        mixer.setDucking(\.maxReductionDb, "maxReductionDb", 12)
+        mixer.setDucking(\.enabled, "enabled", false)
+        XCTAssertEqual(mixer.status?.ducking?.maxReductionDb, 12, "shown at once")
+        try await settle { (FakeEngine.state["ducking"] as? [String: Any])?["enabled"] as? Bool == false }
+        mixer.setDucking(\.thresholdDb, "thresholdDb", -20)
+        mixer.resetDucking()
+        try await settle { mixer.status?.ducking?.enabled == true }
+        XCTAssertEqual(mixer.status?.ducking?.thresholdDb, -31.5, "a change still waiting does not undo the reset")
+        XCTAssertEqual(mixer.status?.ducking?.maxReductionDb, 40)
+    }
+
+    func testMaximizeIsTurnedOnAndAdjusted() async throws {
+        let mixer = await openMixer()
+        XCTAssertEqual(mixer.status?.loudness?.raisedDb ?? 0, 2.7, accuracy: 0.001)
+        mixer.setLoudness(\.maximize, "maximize", true)
+        mixer.setLoudness(\.thresholdDb, "thresholdDb", -5)
+        XCTAssertEqual(mixer.status?.loudness?.thresholdDb, -5, "shown at once")
+        try await settle { (FakeEngine.state["loudness"] as? [String: Any])?["thresholdDb"] as? Double == -5 }
+        XCTAssertEqual((FakeEngine.state["loudness"] as? [String: Any])?["maximize"] as? Bool, true)
+    }
+
+    func testAnEngineWithoutTheNewerSettingsStillWorks() async throws {
+        FakeEngine.state["loudness"] = nil
+        FakeEngine.state["ducking"] = nil
+        let mixer = await openMixer()
+        XCTAssertNotNil(mixer.status)
+        let old = Data(#"{"programmeDb":-20,"airDb":-20,"gainReductionDb":0,"strips":[]}"#.utf8)
+        XCTAssertEqual(try JSONDecoder().decode(EngineLevels.self, from: old).limited, 0)
     }
 
     func testANewMicTakesTheNextInputMuted() async throws {

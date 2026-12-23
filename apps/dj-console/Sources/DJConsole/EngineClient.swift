@@ -26,6 +26,29 @@ struct EngineStatus: Decodable, Equatable {
         var isPlaying: Bool { state == "playing" }
     }
 
+    /// How far voices push the music down.
+    struct Ducking: Codable, Equatable {
+        var enabled: Bool
+        var thresholdDb: Double
+        /// The most the music is turned down.
+        var maxReductionDb: Double
+        var releaseMs: Double
+        var attackMs: Double
+        var ratio: Double
+        var kneeDb: Double
+        var lowCutHz: Double
+    }
+
+    /// How loud the broadcast and recordings are.
+    struct Loudness: Codable, Equatable {
+        var maximize: Bool
+        /// The mix is raised until this level lands on the ceiling.
+        var thresholdDb: Double
+        var ceilingDb: Double
+
+        var raisedDb: Double { ceilingDb - thresholdDb }
+    }
+
     struct Recording: Decodable, Equatable {
         var active = false
         /// The file being written, or the last one that was.
@@ -70,6 +93,8 @@ struct EngineStatus: Decodable, Equatable {
     var programmeGain: Double
     var strips: [Strip]
     /// The rest is nil from an engine that is older than this app.
+    var ducking: Ducking?
+    var loudness: Loudness?
     /// Samples in one audio block, as chosen, and what the device settled on.
     var bufferFrames: Int?
     var bufferInUse: Int?
@@ -99,8 +124,13 @@ struct EngineLevels: Decodable, Equatable {
     var programmeDb = EngineLevels.silent
     var airDb = EngineLevels.silent
     var gainReductionDb = 0.0
+    /// Nil from an engine that is older than this app.
+    var limitedDb: Double?
+    var airLufs: Double?
     var strips: [Double] = []
     var clips: [String: Double]?
+
+    var limited: Double { limitedDb ?? 0 }
 
     static let silent = -120.0
 }

@@ -50,7 +50,21 @@ struct MixerView: View {
             } footer: {
                 Footnote("Every player shares one level.")
             }
+            if let ducking = status.ducking {
+                Section { DuckingControls(mixer: mixer, ducking: ducking) } header: {
+                    Text("Ducking")
+                } footer: {
+                    Footnote("Music drops when anything set to Duck Music is louder than the threshold. Compare it with that mic's Signal while you talk.")
+                }
+            }
             if let clips = status.clips { clipSections(clips) }
+            if let loudness = status.loudness {
+                Section { LoudnessControls(mixer: mixer, loudness: loudness) } header: {
+                    Text("Broadcast Loudness")
+                } footer: {
+                    Footnote("Changes the broadcast and recordings, not \(mixer.usesDesk ? "what goes out to the mixer" : "your headphones"). Music on streaming services is about -14 LUFS.")
+                }
+            }
             Section("Recording") { recording(status.recording) }
         }
         .formStyle(.grouped)
@@ -238,7 +252,8 @@ struct MixerView: View {
     private func music(_ status: EngineStatus) -> some View {
         GainSlider(title: "Level", gain: status.programmeGain, change: mixer.setMusicGain)
         LevelRow(title: "Players", levels: mixer.levels, value: \.programmeDb)
-        LevelRow(title: "Ducked by", levels: mixer.levels, value: \.gainReductionDb, isReduction: true)
+        // An older engine has no ducking settings, so its section is missing.
+        if status.ducking == nil { DuckedBy(levels: mixer.levels) }
         if let loss = mixer.musicLossDb, let channels = status.playerChannels {
             Warning(String(
                 format: "Music arrives %.0f dB too quiet, because the Mac's sound output has %d channels. Choose a stereo output in System Settings → Sound.",
@@ -253,6 +268,129 @@ struct MixerView: View {
         } else if status.tappedProcesses == 0 {
             Text("No players found. Start services, then play something in the room.")
                 .foregroundStyle(.secondary)
+        }
+    }
+}
+
+private struct DuckedBy: View {
+    let levels: MixerLevels
+
+    var body: some View {
+        LevelRow(title: "Ducked by", levels: levels, value: \.gainReductionDb, isReduction: true)
+    }
+}
+
+private struct DuckingControls: View {
+    @ObservedObject var mixer: MixerModel
+    let ducking: EngineStatus.Ducking
+    @State private var showsAdvanced = false
+
+    var body: some View {
+        Toggle("Duck the music under voices", isOn: Binding(
+            get: { ducking.enabled }, set: { mixer.setDucking(\.enabled, "enabled", $0) }
+        ))
+        DuckedBy(levels: mixer.levels)
+        Group {
+            slider("Threshold", \.thresholdDb, "thresholdDb", in: -60...0, step: 0.5) { String(format: "%.1f dB", $0) }
+                .help("Lower it if quiet talking does not duck the music")
+            slider("Drop music by at most", \.maxReductionDb, "maxReductionDb", in: 0...40, step: 1) { String(format: "%.0f dB", $0) }
+                .help("Louder voices push the music down further, up to this")
+            slider("Recovery", \.releaseMs, "releaseMs", in: 50...5000, step: 50) { String(format: "%.2f s", $0 / 1000) }
+                .help("How slowly the music comes back after you stop talking")
+            DisclosureGroup("Advanced", isExpanded: $showsAdvanced) {
+                VStack(alignment: .leading, spacing: 10) {
+                    slider("Attack", \.attackMs, "attackMs", in: 0.1...200, step: 0.1) { String(format: "%.1f ms", $0) }
+                        .help("How quickly the music drops")
+                    slider("Ratio", \.ratio, "ratio", in: 1...100, step: 1) { String(format: "%.0f : 1", $0) }
+                    slider("Knee", \.kneeDb, "kneeDb", in: 0...24, step: 1) { String(format: "%.0f dB", $0) }
+                        .help("How gradually ducking starts around the threshold")
+                    slider("Low cut", \.lowCutHz, "lowCutHz", in: 0...500, step: 10) { $0 == 0 ? "Off" : String(format: "%.0f Hz", $0) }
+                        .help("Keeps rumble and mic bumps from ducking the music")
+                    Button("Reset Ducking") { mixer.resetDucking() }
+                        .help("Go back to the settings your show has always used")
+                }
+                .padding(.vertical, 6)
+            }
+        }
+        .disabled(!ducking.enabled)
+    }
+
+    private func slider(
+        _ title: String, _ setting: WritableKeyPath<EngineStatus.Ducking, Double>, _ name: String,
+        in range: ClosedRange<Double>, step: Double, label: @escaping (Double) -> String
+    ) -> some View {
+        SettingSlider(title: title, value: ducking[keyPath: setting], range: range, step: step, label: label) {
+            mixer.setDucking(setting, name, $0)
+        }
+    }
+}
+
+private struct LoudnessControls: View {
+    @ObservedObject var mixer: MixerModel
+    let loudness: EngineStatus.Loudness
+
+    var body: some View {
+        Toggle("Maximize", isOn: Binding(
+            get: { loudness.maximize }, set: { mixer.setLoudness(\.maximize, "maximize", $0) }
+        ))
+        .help("Raises the mix to the level people expect from a stream")
+        LoudnessRow(levels: mixer.levels)
+        LevelRow(title: "Limited by", levels: mixer.levels, value: \.limited, isReduction: true)
+        if loudness.maximize {
+            slider("Threshold", \.thresholdDb, "thresholdDb", in: -20...0)
+                .help("Lower is louder. Peaks above it are limited")
+            slider("Ceiling", \.ceilingDb, "ceilingDb", in: -6...(-0.1))
+                .help("No peak goes above this")
+            LabeledContent("Raises the mix by", value: String(format: "%.1f dB", loudness.raisedDb))
+        }
+    }
+
+    private func slider(
+        _ title: String, _ setting: WritableKeyPath<EngineStatus.Loudness, Double>, _ name: String, in range: ClosedRange<Double>
+    ) -> some View {
+        SettingSlider(
+            title: title, value: loudness[keyPath: setting], range: range, step: 0.1,
+            label: { String(format: "%.1f dB", $0) }
+        ) { mixer.setLoudness(setting, name, $0) }
+    }
+}
+
+private struct LoudnessRow: View {
+    @ObservedObject var levels: MixerLevels
+
+    var body: some View {
+        let lufs = levels.now.airLufs ?? EngineLevels.silent
+        LabeledContent("Loudness", value: lufs < -60 ? "—" : String(format: "%.1f LUFS", lufs))
+            .monospacedDigit()
+            .help("How loud the last 3 seconds sound")
+    }
+}
+
+private struct SettingSlider: View {
+    let title: String
+    let value: Double
+    let range: ClosedRange<Double>
+    let step: Double
+    let label: (Double) -> String
+    let change: (Double) -> Void
+
+    var body: some View {
+        LabeledContent(title) {
+            HStack {
+                // Rounds here, because a slider with a step draws a tick for each one.
+                Slider(value: Binding(
+                    get: { value },
+                    set: { moved in
+                        let next = min(max((moved / step).rounded() * step, range.lowerBound), range.upperBound)
+                        if next != value { change(next) }
+                    }
+                ), in: range) { Text(title) }
+                .labelsHidden()
+                .frame(minWidth: 160)
+                Text(label(value))
+                    .monospacedDigit()
+                    .frame(width: 70, alignment: .trailing)
+            }
         }
     }
 }

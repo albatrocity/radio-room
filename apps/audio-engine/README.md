@@ -52,6 +52,8 @@ Every call needs `Authorization: Bearer <token>`.
 | `GET /api/devices` | Devices to choose from |
 | `GET /api/meters` | Levels only |
 | `PUT /api/config` | `monitor`, `mic` (name or UID, empty for the Mac's default), `programmeGain`, `bufferFrames` (32, 64, 128, 256), `desk`, `deskInterface`, `deskOutput`, `deskReturn`. 409 with the reason if refused |
+| `PUT /api/ducking` | `enabled`, `thresholdDb`, `maxReductionDb`, `releaseMs`, `attackMs`, `ratio`, `kneeDb`, `lowCutHz`. `reset: true` goes back to the defaults first. Works on air |
+| `PUT /api/loudness` | `maximize`, `thresholdDb`, `ceilingDb`. Changes air and recordings only. Works on air |
 | `PUT /api/strips/{0-7}` | `input` (from 1, 0 for unused), `gain`, `mute`, `mixIntoAir`, `duckAudio`, `inMonitor` |
 | `PUT /api/strips/{speech,ducked,dry}` | The same for a clip player, without `input` |
 | `GET /api/clips/{player}` | `state`, `progressMs`, `durationMs`, `observed`, `problem`, and `ready` |

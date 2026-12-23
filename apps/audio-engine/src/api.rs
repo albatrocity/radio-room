@@ -6,7 +6,7 @@ use crate::hal::list_devices;
 use crate::host::HostStatus;
 use crate::mixer::{SharedMeters, MAX_STRIPS};
 use crate::recorder::{Recorder, RecordingRequest, RecordingStatus};
-use crate::settings::{Controls, Settings, StripSettings};
+use crate::settings::{Controls, Ducking, Loudness, Settings, StripSettings};
 use arc_swap::ArcSwap;
 use axum::extract::{Path, Request, State};
 use axum::http::{header::AUTHORIZATION, HeaderMap, StatusCode};
@@ -35,6 +35,8 @@ pub fn router(state: ApiState) -> Router {
         .route("/api/devices", get(get_devices))
         .route("/api/meters", get(get_meters))
         .route("/api/config", put(put_config))
+        .route("/api/ducking", put(put_ducking))
+        .route("/api/loudness", put(put_loudness))
         .route("/api/strips/{id}", put(put_strip))
         .route("/api/clips/{player}", get(get_clip).post(play_clip))
         .route("/api/clips/{player}/{action}", post(move_clip))
@@ -85,6 +87,8 @@ struct StatusBody {
     monitor: String,
     mic: String,
     programme_gain: f32,
+    ducking: Ducking,
+    loudness: Loudness,
     buffer_frames: u32,
     desk: bool,
     desk_interface: String,
@@ -127,6 +131,10 @@ struct MeterBody {
     mix_db: f32,
     air_db: f32,
     gain_reduction_db: f32,
+    /// How far the limiter turns air down.
+    limited_db: f32,
+    /// Over the last 3 seconds.
+    air_lufs: f32,
     strips: Vec<f32>,
     clips: BTreeMap<&'static str, f32>,
 }
@@ -139,6 +147,8 @@ fn meters(meters: &SharedMeters) -> MeterBody {
         mix_db: m.mix_db,
         air_db: m.air_db,
         gain_reduction_db: m.gain_reduction_db,
+        limited_db: m.limited_db,
+        air_lufs: m.air_lufs,
         strips: m.strip_db.to_vec(),
         clips: PLAYERS.into_iter().zip(m.clip_db).collect(),
     }
@@ -175,6 +185,8 @@ fn status(state: &ApiState) -> StatusBody {
         monitor: settings.monitor,
         mic: settings.mic,
         programme_gain: settings.programme_gain,
+        ducking: settings.ducking,
+        loudness: settings.loudness,
         buffer_frames: settings.buffer_frames,
         desk: settings.desk,
         desk_interface: settings.desk_interface,
@@ -246,6 +258,58 @@ async fn put_config(State(state): State<ApiState>, Json(change): Json<ConfigChan
         set(&mut s.desk_interface, change.desk_interface);
         set(&mut s.desk_output, change.desk_output);
         set(&mut s.desk_return, change.desk_return);
+    })
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct DuckingChange {
+    /// Back to the defaults first.
+    #[serde(default)]
+    reset: bool,
+    enabled: Option<bool>,
+    threshold_db: Option<f32>,
+    max_reduction_db: Option<f32>,
+    release_ms: Option<f32>,
+    attack_ms: Option<f32>,
+    ratio: Option<f32>,
+    knee_db: Option<f32>,
+    low_cut_hz: Option<f32>,
+}
+
+async fn put_ducking(State(state): State<ApiState>, Json(change): Json<DuckingChange>) -> Response {
+    update(&state, |s| {
+        let ducking = &mut s.ducking;
+        if change.reset {
+            *ducking = Ducking::default();
+        }
+        set(&mut ducking.enabled, change.enabled);
+        set(&mut ducking.threshold_db, change.threshold_db);
+        set(&mut ducking.max_reduction_db, change.max_reduction_db);
+        set(&mut ducking.release_ms, change.release_ms);
+        set(&mut ducking.attack_ms, change.attack_ms);
+        set(&mut ducking.ratio, change.ratio);
+        set(&mut ducking.knee_db, change.knee_db);
+        set(&mut ducking.low_cut_hz, change.low_cut_hz);
+    })
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct LoudnessChange {
+    maximize: Option<bool>,
+    threshold_db: Option<f32>,
+    ceiling_db: Option<f32>,
+}
+
+async fn put_loudness(
+    State(state): State<ApiState>,
+    Json(change): Json<LoudnessChange>,
+) -> Response {
+    update(&state, |s| {
+        set(&mut s.loudness.maximize, change.maximize);
+        set(&mut s.loudness.threshold_db, change.threshold_db);
+        set(&mut s.loudness.ceiling_db, change.ceiling_db);
     })
 }
 

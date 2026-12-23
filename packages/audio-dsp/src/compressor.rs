@@ -17,6 +17,8 @@ pub struct DuckingParams {
     pub release_ms: f32,
     pub knee_db: f32,
     pub makeup_db: f32,
+    /// The most the programme is turned down.
+    pub max_reduction_db: f32,
     pub sidechain_hpf_hz: f32,
     pub bypass: bool,
 }
@@ -37,6 +39,7 @@ impl DuckingParams {
             release_ms: 1714.0,
             knee_db: 6.0,
             makeup_db: 0.0,
+            max_reduction_db: f32::INFINITY,
             sidechain_hpf_hz: 80.0,
             bypass: false,
         }
@@ -180,7 +183,7 @@ impl SidechainCompressor {
             params.knee_db,
         );
         // Instant GR from smoothed detector (single envelope ballistics).
-        self.gr_db = target_gr;
+        self.gr_db = target_gr.min(params.max_reduction_db);
 
         let gain = db_to_lin(-self.gr_db + params.makeup_db);
         (prog_l * gain, prog_r * gain, self.gr_db)
@@ -258,6 +261,7 @@ mod tests {
             release_ms: 1714.0,
             knee_db: 6.0,
             makeup_db: 0.0,
+            max_reduction_db: f32::INFINITY,
             sidechain_hpf_hz: 80.0,
             bypass: false,
         };
@@ -286,6 +290,7 @@ mod tests {
             release_ms: 1714.0,
             knee_db: 6.0,
             makeup_db: 0.0,
+            max_reduction_db: f32::INFINITY,
             sidechain_hpf_hz: 0.0,
             bypass: false,
         };
@@ -309,6 +314,22 @@ mod tests {
     }
 
     #[test]
+    fn the_programme_drops_no_further_than_allowed() {
+        let mut c = SidechainCompressor::new(48_000.0);
+        let p = DuckingParams {
+            max_reduction_db: 12.0,
+            ..DuckingParams::show_defaults()
+        };
+        c.prepare(48_000.0, &p);
+        let mut out = 0.0;
+        for i in 0..4_800 {
+            let key = (i as f32 * 0.1).sin();
+            out = c.process_frame(1.0, 1.0, key, key, &p).0;
+        }
+        assert!((lin_to_db(out) + 12.0).abs() < 0.01, "{}", lin_to_db(out));
+    }
+
+    #[test]
     fn bypass_passes_through() {
         let mut c = SidechainCompressor::new(48_000.0);
         let p = DuckingParams {
@@ -324,6 +345,7 @@ mod tests {
             release_ms: 100.0,
             knee_db: 0.0,
             makeup_db: 0.0,
+            max_reduction_db: f32::INFINITY,
             sidechain_hpf_hz: 0.0,
             bypass: true,
         };
@@ -363,6 +385,7 @@ mod tests {
             release_ms: 50.0,
             knee_db: 0.0,
             makeup_db: 0.0,
+            max_reduction_db: f32::INFINITY,
             sidechain_hpf_hz: 0.0,
             bypass: false,
         };
@@ -413,6 +436,7 @@ mod tests {
             release_ms: 1714.0,
             knee_db: 0.0,
             makeup_db: 0.0,
+            max_reduction_db: f32::INFINITY,
             sidechain_hpf_hz: 0.0,
             bypass: false,
         };

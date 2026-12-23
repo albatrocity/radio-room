@@ -2,7 +2,8 @@
 
 use crate::clips::PLAYERS;
 use crate::live::Live;
-use crate::mixer::{MixerParams, StripParams, MAX_STRIPS};
+use crate::mixer::{MixerParams, StripParams, MAX_STRIPS, SAFE_CEILING_DB};
+use audio_dsp::DuckingParams;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -42,6 +43,116 @@ impl Default for StripSettings {
     }
 }
 
+/// How far voices push the music down. The defaults are the DJ Mac's.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Ducking {
+    pub enabled: bool,
+    pub threshold_db: f32,
+    /// The most the music is turned down, however loud the voice.
+    pub max_reduction_db: f32,
+    pub release_ms: f32,
+    pub attack_ms: f32,
+    pub ratio: f32,
+    pub knee_db: f32,
+    /// Rumble below this does not duck the music.
+    pub low_cut_hz: f32,
+}
+
+/// More than a voice at full scale reaches with the default threshold, so the default holds nothing back.
+const MAX_REDUCTION_DB: f32 = 40.0;
+
+impl Default for Ducking {
+    fn default() -> Self {
+        let show = DuckingParams::show_defaults();
+        Self {
+            enabled: true,
+            threshold_db: show.threshold_db,
+            max_reduction_db: MAX_REDUCTION_DB,
+            release_ms: show.release_ms,
+            attack_ms: show.attack_ms,
+            ratio: show.ratio,
+            knee_db: show.knee_db,
+            low_cut_hz: show.sidechain_hpf_hz,
+        }
+    }
+}
+
+/// Keeps a saved or sent number usable.
+fn keep(value: &mut f32, low: f32, high: f32, normal: f32) {
+    *value = if value.is_finite() {
+        value.clamp(low, high)
+    } else {
+        normal
+    };
+}
+
+/// How loud the broadcast and recordings are. Never the headphones, or what goes to a hardware mixer.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Loudness {
+    /// Off only stops peaks.
+    pub maximize: bool,
+    /// The mix is raised until this level lands on the ceiling, as in the maximizer it replaces.
+    pub threshold_db: f32,
+    pub ceiling_db: f32,
+}
+
+impl Default for Loudness {
+    /// The DJ Mac's values.
+    fn default() -> Self {
+        Self {
+            maximize: false,
+            threshold_db: -3.3,
+            ceiling_db: -0.6,
+        }
+    }
+}
+
+impl Loudness {
+    fn sanitize(&mut self) {
+        let normal = Self::default();
+        keep(&mut self.threshold_db, -20.0, 0.0, normal.threshold_db);
+        keep(&mut self.ceiling_db, -6.0, -0.1, normal.ceiling_db);
+    }
+
+    fn levels(&self) -> (f32, f32) {
+        if self.maximize {
+            (self.threshold_db, self.ceiling_db)
+        } else {
+            (SAFE_CEILING_DB, SAFE_CEILING_DB)
+        }
+    }
+}
+
+impl Ducking {
+    fn sanitize(&mut self) {
+        let normal = Self::default();
+        keep(&mut self.threshold_db, -60.0, 0.0, normal.threshold_db);
+        let max = &mut self.max_reduction_db;
+        keep(max, 0.0, MAX_REDUCTION_DB, normal.max_reduction_db);
+        keep(&mut self.release_ms, 50.0, 5_000.0, normal.release_ms);
+        keep(&mut self.attack_ms, 0.1, 200.0, normal.attack_ms);
+        keep(&mut self.ratio, 1.0, 100.0, normal.ratio);
+        keep(&mut self.knee_db, 0.0, 24.0, normal.knee_db);
+        keep(&mut self.low_cut_hz, 0.0, 500.0, normal.low_cut_hz);
+    }
+
+    fn params(&self) -> DuckingParams {
+        DuckingParams {
+            bypass: !self.enabled,
+            threshold_db: self.threshold_db,
+            max_reduction_db: self.max_reduction_db,
+            release_ms: self.release_ms,
+            attack_ms: self.attack_ms,
+            ratio: self.ratio,
+            knee_db: self.knee_db,
+            sidechain_hpf_hz: self.low_cut_hz,
+            ..DuckingParams::show_defaults()
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
@@ -53,6 +164,8 @@ pub struct Settings {
     pub strips: Vec<StripSettings>,
     /// In the order of `clips::PLAYERS`. Their `input` is not used.
     pub clips: Vec<StripSettings>,
+    pub ducking: Ducking,
+    pub loudness: Loudness,
     pub buffer_frames: u32,
     /// A hardware mixer makes the mix. Music goes out to it, and what comes back goes to air.
     /// `monitor` and `mic` are kept for later but not used.
@@ -84,6 +197,8 @@ impl Default for Settings {
             programme_gain: 1.0,
             strips,
             clips: (0..PLAYERS.len()).map(default_clip).collect(),
+            ducking: Ducking::default(),
+            loudness: Loudness::default(),
             buffer_frames: DEFAULT_BUFFER,
             desk: false,
             desk_interface: String::new(),
@@ -132,6 +247,8 @@ impl Settings {
             strip.gain = clamp_gain(strip.gain);
             strip.input = strip.input.min(MAX_CHANNEL);
         }
+        self.ducking.sanitize();
+        self.loudness.sanitize();
         self.desk_output = self.desk_output.clamp(1, MAX_CHANNEL);
         self.desk_return = self.desk_return.min(MAX_CHANNEL);
     }
@@ -141,8 +258,12 @@ impl Settings {
     }
 
     pub fn mixer_params(&self) -> MixerParams {
+        let (limiter_threshold_db, limiter_ceiling_db) = self.loudness.levels();
         let mut params = MixerParams {
+            limiter_threshold_db,
+            limiter_ceiling_db,
             programme_gain: self.programme_gain,
+            compressor: self.ducking.params(),
             ..MixerParams::default()
         };
         let to = params.strips.iter_mut().chain(&mut params.clips);
@@ -289,6 +410,66 @@ mod tests {
         let settings = controls.settings();
         assert_eq!(settings.programme_gain, MAX_GAIN);
         assert_eq!(settings.strips[0].gain, 1.0);
+    }
+
+    #[test]
+    fn ducking_is_as_before_until_it_is_changed() {
+        let old: Settings = serde_json::from_str(r#"{"mic":"Scarlett"}"#).unwrap();
+        let (now, before) = (
+            old.mixer_params().compressor,
+            DuckingParams::show_defaults(),
+        );
+        assert!(!now.bypass);
+        assert_eq!(
+            (now.threshold_db, now.ratio, now.attack_ms, now.release_ms),
+            (
+                before.threshold_db,
+                before.ratio,
+                before.attack_ms,
+                before.release_ms
+            )
+        );
+        assert_eq!(
+            (now.knee_db, now.sidechain_hpf_hz),
+            (before.knee_db, before.sidechain_hpf_hz)
+        );
+        assert!(
+            now.max_reduction_db > -before.threshold_db,
+            "nothing held back"
+        );
+
+        let controls = Controls::load(None);
+        controls
+            .update(true, |s| {
+                s.ducking.enabled = false;
+                s.ducking.max_reduction_db = 1.0e9;
+                s.ducking.threshold_db = f32::NAN;
+            })
+            .expect("ducking can change on air");
+        let saved = controls.settings().ducking;
+        assert_eq!((saved.max_reduction_db, saved.threshold_db), (40.0, -31.5));
+        assert!(controls.params.load().compressor.bypass);
+    }
+
+    #[test]
+    fn only_maximize_changes_the_loudness() {
+        let controls = Controls::load(None);
+        let limits = || {
+            let params = controls.params.load();
+            (params.limiter_threshold_db, params.limiter_ceiling_db)
+        };
+        assert_eq!(limits(), (-1.0, -1.0));
+        controls
+            .update(true, |s| s.loudness.maximize = true)
+            .expect("it can change on air");
+        assert_eq!(limits(), (-3.3, -0.6));
+        controls
+            .update(true, |s| {
+                s.loudness.threshold_db = -1.0e9;
+                s.loudness.ceiling_db = 3.0;
+            })
+            .unwrap();
+        assert_eq!(limits(), (-20.0, -0.1));
     }
 
     #[test]

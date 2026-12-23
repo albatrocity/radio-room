@@ -290,6 +290,7 @@ This directory contains Architectural Decision Records (ADRs) for the Listening 
 | [0282](0282-clips-through-the-audio-engine.md) | Speech, voicemail, and themes play through the audio engine in Simple mode | Accepted |
 | [0283](0283-going-live-from-the-audio-engine.md) | The audio engine broadcasts to the station itself in Simple mode | Accepted |
 | [0284](0284-hardware-mixer-mode-and-tap-device.md) | Simple mode can use a hardware mixer, and the process tap has its own device | Accepted |
+| [0285](0285-built-in-maximizer-instead-of-plug-ins.md) | Simple mode has a built-in maximizer and loudness meter instead of hosting plug-ins | Accepted |
 
 ## Creating a New ADR
 

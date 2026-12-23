@@ -1,7 +1,9 @@
 //! In-process mixer: programme tap, voice strips, ducking, limiter, meters.
 
 use crate::clips::{Frame, PLAYERS};
-use audio_dsp::{default_ceiling, lin_to_db, DuckingParams, Limiter, SidechainCompressor};
+use audio_dsp::{
+    db_to_lin, lin_to_db, DuckingParams, Limiter, Loudness, SidechainCompressor, SILENT_LUFS,
+};
 use std::sync::atomic::{AtomicU32, Ordering};
 
 pub const MAX_STRIPS: usize = 8;
@@ -12,6 +14,8 @@ const FADE_MS: f32 = 5.0;
 /// Meters fall this much per update, so a slow reader still sees short peaks (about 28 dB a second).
 const METER_FALL_DB: f32 = 0.3;
 const METER_FRAMES: u32 = 512;
+/// No sample on air passes this unless a loudness setting says so.
+pub const SAFE_CEILING_DB: f32 = -1.0;
 
 #[derive(Debug, Clone, Copy)]
 pub struct StripParams {
@@ -43,7 +47,9 @@ pub struct MixerParams {
     pub strips: [StripParams; MAX_STRIPS],
     pub clips: [StripParams; CLIPS],
     pub compressor: DuckingParams,
-    pub limiter_ceiling: f32,
+    /// Air is raised until this level lands on the ceiling, and anything over it is limited.
+    pub limiter_threshold_db: f32,
+    pub limiter_ceiling_db: f32,
 }
 
 impl Default for MixerParams {
@@ -55,7 +61,8 @@ impl Default for MixerParams {
             strips,
             clips: [StripParams::default(); CLIPS],
             compressor: DuckingParams::show_defaults(),
-            limiter_ceiling: default_ceiling(),
+            limiter_threshold_db: SAFE_CEILING_DB,
+            limiter_ceiling_db: SAFE_CEILING_DB,
         }
     }
 }
@@ -67,6 +74,8 @@ pub struct SharedMeters {
     pub mix_db: AtomicU32,
     pub air_db: AtomicU32,
     pub gain_reduction_db: AtomicU32,
+    pub limited_db: AtomicU32,
+    pub air_lufs: AtomicU32,
     pub strip_db: [AtomicU32; MAX_STRIPS],
     pub clip_db: [AtomicU32; CLIPS],
     pub io_cycles: AtomicU32,
@@ -80,6 +89,8 @@ impl Default for SharedMeters {
             mix_db: AtomicU32::new((-120.0f32).to_bits()),
             air_db: AtomicU32::new((-120.0f32).to_bits()),
             gain_reduction_db: AtomicU32::new(0.0f32.to_bits()),
+            limited_db: AtomicU32::new(0.0f32.to_bits()),
+            air_lufs: AtomicU32::new(SILENT_LUFS.to_bits()),
             strip_db: std::array::from_fn(|_| AtomicU32::new((-120.0f32).to_bits())),
             clip_db: std::array::from_fn(|_| AtomicU32::new((-120.0f32).to_bits())),
             io_cycles: AtomicU32::new(0),
@@ -111,6 +122,8 @@ impl SharedMeters {
             mix_db: Self::load(&self.mix_db),
             air_db: Self::load(&self.air_db),
             gain_reduction_db: Self::load(&self.gain_reduction_db),
+            limited_db: Self::load(&self.limited_db),
+            air_lufs: Self::load(&self.air_lufs),
             strip_db: strips,
             clip_db: std::array::from_fn(|i| Self::load(&self.clip_db[i])),
         }
@@ -124,6 +137,8 @@ pub struct MeterSnapshot {
     pub mix_db: f32,
     pub air_db: f32,
     pub gain_reduction_db: f32,
+    pub limited_db: f32,
+    pub air_lufs: f32,
     pub strip_db: [f32; MAX_STRIPS],
     pub clip_db: [f32; CLIPS],
 }
@@ -140,7 +155,15 @@ struct StripFade {
 pub struct Mixer {
     sample_rate: f32,
     compressor: SidechainCompressor,
+    /// Glides to the chosen settings, because a jump is heard as a click. None before the first block.
+    ducking: Option<DuckingParams>,
+    /// Works at a ceiling of 1, between two gains, so that threshold and ceiling can both glide.
     limiter: Limiter,
+    /// In and out, on their way to the targets.
+    limiter_gains: Option<(f32, f32)>,
+    limiter_targets: (f32, f32),
+    loudness: Loudness,
+    lowest_gain: f32,
     fade_coef: f32,
     programme_gain: f32,
     fades: [StripFade; MAX_STRIPS],
@@ -159,7 +182,12 @@ impl Mixer {
         Self {
             sample_rate,
             compressor: SidechainCompressor::new(sample_rate),
-            limiter: Limiter::new(sample_rate, default_ceiling()),
+            ducking: None,
+            limiter: Limiter::new(sample_rate, 1.0),
+            limiter_gains: None,
+            limiter_targets: (1.0, 1.0),
+            loudness: Loudness::new(sample_rate),
+            lowest_gain: 1.0,
             fade_coef: 1.0 - (-1.0 / (FADE_MS / 1000.0 * sample_rate)).exp(),
             programme_gain: 0.0,
             fades: [StripFade::default(); MAX_STRIPS],
@@ -176,10 +204,20 @@ impl Mixer {
 
     /// Call before the frames of each block. The coefficients here are too slow to work out per frame.
     pub fn begin_block(&mut self, params: &MixerParams) {
-        self.compressor
-            .prepare(self.sample_rate, &params.compressor);
-        self.limiter
-            .prepare(self.sample_rate, params.limiter_ceiling);
+        let chosen = &params.compressor;
+        let ducking = self.ducking.get_or_insert_with(|| DuckingParams {
+            max_reduction_db: allowed_reduction(chosen),
+            ..chosen.clone()
+        });
+        ducking.bypass = false;
+        ducking.attack_ms = chosen.attack_ms;
+        ducking.release_ms = chosen.release_ms;
+        ducking.sidechain_hpf_hz = chosen.sidechain_hpf_hz;
+        self.compressor.prepare(self.sample_rate, ducking);
+        self.limiter_targets = (
+            db_to_lin(-params.limiter_threshold_db),
+            db_to_lin(params.limiter_ceiling_db),
+        );
     }
 
     /// Mix one frame. `voices` are mono strip samples, zero for a strip with no working input.
@@ -243,15 +281,27 @@ impl Mixer {
             }
         }
 
-        let (ducked_l, ducked_r, gr) =
-            self.compressor
-                .process_frame(prog_l, prog_r, key[0], key[1], &params.compressor);
+        let chosen = &params.compressor;
+        let ducking = self.ducking.get_or_insert_with(|| chosen.clone());
+        fade(&mut ducking.threshold_db, chosen.threshold_db);
+        fade(&mut ducking.ratio, chosen.ratio);
+        fade(&mut ducking.knee_db, chosen.knee_db);
+        fade(&mut ducking.max_reduction_db, allowed_reduction(chosen));
+        let (ducked_l, ducked_r, gr) = self
+            .compressor
+            .process_frame(prog_l, prog_r, key[0], key[1], ducking);
 
         let [mix_l, mix_r] = desk.unwrap_or([ducked_l + air[0], ducked_r + air[1]]);
         // The monitor is taken before the limiter, which adds delay.
         let mon_l = ducked_l + monitor[0];
         let mon_r = ducked_r + monitor[1];
-        let (air_l, air_r) = self.limiter.process_frame(mix_l, mix_r);
+        let targets = self.limiter_targets;
+        let (gain_in, gain_out) = self.limiter_gains.get_or_insert(targets);
+        let (raise, out) = (fade(gain_in, targets.0), fade(gain_out, targets.1));
+        let (air_l, air_r) = self.limiter.process_frame(mix_l * raise, mix_r * raise);
+        let (air_l, air_r) = (air_l * out, air_r * out);
+        self.lowest_gain = self.lowest_gain.min(self.limiter.gain());
+        self.loudness.add(air_l, air_r);
 
         self.peak_prog = self.peak_prog.max(prog_l.abs()).max(prog_r.abs());
         self.peak_voice = self.peak_voice.max(voice_air.abs());
@@ -273,6 +323,11 @@ impl Mixer {
         SharedMeters::store_peak(&meters.mix_db, self.peak_mix);
         SharedMeters::store_peak(&meters.air_db, self.peak_air);
         SharedMeters::store(&meters.gain_reduction_db, gain_reduction_db);
+        let limited = -lin_to_db(self.lowest_gain);
+        let shown = SharedMeters::load(&meters.limited_db) - METER_FALL_DB;
+        SharedMeters::store(&meters.limited_db, limited.max(shown).max(0.0));
+        SharedMeters::store(&meters.air_lufs, self.loudness.short_term());
+        self.lowest_gain = 1.0;
         for (atom, peak) in meters.strip_db.iter().zip(&mut self.peak_strip) {
             SharedMeters::store_peak(atom, *peak);
             *peak = 0.0;
@@ -286,6 +341,15 @@ impl Mixer {
         self.peak_mix = 0.0;
         self.peak_air = 0.0;
         self.meter_count = 0;
+    }
+}
+
+/// Off is a reduction of nothing, so that turning it off glides too.
+fn allowed_reduction(chosen: &DuckingParams) -> f32 {
+    if chosen.bypass {
+        0.0
+    } else {
+        chosen.max_reduction_db
     }
 }
 
@@ -379,6 +443,44 @@ mod tests {
     }
 
     #[test]
+    fn ducking_changes_on_air_do_not_click() {
+        let mut params = MixerParams::default();
+        params.compressor.max_reduction_db = 40.0;
+        // Only the music is heard.
+        params.strips[0].in_monitor = false;
+        let mut mixer = Mixer::new(ENGINE_RATE);
+        let (mut last, mut biggest) = (0.0f32, 0.0f32);
+        let mut settled = Vec::new();
+        for i in 0..80_000usize {
+            match i {
+                20_000 => params.compressor.max_reduction_db = 6.0,
+                40_000 => params.compressor.bypass = true,
+                60_000 => {
+                    params.compressor.bypass = false;
+                    params.compressor.threshold_db = 0.0;
+                }
+                _ => {}
+            }
+            if i % 128 == 0 {
+                mixer.begin_block(&params);
+            }
+            let mut voices = [0.0; MAX_STRIPS];
+            voices[0] = 0.8 * (0.06 * i as f32).sin();
+            let (l, ..) = mixer.process_frame(0.5, 0.5, &voices, &NO_CLIPS, None, &params, None);
+            if i > 10_000 {
+                biggest = biggest.max((l - last).abs());
+            }
+            last = l;
+            if i % 20_000 == 19_999 {
+                settled.push(lin_to_db(l / 0.5).round());
+            }
+        }
+        assert!(biggest < 0.005, "a change moved the music by {biggest}");
+        assert!(settled[0] < -20.0, "{settled:?}");
+        assert_eq!(settled[1..], [-6.0, 0.0, 0.0]);
+    }
+
+    #[test]
     fn meters_hold_a_short_peak_long_enough_to_see() {
         let mut params = MixerParams::default();
         params.compressor.bypass = true;
@@ -457,7 +559,7 @@ mod tests {
         };
         let quiet = run(0.0, [0.3, -0.2], 0.0);
         assert!((quiet.0 - 0.5).abs() < 1.0e-3, "music out was {}", quiet.0);
-        assert_eq!((quiet.2, quiet.3), (0.3, -0.2));
+        assert!((quiet.2 - 0.3).abs() < 1.0e-6 && (quiet.3 + 0.2).abs() < 1.0e-6);
         // A return that changes does not come out again.
         assert_eq!(run(0.0, [0.0; 2], 0.0).0, quiet.0);
         // Talking ducks the music, and is not in it.
@@ -467,7 +569,43 @@ mod tests {
         let clip = run(0.0, [0.0; 2], 0.1);
         assert!(clip.0 > 0.05 && clip.2 == 0.0);
         let loud = run(0.0, [2.0; 2], 0.0);
-        assert!(loud.2 <= default_ceiling() + 1.0e-5);
+        assert!(loud.2 <= db_to_lin(SAFE_CEILING_DB) + 1.0e-5);
+    }
+
+    #[test]
+    fn maximizing_raises_air_to_the_ceiling_and_nothing_else() {
+        let mut params = MixerParams::default();
+        let mut mixer = Mixer::new(ENGINE_RATE);
+        let meters = SharedMeters::default();
+        let (mut last, mut biggest, mut quiet) = (0.0f32, 0.0f32, 0.0);
+        for i in 0..40_000 {
+            if i == 10_000 {
+                params.limiter_threshold_db = -3.3;
+                params.limiter_ceiling_db = -0.6;
+            }
+            if i % 128 == 0 {
+                mixer.begin_block(&params);
+            }
+            let x = if i < 20_000 { 0.2 } else { 0.8 };
+            let voices = [0.0; MAX_STRIPS];
+            let (monitor, _, l, _) =
+                mixer.process_frame(x, x, &voices, &NO_CLIPS, None, &params, Some(&meters));
+            if (5_000..20_000).contains(&i) {
+                biggest = biggest.max((l - last).abs());
+                assert!((monitor - x).abs() < 1.0e-3, "the headphones changed");
+                quiet = l;
+            }
+            assert!(l <= db_to_lin(-0.6) + 1.0e-5);
+            last = l;
+        }
+        assert!(biggest < 0.001, "turning it on clicked by {biggest}");
+        assert!(
+            (lin_to_db(quiet / 0.2) - 2.7).abs() < 0.01,
+            "raised to {quiet}"
+        );
+        assert!((lin_to_db(last) + 0.6).abs() < 0.05, "loud was {last}");
+        let limited = meters.snapshot().limited_db;
+        assert!((limited - (lin_to_db(0.8) + 3.3)).abs() < 0.1, "{limited}");
     }
 
     #[test]
@@ -477,7 +615,8 @@ mod tests {
         let voice = voice_tone(frames, 0.9);
         let mut params = MixerParams::default();
         params.compressor.bypass = true;
-        params.limiter_ceiling = 0.5;
+        params.limiter_threshold_db = lin_to_db(0.5);
+        params.limiter_ceiling_db = lin_to_db(0.5);
         let (_, air) = mix_offline(&programme, &voice, &params);
         let peak = air
             .iter()
