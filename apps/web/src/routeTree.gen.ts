@@ -14,6 +14,7 @@ import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as LogoutRouteImport } from './routes/logout'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as InvitationsRouteImport } from './routes/invitations'
+import { Route as ConsoleAuthRouteImport } from './routes/console-auth'
 import { Route as CallbackRouteImport } from './routes/callback'
 import { Route as AdminRouteImport } from './routes/admin'
 import { Route as AccountRouteImport } from './routes/account'
@@ -47,6 +48,11 @@ const LoginRoute = LoginRouteImport.update({
 const InvitationsRoute = InvitationsRouteImport.update({
   id: '/invitations',
   path: '/invitations',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ConsoleAuthRoute = ConsoleAuthRouteImport.update({
+  id: '/console-auth',
+  path: '/console-auth',
   getParentRoute: () => rootRouteImport,
 } as any)
 const CallbackRoute = CallbackRouteImport.update({
@@ -102,6 +108,7 @@ export interface FileRoutesByFullPath {
   '/account': typeof AccountRoute
   '/admin': typeof AdminRoute
   '/callback': typeof CallbackRoute
+  '/console-auth': typeof ConsoleAuthRoute
   '/invitations': typeof InvitationsRoute
   '/login': typeof LoginRoute
   '/logout': typeof LogoutRoute
@@ -118,6 +125,7 @@ export interface FileRoutesByTo {
   '/account': typeof AccountRoute
   '/admin': typeof AdminRoute
   '/callback': typeof CallbackRoute
+  '/console-auth': typeof ConsoleAuthRoute
   '/invitations': typeof InvitationsRoute
   '/login': typeof LoginRoute
   '/logout': typeof LogoutRoute
@@ -135,6 +143,7 @@ export interface FileRoutesById {
   '/account': typeof AccountRoute
   '/admin': typeof AdminRoute
   '/callback': typeof CallbackRoute
+  '/console-auth': typeof ConsoleAuthRoute
   '/invitations': typeof InvitationsRoute
   '/login': typeof LoginRoute
   '/logout': typeof LogoutRoute
@@ -153,6 +162,7 @@ export interface FileRouteTypes {
     | '/account'
     | '/admin'
     | '/callback'
+    | '/console-auth'
     | '/invitations'
     | '/login'
     | '/logout'
@@ -169,6 +179,7 @@ export interface FileRouteTypes {
     | '/account'
     | '/admin'
     | '/callback'
+    | '/console-auth'
     | '/invitations'
     | '/login'
     | '/logout'
@@ -185,6 +196,7 @@ export interface FileRouteTypes {
     | '/account'
     | '/admin'
     | '/callback'
+    | '/console-auth'
     | '/invitations'
     | '/login'
     | '/logout'
@@ -202,6 +214,7 @@ export interface RootRouteChildren {
   AccountRoute: typeof AccountRoute
   AdminRoute: typeof AdminRoute
   CallbackRoute: typeof CallbackRoute
+  ConsoleAuthRoute: typeof ConsoleAuthRoute
   InvitationsRoute: typeof InvitationsRoute
   LoginRoute: typeof LoginRoute
   LogoutRoute: typeof LogoutRoute
@@ -247,6 +260,13 @@ declare module '@tanstack/react-router' {
       path: '/invitations'
       fullPath: '/invitations'
       preLoaderRoute: typeof InvitationsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/console-auth': {
+      id: '/console-auth'
+      path: '/console-auth'
+      fullPath: '/console-auth'
+      preLoaderRoute: typeof ConsoleAuthRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/callback': {
@@ -322,6 +342,7 @@ const rootRouteChildren: RootRouteChildren = {
   AccountRoute: AccountRoute,
   AdminRoute: AdminRoute,
   CallbackRoute: CallbackRoute,
+  ConsoleAuthRoute: ConsoleAuthRoute,
   InvitationsRoute: InvitationsRoute,
   LoginRoute: LoginRoute,
   LogoutRoute: LogoutRoute,
