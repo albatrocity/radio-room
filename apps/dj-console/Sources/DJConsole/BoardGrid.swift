@@ -36,30 +36,39 @@ enum BoardLayout {
 
 /// Turns squares into points and back.
 struct BoardGeometry: Equatable {
-    static let spacing = 10.0
-    static let height = 116.0
-    /// Below this the board scrolls sideways.
-    static let minimumWidth = 96.0
+    /// Below this the board scrolls sideways. All six columns fit in the narrowest pane.
+    static let minimumWidth = 54.0
+    /// Below this, tiles are smaller all round.
+    static let fullWidth = 112.0
 
-    var tile: CGSize
+    let tile: CGSize
+    let spacing: Double
+    /// Tiles have room for only the most important parts.
+    var isCompact: Bool { tile.width < Self.fullWidth }
 
     init(width: Double) {
         let columns = Double(BoardLayout.columns)
-        let share = (width - Self.spacing * (columns - 1)) / columns
-        tile = CGSize(width: max(share.rounded(.down), Self.minimumWidth), height: Self.height)
+        let share = { (spacing: Double) in ((width - spacing * (columns - 1)) / columns).rounded(.down) }
+        if share(10) >= Self.fullWidth {
+            spacing = 10
+            tile = CGSize(width: share(10), height: 116)
+        } else {
+            spacing = 6
+            tile = CGSize(width: min(max(share(6), Self.minimumWidth), Self.fullWidth - 1), height: 92)
+        }
     }
 
     func frame(_ cell: Int) -> CGRect {
         CGRect(origin: CGPoint(
-            x: Double(cell % BoardLayout.columns) * (tile.width + Self.spacing),
-            y: Double(cell / BoardLayout.columns) * (tile.height + Self.spacing)
+            x: Double(cell % BoardLayout.columns) * (tile.width + spacing),
+            y: Double(cell / BoardLayout.columns) * (tile.height + spacing)
         ), size: tile)
     }
 
     /// The square nearest to a point.
     func nearest(_ point: CGPoint) -> Int {
-        let column = Int(max(point.x + Self.spacing / 2, 0) / (tile.width + Self.spacing))
-        let row = Int(max(point.y + Self.spacing / 2, 0) / (tile.height + Self.spacing))
+        let column = Int(max(point.x + spacing / 2, 0) / (tile.width + spacing))
+        let row = Int(max(point.y + spacing / 2, 0) / (tile.height + spacing))
         return row * BoardLayout.columns + min(column, BoardLayout.columns - 1)
     }
 
@@ -69,7 +78,7 @@ struct BoardGeometry: Equatable {
     }
 
     /// Rows that fit in a height.
-    func rows(in height: Double) -> Int { Int((height + Self.spacing) / (tile.height + Self.spacing)) }
+    func rows(in height: Double) -> Int { Int((height + spacing) / (tile.height + spacing)) }
 }
 
 /// The mouse and keyboard over the board while editing. AppKit gives every move in order, keeps scrolling at

@@ -68,21 +68,34 @@ struct ChannelStrip<Source: View, Insert: View, Switches: View>: View {
     }
 }
 
+/// A source's name on its color. The master has no color, so its name is only text, not a button.
+private struct StripName: View {
+    let name: String
+    let color: Color?
+    let height: Double
+    var radius = 0.0
+
+    var body: some View {
+        Text(name)
+            .font(color == nil ? .callout.weight(.bold) : .caption.weight(.semibold))
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .frame(maxWidth: .infinity)
+            .frame(height: height)
+            .foregroundStyle(color == nil ? Color.primary : .white)
+            .background(color ?? .clear, in: RoundedRectangle(cornerRadius: radius))
+    }
+}
+
 struct StripFrame<Content: View>: View {
     let name: String
-    let color: Color
+    let color: Color?
     let width: Double
     @ViewBuilder let content: Content
 
     var body: some View {
         VStack(spacing: 6) {
-            Text(name)
-                .font(.caption.weight(.semibold))
-                .lineLimit(1)
-                .frame(maxWidth: .infinity)
-                .frame(height: 22)
-                .foregroundStyle(.white)
-                .background(color)
+            StripName(name: name, color: color, height: 22)
             VStack(spacing: 6) { content }
                 .padding([.horizontal, .bottom], 6)
         }
@@ -99,7 +112,7 @@ struct StripFrame<Content: View>: View {
 /// A channel lying down: name and source, then its level, then its switches.
 struct RowFrame<Source: View, Level: View, Controls: View>: View {
     let name: String
-    let color: Color
+    let color: Color?
     @ViewBuilder let source: Source
     @ViewBuilder let level: Level
     @ViewBuilder let controls: Controls
@@ -107,14 +120,7 @@ struct RowFrame<Source: View, Level: View, Controls: View>: View {
     var body: some View {
         HStack(spacing: 6) {
             VStack(spacing: 4) {
-                Text(name)
-                    .font(.caption.weight(.semibold))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 20)
-                    .foregroundStyle(.white)
-                    .background(color, in: RoundedRectangle(cornerRadius: 4))
+                StripName(name: name, color: color, height: 20, radius: 4)
                 source.frame(maxWidth: .infinity).frame(height: 20)
             }
             .frame(width: 86)
@@ -179,9 +185,9 @@ struct ChannelStrips: View {
             if mixer.mics.count < status.strips.count { addMic }
             music
             if let clips = status.clips {
-                clip("speech", "Speech", .purple, clips)
-                clip("soundboard", "Soundboard", .orange, clips)
-                clip("ducked", "VM + Themes", .pink, clips)
+                clip("speech", "Speech", Color(hex: StripColor.speech), clips)
+                clip("soundboard", "Soundboard", Color(hex: StripColor.soundboard), clips)
+                clip("ducked", "VM + Themes", Color(hex: StripColor.clips), clips)
             }
         }
     }
@@ -190,7 +196,7 @@ struct ChannelStrips: View {
 
     private func mic(_ id: Int, _ strip: EngineStatus.Strip) -> some View {
         ChannelStrip(
-            name: "Mic \(strip.input)", color: .blue, meter: .mic(id), levels: mixer.levels, gain: strip.gain,
+            name: "Mic \(strip.input)", color: Color(hex: StripColor.mic), meter: .mic(id), levels: mixer.levels, gain: strip.gain,
             change: { mixer.setGain(id, $0) }
         ) {
             Menu {
@@ -214,7 +220,7 @@ struct ChannelStrips: View {
                     Toggle(isOn: Binding(get: { strip.inMonitor }, set: { mixer.setHeard(id, $0) })) {
                         Image(systemName: "headphones").accessibilityLabel("Monitor")
                     }
-                    .toggleStyle(StripButton(tint: .blue))
+                    .toggleStyle(StripButton(tint: Color(hex: StripColor.monitor)))
                     .help("Monitor: hear this mic in your headphones. Turn it off if your interface already plays it")
                 }
             }
@@ -255,7 +261,7 @@ struct ChannelStrips: View {
 
     private var music: some View {
         ChannelStrip(
-            name: "Music", color: .green, meter: .music, levels: mixer.levels, gain: status.programmeGain,
+            name: "Music", color: Color(hex: StripColor.music), meter: .music, levels: mixer.levels, gain: status.programmeGain,
             change: mixer.setMusicGain, reduction: (\.gainReductionDb, "Ducker")
         ) {
             Text(status.tappedProcesses == 0 ? "No players" : status.tappedProcesses == 1 ? "1 player" : "\(status.tappedProcesses) players")
@@ -325,13 +331,13 @@ struct ChannelStrips: View {
 
     private func mute(_ isOn: Bool, change: @escaping (Bool) -> Void) -> some View {
         Toggle(isOn: Binding(get: { isOn }, set: change)) { Text("M").accessibilityLabel("Mute") }
-            .toggleStyle(StripButton(tint: .red))
+            .toggleStyle(StripButton(tint: Color(hex: StripColor.mute)))
             .help(isOn ? "Unmute" : "Mute")
     }
 
     private func duck(_ isOn: Bool, change: @escaping (Bool) -> Void) -> some View {
         Toggle("Duck", isOn: Binding(get: { isOn }, set: change))
-            .toggleStyle(StripButton(tint: .orange))
+            .toggleStyle(StripButton(tint: Color(hex: StripColor.duck), text: .black))
             .help("Sends this strip to the ducker's sidechain, so the music drops under it")
     }
 }
@@ -357,7 +363,7 @@ struct MasterStrip: View {
     }
 
     private var row: some View {
-        RowFrame(name: "Master", color: Color(white: 0.35)) {
+        RowFrame(name: "Master", color: nil) {
             insert
         } level: {
             LevelScale().frame(height: 12)
@@ -370,7 +376,7 @@ struct MasterStrip: View {
     }
 
     private var column: some View {
-        StripFrame(name: "Master", color: Color(white: 0.35), width: 96) {
+        StripFrame(name: "Master", color: nil, width: 96) {
             Text(mixer.usesDesk ? returnLabel : "Air + Rec")
                 .font(.caption)
                 .foregroundStyle(.secondary)

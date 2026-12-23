@@ -50,34 +50,32 @@ struct MixerView: View {
     }
 
     private func columns(_ status: EngineStatus, _ problems: [MixerProblem]) -> some View {
-        VStack(spacing: 8) {
-            problemList(problems)
-            HStack(spacing: 0) {
-                ChannelStrips(mixer: mixer, status: status, device: device)
-                Spacer(minLength: 8)
-                MasterStrip(mixer: mixer, status: status, device: device)
+        VStack(spacing: 0) {
+            VStack(spacing: 8) {
+                problemList(problems)
+                HStack(spacing: 0) {
+                    ChannelStrips(mixer: mixer, status: status, device: device)
+                    Spacer(minLength: 8)
+                    MasterStrip(mixer: mixer, status: status, device: device)
+                }
+                .frame(minHeight: 340, idealHeight: 340, maxHeight: 640)
             }
-            .frame(minHeight: 340, idealHeight: 340, maxHeight: 640)
+            .padding(8)
             DevicePanel(mixer: mixer, status: status, device: device)
         }
-        .padding(8)
     }
 
-    /// Too narrow for columns, such as beside the room. The master stays in view.
+    /// Too narrow for columns, such as beside the room. The open insert and the master stay in view.
     private func rows(_ status: EngineStatus, _ problems: [MixerProblem]) -> some View {
         VStack(spacing: 0) {
-            ScrollViewReader { page in
-                ScrollView(.vertical) {
-                    VStack(spacing: 8) {
-                        problemList(problems)
-                        ChannelStrips(mixer: mixer, status: status, device: device)
-                        DevicePanel(mixer: mixer, status: status, device: device).id("device")
-                    }
-                    .padding(8)
+            ScrollView(.vertical) {
+                VStack(spacing: 8) {
+                    problemList(problems)
+                    ChannelStrips(mixer: mixer, status: status, device: device)
                 }
-                // It opens below the rows, often out of sight.
-                .onChange(of: openDevice) { withAnimation { page.scrollTo("device", anchor: .bottom) } }
+                .padding(8)
             }
+            DevicePanel(mixer: mixer, status: status, device: device)
             Divider()
             MasterStrip(mixer: mixer, status: status, device: device)
                 .padding(.horizontal, 8)

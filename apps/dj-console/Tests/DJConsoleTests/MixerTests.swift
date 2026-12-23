@@ -249,6 +249,22 @@ final class MixerTests: XCTestCase {
         XCTAssertEqual(GainScale.db(position: 2), 12)
     }
 
+    func testStripTextIsReadable() {
+        /// WCAG contrast. 4.5 is the least for small text.
+        func light(_ hex: String) -> Double {
+            let value = Int(hex.dropFirst(), radix: 16)!
+            let parts = [value >> 16, value >> 8 & 0xFF, value & 0xFF].map { part -> Double in
+                let c = Double(part) / 255
+                return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
+            }
+            return 0.2126 * parts[0] + 0.7152 * parts[1] + 0.0722 * parts[2]
+        }
+        for color in [StripColor.mic, StripColor.music, StripColor.speech, StripColor.soundboard, StripColor.clips, StripColor.mute, StripColor.monitor] {
+            XCTAssertGreaterThan(1.05 / (light(color) + 0.05), 4.5, color)
+        }
+        XCTAssertGreaterThan((light(StripColor.duck) + 0.05) / 0.05, 7)
+    }
+
     func testTypedValues() {
         let typed = ["-6": -6, "+1.5 dB": 1.5, "−3,5": -3.5, ".5": 0.5, "80 Hz": 80, "4:1": 4, "-inf": -Double.infinity]
         for (text, number) in typed { XCTAssertEqual(NumberField.number(text), number, text) }
@@ -363,6 +379,12 @@ final class MixerTests: XCTestCase {
         FakeEngine.state["playerChannels"] = 16
         await mixer.refresh()
         XCTAssertEqual(mixer.musicLossDb ?? 0, 18, accuracy: 0.1)
+        FakeEngine.state["monitorDevice"] = "Scarlett"
+        await mixer.refresh()
+        XCTAssertTrue(mixer.problems(recordingSpace: 9000).first?.text.contains("18 dB too quiet") == true)
+        FakeEngine.state["playerChannels"] = 2
+        await mixer.refresh()
+        XCTAssertEqual(mixer.problems(recordingSpace: 9000), [], "gone with a stereo output")
     }
 
     func testPairsOfChannels() {

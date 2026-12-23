@@ -5,6 +5,15 @@ extension EnvironmentValues {
     @Entry var stripAxis = Axis.vertical
 }
 
+/// The same in light and dark mode. Each is easy to read under its text, unlike the system colors,
+/// which get brighter in dark mode.
+enum StripColor {
+    static let mic = "#2F62C9", music = "#2B7A4B", speech = "#7A4BB8", soundboard = "#A15415", clips = "#B23A63"
+    static let mute = "#C9302C", monitor = "#2F62C9"
+    /// Lit like a lamp, so its text is black.
+    static let duck = "#FFB340"
+}
+
 /// What faders and knobs do under the pointer, as in most DAWs: drag to move, hold Shift or Command
 /// for fine steps, and double-click or Option-click to reset.
 private struct ValueDrag: ViewModifier {
@@ -298,7 +307,7 @@ struct PeakReadout: View {
                 .frame(maxWidth: .infinity)
                 .frame(height: 18)
                 .foregroundStyle(top > 0 ? .white : .secondary)
-                .background(top > 0 ? .red : .black.opacity(0.12), in: RoundedRectangle(cornerRadius: 3))
+                .background(top > 0 ? Color(hex: StripColor.mute) : .black.opacity(0.12), in: RoundedRectangle(cornerRadius: 3))
         }
         .buttonStyle(.plain)
         .help("Highest peak. Click to clear it, or Option-click to clear all")
@@ -392,6 +401,7 @@ struct Knob: View {
 /// A lit button on a channel strip.
 struct StripButton: ToggleStyle {
     let tint: Color
+    var text = Color.white
 
     func makeBody(configuration: Configuration) -> some View {
         Button { configuration.isOn.toggle() } label: {
@@ -400,7 +410,7 @@ struct StripButton: ToggleStyle {
                 .lineLimit(1)
                 .frame(maxWidth: .infinity)
                 .frame(height: 20)
-                .foregroundStyle(configuration.isOn ? .white : .primary)
+                .foregroundStyle(configuration.isOn ? text : .primary)
                 .background(configuration.isOn ? tint : Color(nsColor: .controlColor), in: RoundedRectangle(cornerRadius: 4))
                 .overlay(RoundedRectangle(cornerRadius: 4).stroke(.secondary.opacity(0.25)))
                 .contentShape(Rectangle())

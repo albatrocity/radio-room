@@ -24,7 +24,7 @@ struct BoardView: View {
                         .disabled(model.busy)
                 }
             } else {
-                page
+                GeometryReader { space in page(isNarrow: space.size.width < 640) }
             }
         }
         .task { await board.watch() }
@@ -60,8 +60,9 @@ struct BoardView: View {
         return remote.devices == 0 ? "Remote On" : "Remote: \(remote.devices) connected"
     }
 
-    private var page: some View {
-        VStack(alignment: .leading, spacing: 12) {
+    /// Narrow is beside a wide room view.
+    private func page(isNarrow: Bool) -> some View {
+        VStack(alignment: .leading, spacing: isNarrow ? 8 : 12) {
             HStack {
                 Button("Stop All", systemImage: "stop.fill") { board.stopAll() }
                     .disabled(!board.isPlaying)
@@ -71,8 +72,10 @@ struct BoardView: View {
                 if let remote = board.board?.remote {
                     Button { showsRemote = true } label: {
                         Label(remoteLabel(remote), systemImage: "iphone.radiowaves.left.and.right")
+                            .labelStyle(OptionalTitle(isShown: !isNarrow))
+                            .foregroundStyle(remote.on && isNarrow ? AnyShapeStyle(remote.problem == nil ? .green : .orange) : AnyShapeStyle(.primary))
                     }
-                    .help("Play sounds from phones and other computers")
+                    .help(isNarrow ? remoteLabel(remote) : "Play sounds from phones and other computers")
                     .popover(isPresented: $showsRemote, arrowEdge: .bottom) {
                         BoardRemoteView(remote: remote) { board.setRemote($0) }
                     }
@@ -81,7 +84,10 @@ struct BoardView: View {
                     .toggleStyle(.button)
                     .disabled(board.tiles.isEmpty)
                     .help("Change and move tiles without playing them")
-                Button("Add Sounds…", systemImage: "plus") { choosing = true }
+                Button { choosing = true } label: {
+                    Label("Add Sounds…", systemImage: "plus").labelStyle(OptionalTitle(isShown: !isNarrow))
+                }
+                .help("Add sounds from audio files")
             }
             if !board.error.isEmpty { Warning(board.error) }
             BoardSetTabs(board: board, shown: set) { chosenSet = $0 }
@@ -102,13 +108,25 @@ struct BoardView: View {
                 }
             if editing {
                 Divider()
-                TileEditor(board: board, tiles: tiles.filter { selection.contains($0.file) }) { removing = selection }
+                TileEditor(board: board, tiles: tiles.filter { selection.contains($0.file) }, isNarrow: isNarrow) { removing = selection }
             }
         }
-        .padding()
+        .padding(isNarrow ? 8 : 16)
         .onChange(of: tiles.map(\.file)) { _, files in selection.formIntersection(files) }
         .onChange(of: board.tiles.isEmpty) { _, isEmpty in if isEmpty { editing = false } }
         .onChange(of: editing) { _, on in if !on { selection = [] } }
+    }
+}
+
+private struct OptionalTitle: LabelStyle {
+    let isShown: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        if isShown {
+            Label { configuration.title } icon: { configuration.icon }.labelStyle(.titleAndIcon)
+        } else {
+            configuration.icon.accessibilityRepresentation { configuration.title }
+        }
     }
 }
 
@@ -216,7 +234,7 @@ private struct BoardGrid: View {
         let isMoved = isMoving && move?.file == tile.file
         let cell = isMoving ? move?.cells[tile.file] ?? tile.cell : tile.cell
         let corner = isMoved ? move?.corner ?? .zero : geometry.frame(cell).origin
-        return BoardTile(tile: tile, editing: editing) {
+        return BoardTile(tile: tile, editing: editing, isCompact: geometry.isCompact) {
             board.press(tile)
         } release: {
             board.release(tile)
@@ -372,6 +390,7 @@ private extension NSItemProvider {
 private struct BoardTile: View {
     let tile: Board.Tile
     let editing: Bool
+    let isCompact: Bool
     let press: () -> Void
     let release: () -> Void
     @State private var isDown = false
@@ -403,10 +422,11 @@ private struct BoardTile: View {
     }
 
     private var face: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: isCompact ? 2 : 6) {
             Text(tile.name)
-                .font(.headline)
+                .font(isCompact ? .caption.weight(.semibold) : .headline)
                 .lineLimit(2)
+                .minimumScaleFactor(isCompact ? 0.85 : 1)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             HStack(spacing: 6) {
                 switch tile.mode {
@@ -416,21 +436,23 @@ private struct BoardTile: View {
                 }
                 if tile.duckAudio { Image(systemName: "arrow.down.right.and.arrow.up.left") }
                 if tile.problem != nil { Image(systemName: "exclamationmark.triangle.fill") }
-                Spacer()
-                Text(clock).monospacedDigit()
+                Spacer(minLength: 0)
+                // The symbols matter more when there is no room for both.
+                if !isCompact || !hasSymbols || tile.playing { Text(clock).monospacedDigit().lineLimit(1).fixedSize() }
             }
-            .font(.caption)
+            .font(isCompact ? .caption2 : .caption)
             // The symbols differ in height, which would make tiles in a row uneven.
             .frame(height: 16)
         }
         // Between the symbols and the time, and as large as fits under two lines of name.
         .overlay(alignment: .bottom) {
             if !tile.emoji.isEmpty {
-                Text(tile.emoji).font(.system(size: 42)).fixedSize().frame(height: 48).accessibilityHidden(true)
+                Text(tile.emoji).font(.system(size: isCompact ? 24 : 42)).fixedSize().frame(height: isCompact ? 28 : 48)
+                    .padding(.bottom, isCompact ? 16 : 0).accessibilityHidden(true)
             }
         }
         .foregroundStyle(.white)
-        .padding(10)
+        .padding(isCompact ? 5 : 10)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(hex: tile.color).opacity(tile.playing || isDown ? 1 : 0.75), in: shape)
         // Along the bottom edge, so the name keeps two lines.
@@ -446,8 +468,10 @@ private struct BoardTile: View {
         }
         .overlay { shape.strokeBorder(.white.opacity(tile.playing ? 0.9 : 0), lineWidth: 2) }
         .contentShape(shape)
-        .help(tile.problem ?? help)
+        .help(tile.problem ?? (isCompact ? "\(tile.name). \(help)" : help))
     }
+
+    private var hasSymbols: Bool { tile.mode != .once || tile.duckAudio || tile.problem != nil }
 
     private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 10) }
 
@@ -483,6 +507,7 @@ private struct PressReporting: ButtonStyle {
 private struct TileEditor: View {
     @ObservedObject var board: BoardModel
     let tiles: [Board.Tile]
+    let isNarrow: Bool
     let remove: () -> Void
     @State private var name = ""
     @FocusState private var isNaming: Bool
@@ -494,49 +519,41 @@ private struct TileEditor: View {
         Group {
             if let first = tiles.first {
                 VStack(alignment: .leading, spacing: 10) {
-                    HStack {
-                        EmojiField(emoji: shared(\.emoji), files: files) { board.setEmoji(files, $0) }
-                        if one != nil {
-                            TextField("Name", text: $name)
-                                .focused($isNaming)
-                                .onSubmit { save(name, for: one?.file) }
-                                .frame(maxWidth: 260)
-                        } else {
-                            Text("\(tiles.count) sounds").font(.headline)
+                    if isNarrow {
+                        HStack {
+                            title
+                            Spacer(minLength: 0)
+                            removeButton.labelStyle(.iconOnly).help("Remove…")
                         }
-                        Spacer()
-                        colors
-                        if board.sets.count > 1 {
-                            Menu("Move to Set") {
-                                ForEach(board.sets.filter { $0.id != first.set }) { set in
-                                    Button(set.name) { board.move(files, toSet: set.id) }
-                                }
-                            }
-                            .fixedSize()
+                        HStack {
+                            colors
+                            Spacer(minLength: 0)
+                            moveToSet(from: first.set)
                         }
-                        Button("Remove…", systemImage: "trash", role: .destructive, action: remove)
-                    }
-                    HStack(spacing: 16) {
-                        Picker("Plays", selection: Binding(
-                            get: { shared(\.mode) }, set: { if let mode = $0 { board.setMode(files, mode) } }
-                        )) {
-                            if shared(\.mode) == nil { Text("Mixed").tag(Board.Tile.Mode?.none) }
-                            Text("Once").tag(Board.Tile.Mode?.some(.once))
-                            Text("In a loop").tag(Board.Tile.Mode?.some(.loop))
-                            Text("While held").tag(Board.Tile.Mode?.some(.hold))
+                        HStack(spacing: 16) {
+                            plays
+                            ducks
                         }
-                        .fixedSize()
-                        Toggle("Duck Music", sources: tiles.map { tile in
-                            Binding(get: { tile.duckAudio }, set: { board.setDucks([tile.file], $0) })
-                        }, isOn: \.self)
-                        .toggleStyle(.checkbox)
-                        .fixedSize()
-                        GainSlider(title: shared(\.gain) == nil ? "Level (mixed)" : "Level", gain: first.gain) { board.setGain(files, $0) }
+                        level(first.gain)
+                    } else {
+                        HStack {
+                            title
+                            Spacer()
+                            colors
+                            moveToSet(from: first.set)
+                            removeButton
+                        }
+                        HStack(spacing: 16) {
+                            plays
+                            ducks
+                            level(first.gain)
+                        }
                     }
                     if let problem = one?.problem { Warning(problem) }
                 }
             } else {
                 Text("Click a tile to change it, or drag it to another square. Select several with ⌘-click, or by dragging across empty space.")
+                    .fixedSize(horizontal: false, vertical: true)
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
@@ -549,6 +566,59 @@ private struct TileEditor: View {
         // Clicking elsewhere keeps what was typed, as Return does.
         .onChange(of: isNaming) { _, naming in if !naming { save(name, for: one?.file) } }
         .onDisappear { save(name, for: one?.file) }
+    }
+
+    @ViewBuilder
+    private var title: some View {
+        EmojiField(emoji: shared(\.emoji), files: files) { board.setEmoji(files, $0) }
+        if one != nil {
+            TextField("Name", text: $name)
+                .focused($isNaming)
+                .onSubmit { save(name, for: one?.file) }
+                .frame(maxWidth: isNarrow ? .infinity : 260)
+        } else {
+            Text("\(tiles.count) sounds").font(.headline)
+        }
+    }
+
+    private var removeButton: some View {
+        Button("Remove…", systemImage: "trash", role: .destructive, action: remove)
+    }
+
+    @ViewBuilder
+    private func moveToSet(from shown: Int) -> some View {
+        if board.sets.count > 1 {
+            Menu("Move to Set") {
+                ForEach(board.sets.filter { $0.id != shown }) { set in
+                    Button(set.name) { board.move(files, toSet: set.id) }
+                }
+            }
+            .fixedSize()
+        }
+    }
+
+    private var plays: some View {
+        Picker("Plays", selection: Binding(
+            get: { shared(\.mode) }, set: { if let mode = $0 { board.setMode(files, mode) } }
+        )) {
+            if shared(\.mode) == nil { Text("Mixed").tag(Board.Tile.Mode?.none) }
+            Text("Once").tag(Board.Tile.Mode?.some(.once))
+            Text("In a loop").tag(Board.Tile.Mode?.some(.loop))
+            Text("While held").tag(Board.Tile.Mode?.some(.hold))
+        }
+        .fixedSize()
+    }
+
+    private var ducks: some View {
+        Toggle("Duck Music", sources: tiles.map { tile in
+            Binding(get: { tile.duckAudio }, set: { board.setDucks([tile.file], $0) })
+        }, isOn: \.self)
+        .toggleStyle(.checkbox)
+        .fixedSize()
+    }
+
+    private func level(_ gain: Double) -> some View {
+        GainSlider(title: shared(\.gain) == nil ? "Level (mixed)" : "Level", gain: gain) { board.setGain(files, $0) }
     }
 
     private var colors: some View {

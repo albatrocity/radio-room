@@ -244,8 +244,14 @@ final class BoardTests: XCTestCase {
             }
             XCTAssertEqual(grid.nearest(CGPoint(x: -50, y: -50)), 0)
             XCTAssertEqual(grid.nearest(CGPoint(x: 9999, y: 0)), 5)
-            XCTAssertGreaterThanOrEqual(grid.tile.width, 96)
+            XCTAssertGreaterThanOrEqual(grid.tile.width, BoardGeometry.minimumWidth)
         }
+        // The narrowest pane is 420 points, with 28 of padding.
+        for width in stride(from: 392.0, through: 1500, by: 7) {
+            XCTAssertLessThanOrEqual(BoardGeometry(width: width).size(rows: 1).width, width, "all six columns fit")
+        }
+        XCTAssertTrue(BoardGeometry(width: 392).isCompact)
+        XCTAssertFalse(BoardGeometry(width: 800).isCompact)
     }
 
     func testFilesAreCopiedAndTheOriginalIsLeftAlone() async throws {

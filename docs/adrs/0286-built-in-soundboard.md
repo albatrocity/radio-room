@@ -21,7 +21,7 @@ Soundboard tiles come from Farrago, driven over OSC ([0030](0030-local-remote-fa
 
 - Farrago is not needed in Simple mode. Its sets are not imported.
 - A press is heard in about 3 ms, or 140 ms for a tile that is not in memory, plus the headphone delay.
-- A narrow window scrolls sideways.
+- In a narrow pane, such as beside the room, tiles shrink so that all six columns still fit.
 - Up to 16 tiles play at once, and a tile plays for 10 minutes at most.
 - A board holds 500 tiles in all its sets together. Tiles have no keys of their own.
 - A set can only be deleted once it is empty. The app moves its files to the Trash first.

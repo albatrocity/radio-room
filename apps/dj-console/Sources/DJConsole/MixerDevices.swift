@@ -24,15 +24,19 @@ struct DevicePanel: View {
     }
 
     private func panel<Curve: View, Knobs: View>(
-        _ title: String, detail: String, isOn: Binding<Bool>, help: String, reset: @escaping () -> Void, canReset: Bool,
+        _ title: String, on channel: String, detail: String, isOn: Binding<Bool>, help: String, reset: @escaping () -> Void, canReset: Bool,
         @ViewBuilder curve: () -> Curve, @ViewBuilder knobs: () -> Knobs
     ) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(spacing: 0) {
             HStack(spacing: 8) {
-                Toggle(isOn: isOn) { Text(title).font(.headline) }
+                Toggle(isOn: isOn) { Text(title) }
                     .toggleStyle(.switch)
                     .controlSize(.mini)
+                    .labelsHidden()
                     .help(help)
+                (Text("\(channel)  ›  ").foregroundStyle(.secondary) + Text(title).fontWeight(.semibold))
+                    .lineLimit(1)
+                    .layoutPriority(1)
                 Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail).help(detail)
                 Spacer(minLength: 0)
                 Button("Reset", action: reset).controlSize(.small).disabled(!canReset).help("Back to the defaults")
@@ -40,23 +44,27 @@ struct DevicePanel: View {
                     .labelStyle(.iconOnly)
                     .buttonStyle(.borderless)
             }
-            HStack(alignment: .top, spacing: 12) {
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(.primary.opacity(0.08))
+            HStack(alignment: .top, spacing: 16) {
                 curve()
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 66, maximum: 84), spacing: 4)], alignment: .leading, spacing: 8, content: knobs)
                     .disabled(!isOn.wrappedValue)
                     .opacity(isOn.wrappedValue ? 1 : 0.45)
             }
+            .padding(12)
         }
-        .padding(10)
-        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
-        .overlay(RoundedRectangle(cornerRadius: 6).stroke(.secondary.opacity(0.25)))
+        // A tray across the whole page, unlike the outlined cards of the channels.
+        .background(.primary.opacity(0.07))
+        .overlay(alignment: .top) { Rectangle().fill(.primary.opacity(0.2)).frame(height: 1) }
     }
 
     // MARK: Ducker
 
     private func ducker(_ ducking: EngineStatus.Ducking) -> some View {
         panel(
-            "Ducker", detail: "Sidechain: \(mixer.sidechain)",
+            "Ducker", on: "Music", detail: "Sidechain: \(mixer.sidechain)",
             isOn: Binding(get: { ducking.enabled }, set: { mixer.setDucking(\.enabled, "enabled", $0) }),
             help: "Turns the music down under everything set to Duck",
             reset: mixer.resetDucking, canReset: ducking != .normal
@@ -105,7 +113,7 @@ struct DevicePanel: View {
         // Off, the engine still stops peaks at -1 dB.
         let (threshold, ceiling) = loudness.maximize ? (loudness.thresholdDb, loudness.ceilingDb) : (-1, -1)
         return panel(
-            "Maximizer",
+            "Maximizer", on: "Master",
             detail: loudness.maximize
                 ? String(format: "%+.1f dB into the limiter. Not in %@", loudness.raisedDb, mixer.usesDesk ? "what goes to the desk" : "your headphones")
                 : "Bypassed. The safety limiter stays on at -1 dB",
@@ -149,6 +157,8 @@ private struct CurveView: View {
     let reduction: KeyPath<EngineLevels, Double>
     let dims: Bool
     let output: (Double) -> Double
+    /// Smaller beside rows, so that the knobs fit on two lines.
+    @Environment(\.stripAxis) private var axis
 
     var body: some View {
         let now = abs(levels.now[keyPath: reduction])
@@ -176,7 +186,7 @@ private struct CurveView: View {
                 context.draw(Text(outputLabel).font(.system(size: 9)).foregroundStyle(.white.opacity(0.6)), at: CGPoint(x: 4, y: 4), anchor: .topLeading)
                 context.draw(Text(inputLabel).font(.system(size: 9)).foregroundStyle(.white.opacity(0.6)), at: CGPoint(x: size.width - 4, y: size.height - 4), anchor: .bottomTrailing)
             }
-            .frame(width: 130, height: 110)
+            .frame(width: axis == .vertical ? 130 : 96, height: 110)
             .background(Color(white: 0.12), in: RoundedRectangle(cornerRadius: 4))
             .clipShape(RoundedRectangle(cornerRadius: 4))
             Text(String(format: "GR %.1f dB", now))
