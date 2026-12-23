@@ -5,8 +5,8 @@ use crate::ducking::engine::{start_engine, EngineHandle};
 use crate::state::SharedState;
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex as StdMutex};
-use std::time::{Duration, Instant};
+use std::sync::Arc;
+use std::time::Duration;
 use tokio::sync::Mutex;
 use tracing::{info, warn};
 
@@ -14,8 +14,6 @@ use tracing::{info, warn};
 #[serde(rename_all = "camelCase")]
 pub struct DuckingStatusSnapshot {
     pub enabled: bool,
-    /// Another mixer does the ducking for now. `enabled` keeps the saved choice.
-    pub paused: bool,
     pub running: bool,
     pub bypass: bool,
     pub device_name: String,
@@ -31,8 +29,6 @@ pub struct DuckingSupervisor {
     last_stream_key: Mutex<Option<DuckingStreamKey>>,
     pub running: AtomicBool,
     stop_requested: AtomicBool,
-    /// Not saved, and it runs out, so ducking comes back when the Mac app is gone.
-    paused_until: StdMutex<Option<Instant>>,
 }
 
 impl DuckingSupervisor {
@@ -43,26 +39,7 @@ impl DuckingSupervisor {
             last_stream_key: Mutex::new(None),
             running: AtomicBool::new(false),
             stop_requested: AtomicBool::new(false),
-            paused_until: StdMutex::new(None),
         })
-    }
-
-    /// Returns true when this is a change.
-    pub fn set_paused(&self, paused: bool) -> bool {
-        let was = self.paused();
-        *self.paused_until.lock().unwrap() = paused.then(|| Instant::now() + PAUSE);
-        was != paused
-    }
-
-    fn paused(&self) -> bool {
-        self.paused_until
-            .lock()
-            .unwrap()
-            .is_some_and(|until| Instant::now() < until)
-    }
-
-    fn wanted(&self, feature: &DuckingFeature) -> bool {
-        feature.enabled && !self.paused()
     }
 
     pub async fn snapshot(&self, cfg: &Config) -> DuckingStatusSnapshot {
@@ -82,7 +59,6 @@ impl DuckingSupervisor {
         }
         DuckingStatusSnapshot {
             enabled: dk.enabled,
-            paused: self.paused(),
             running,
             bypass: dk.bypass,
             device_name: dk.device_name.clone(),
@@ -162,7 +138,7 @@ impl DuckingSupervisor {
     /// Hot-swap DSP (bypass, threshold, …) when the Loopback stream can stay open.
     /// Only tear down Core Audio when enable/device/channels change.
     pub async fn apply_or_restart(&self, feature: &DuckingFeature) {
-        if !self.wanted(feature) {
+        if !feature.enabled {
             self.stop().await;
             self.set_error(None).await;
             return;
@@ -179,8 +155,6 @@ impl DuckingSupervisor {
     }
 }
 
-/// How long a pause lasts unless it is asked for again.
-const PAUSE: Duration = Duration::from_secs(60);
 const FIRST_RETRY: Duration = Duration::from_secs(2);
 
 /// Background loop: react to config apply + retry when enabled but not running.
@@ -202,7 +176,7 @@ pub async fn run_ducking_supervisor(state: SharedState) {
                     Err(_) => continue,
                 };
                 let dk = &cfg.features.ducking;
-                if !state.ducking_supervisor.wanted(dk) {
+                if !dk.enabled {
                     continue;
                 }
                 if state.ducking_supervisor.engine_is_live().await {
@@ -217,29 +191,5 @@ pub async fn run_ducking_supervisor(state: SharedState) {
                 backoff = (backoff * 2).min(Duration::from_secs(30));
             }
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[tokio::test]
-    async fn a_pause_stops_ducking_and_keeps_the_saved_choice() {
-        let supervisor = DuckingSupervisor::new();
-        let mut cfg = Config::default();
-        cfg.features.ducking.enabled = true;
-        assert!(supervisor.wanted(&cfg.features.ducking));
-        assert!(supervisor.set_paused(true));
-        assert!(!supervisor.set_paused(true), "already paused");
-        supervisor.apply_or_restart(&cfg.features.ducking).await;
-        let status = supervisor.snapshot(&cfg).await;
-        assert!(status.enabled && status.paused && !status.running);
-        assert_eq!(status.last_error, None, "it did not look for the device");
-        *supervisor.paused_until.lock().unwrap() = Some(Instant::now());
-        assert!(supervisor.wanted(&cfg.features.ducking), "it ran out");
-        assert!(supervisor.set_paused(true));
-        assert!(supervisor.set_paused(false));
-        assert!(supervisor.wanted(&cfg.features.ducking));
     }
 }

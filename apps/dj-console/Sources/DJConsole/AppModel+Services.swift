@@ -25,96 +25,42 @@ extension AppModel {
         }
     }
 
-    /// Start what is down, point both daemons at the room, and link Bridge to it.
+    /// Start what is down, point Bridge at the room, and link it.
     /// Returns a warning when the room works but the local library does not.
     func bringUp(roomId: String?, sources: [String]?) async throws -> String? {
-        if config.mode == .simple {
-            try await supervisor.ensureAudioEngine(config: config)
-        }
-        try await supervisor.ensureLocalRemote(config: config)
+        try await supervisor.ensureAudioEngine(config: config)
+        try await supervisor.ensureBridge(config: config)
         guard let roomId else { return nil }
-        let localURL = URL(string: config.localRemoteURL + "/api/config")!
-        let bridgeURL = URL(string: config.localRemoteURL + "/api/bridge/config")!
 
-        let hadEdits = settingsDirty
-
-        // local-remote passes its room and server to every Bridge it starts, so it has to change first.
-        let localConfig = try await LocalClient.getJSON(localURL)
-        guard Self.hasIngressSecret(localConfig) else {
+        let before = try await bridgeConfig()
+        guard (before["deviceIngressSecret"] as? String)?.trimmed.isEmpty == false else {
             throw APIError.message(
                 "This Mac has no ingress secret, so Bridge cannot reach the server. Enter it in Settings → Advanced. It is DEVICE_INGRESS_SECRET on the API."
             )
         }
-        let pointed = Self.point(localConfig, at: roomId, apiBaseURL: config.apiBaseURL)
-        let localChanged = !(localConfig as NSDictionary).isEqual(to: pointed)
-        let bridgeWasUp = await bridgeAnswers()
-        if localChanged {
-            lastLocalConfig = try await LocalClient.sendJSON(localURL, method: "PUT", body: pointed)
-        }
-        try await waitForBridge()
-
-        let before = unwrapBridgeConfig(try await LocalClient.getJSON(bridgeURL))
-        var body = before
-        body["defaultRoomId"] = roomId
-        body["apiBaseUrl"] = config.apiBaseURL
-        if let sources, !sources.isEmpty { body["services"] = sources }
-        var warning: String?
-        if (body["services"] as? [String] ?? []).contains("local") {
-            warning = await prepareLibrary(&body)
-        }
-        let saved = unwrapBridgeConfig(try await LocalClient.sendJSON(bridgeURL, method: "PUT", body: body))
-        if (body["services"] as? [String] ?? []).contains("local") {
+        var body = Self.point(before, at: roomId, apiBaseURL: config.apiBaseURL, sources: sources)
+        let playsLibrary = (body["services"] as? [String] ?? []).contains("local")
+        let warning = playsLibrary ? await prepareLibrary(&body) : nil
+        let saved = try await saveBridgeConfig(body)
+        if playsLibrary {
             acceptedLibraryLogin = nil
             libraryLogin = .init(username: "", password: "")
         }
-        // Compare with what was kept: an older Bridge drops keys it does not know, and that is not a change.
-        let bridgeChanged = !(before as NSDictionary).isEqual(to: saved)
-        if bridgeChanged || (localChanged && bridgeWasUp) {
-            _ = try await LocalClient.sendJSON(
-                URL(string: config.localRemoteURL + "/api/bridge/restart")!, method: "POST"
-            )
-            try await waitForBridge()
+        if !(before as NSDictionary).isEqual(to: saved) {
+            try await supervisor.restartBridge(config: config)
         }
-        await syncSettings(local: pointed, bridge: saved, keepingEdits: hadEdits)
+        syncSettings(with: saved)
         try await linkBridge(roomId: roomId)
         return warning
     }
 
-    /// Packs from before the ingress secret do not list the key, and do not need it.
-    static func hasIngressSecret(_ localConfig: [String: Any]) -> Bool {
-        (localConfig["deviceIngressSecret"] as? String)?.trimmed.isEmpty != true
-    }
-
-    /// The local-remote config with Bridge on and this room and server set.
-    static func point(_ localConfig: [String: Any], at roomId: String, apiBaseURL: String) -> [String: Any] {
-        var body = localConfig
-        body["roomId"] = roomId
-        if (body["platformApiBaseUrl"] as? String).map(normalizeBaseURL) != normalizeBaseURL(apiBaseURL) {
-            body["platformApiBaseUrl"] = apiBaseURL
-        }
-        var features = body["features"] as? [String: Any] ?? [:]
-        var bridge = features["bridge"] as? [String: Any] ?? [:]
-        bridge["enabled"] = true
-        for (key, value) in MacSettings.bridgeDefaults where (bridge[key] as? String ?? "").isEmpty {
-            bridge[key] = value
-        }
-        features["bridge"] = bridge
-        body["features"] = features
+    /// Bridge's config with this room and server set. Nil or no sources leaves the ones it has.
+    static func point(_ bridge: [String: Any], at roomId: String, apiBaseURL: String, sources: [String]?) -> [String: Any] {
+        var body = bridge
+        body["defaultRoomId"] = roomId
+        body["apiBaseUrl"] = apiBaseURL
+        if let sources, !sources.isEmpty { body["services"] = sources }
         return body
-    }
-
-    private func bridgeAnswers() async -> Bool {
-        (try? await LocalClient.getJSON(URL(string: config.localRemoteURL + "/api/bridge/status")!)) != nil
-    }
-
-    private func waitForBridge() async throws {
-        for _ in 0..<60 {
-            if await bridgeAnswers() { return }
-            try await Task.sleep(nanoseconds: 250_000_000)
-        }
-        let status = try? await LocalClient.getJSON(URL(string: config.localRemoteURL + "/api/status")!)
-        let reason = (status?["bridge"] as? [String: Any])?["lastError"] as? String
-        throw APIError.message("Bridge did not start" + (reason.map { ": \($0)" } ?? ""))
     }
 
     private func linkBridge(roomId: String) async throws {
@@ -126,11 +72,9 @@ extension AppModel {
                 timeout: 15
             )
         }
-        let status = try? await LocalClient.getJSON(URL(string: config.localRemoteURL + "/api/bridge/status")!)
+        let status = try? await LocalClient.getJSON(Self.bridge("/api/status"))
         if status?["connected"] as? Bool == true, status?["roomId"] as? String == roomId { return }
-        _ = try? await LocalClient.sendJSON(
-            URL(string: config.localRemoteURL + "/api/bridge/connect")!, method: "POST", body: ["roomId": roomId]
-        )
+        _ = try? await LocalClient.sendJSON(Self.bridge("/api/connect"), method: "POST", body: ["roomId": roomId])
     }
 
     // MARK: Local library
@@ -169,10 +113,9 @@ extension AppModel {
         return true
     }
 
-    /// Bridge's login, from its file when local-remote is not running yet.
+    /// Bridge's login, from its file when it is not running yet.
     private func savedLibraryAccount() async -> NavidromeClient.Account? {
-        var bridge = (try? await LocalClient.getJSON(URL(string: config.localRemoteURL + "/api/bridge/config")!))
-            .map(unwrapBridgeConfig)
+        var bridge = try? await bridgeConfig()
         if bridge == nil {
             let file = FileManager.default.homeDirectoryForCurrentUser
                 .appendingPathComponent(".config/listening-room-bridge/config.json")
@@ -235,65 +178,7 @@ extension AppModel {
         return account.isComplete ? account : nil
     }
 
-    // MARK: Audio mode
-
-    /// Choose who mixes the show. The engine starts or stops at once, because a tapped player is only
-    /// heard through it.
-    func setMode(_ mode: RuntimeMode) async {
-        guard !busy, mode != config.mode else { return }
-        if mixer.isRecording || mixer.isOnAir || goingLive {
-            errorMessage = "End the broadcast and the recording before changing who handles the audio."
-            return
-        }
-        busy = true
-        errorMessage = ""
-        defer { busy = false }
-        let previous = config.mode
-        // Set first, so an engine that stops here is not taken for a crash and restarted.
-        config.mode = mode
-        do {
-            if mode == .simple {
-                try await supervisor.ensureAudioEngine(config: config)
-            } else {
-                try await supervisor.stop(.audioEngine)
-            }
-            saveConfig()
-            if page == .mixer || page == .ducking { page = mode == .simple ? .mixer : .ducking }
-        } catch {
-            config.mode = previous
-            errorMessage = error.localizedDescription
-        }
-        await refreshHealth()
-    }
-
-    /// Keep Bridge sending clips to whoever mixes the show. Checked on every poll, because Bridge can start
-    /// or restart at any time. Returns the config Bridge has afterwards.
-    func pointClips(_ bridgeConfig: [String: Any]?) async -> [String: Any]? {
-        guard let bridgeConfig, BridgeClips.differ(bridgeConfig, from: backend.clipEngine) else { return bridgeConfig }
-        // An older Bridge drops the setting, so do not send it on every poll.
-        guard Date().timeIntervalSince(clipsPointedAt) > 30 || clipsPointedMode != config.mode else { return bridgeConfig }
-        clipsPointedAt = Date()
-        clipsPointedMode = config.mode
-        let saved = try? await LocalClient.sendJSON(
-            URL(string: config.localRemoteURL + "/api/bridge/config")!,
-            method: "PUT",
-            body: BridgeClips.body(bridgeConfig, engine: backend.clipEngine)
-        )
-        return saved.map(unwrapBridgeConfig) ?? bridgeConfig
-    }
-
-    /// Simple mode ducks in the engine, so local-remote must not look for the Loopback device. A pause runs
-    /// out after a minute, so it is sent on every poll. The saved ducking settings do not change.
-    private func sendDuckingPause(_ paused: Bool) async {
-        _ = try? await LocalClient.sendJSON(
-            URL(string: config.localRemoteURL + "/api/ducking/pause")!, method: "PUT", body: ["paused": paused]
-        )
-    }
-
-    func pauseLoopbackDucking(_ status: [String: Any]) async {
-        guard let paused = LoopbackDucking.pause(status: status, mode: config.mode) else { return }
-        await sendDuckingPause(paused)
-    }
+    // MARK: Mixer
 
     func startMixer() async {
         guard !busy else { return }
@@ -320,8 +205,6 @@ extension AppModel {
     // MARK: Crashes
 
     func restart(_ service: ManagedService) async {
-        // An engine left over from Simple mode is not needed in Advanced mode.
-        if service == .audioEngine, config.mode != .simple { return }
         restartingEngine = service == .audioEngine || restartingEngine
         defer { if service == .audioEngine { restartingEngine = false } }
         guard restartLimits[service, default: RestartLimit()].allow() else {
@@ -338,9 +221,8 @@ extension AppModel {
             } catch {
                 errorMessage = error.localizedDescription
             }
-        case .localRemote:
-            await ProcessSupervisor.stopOrphanedBridge(pid: bridgePid)
-            // Setup or another start may be running. It brings local-remote back itself.
+        case .bridge:
+            // Setup or another start may be running. It brings Bridge back itself.
             if !busy { await startServices() }
         case .audioEngine:
             do {
@@ -350,33 +232,6 @@ extension AppModel {
             } catch {
                 errorMessage = error.localizedDescription
             }
-        }
-    }
-
-    // MARK: Ducking
-
-    func setDuckingEnabled(_ enabled: Bool) async {
-        await updateDucking { $0["enabled"] = enabled }
-    }
-
-    func setDuckingBypass(_ bypass: Bool) async {
-        await updateDucking { $0["bypass"] = bypass }
-    }
-
-    func setDuckingThreshold(_ thresholdDb: Double) async {
-        ducking.thresholdDb = thresholdDb
-        await updateDucking { $0["thresholdDb"] = thresholdDb }
-    }
-
-    private func updateDucking(_ mutate: (inout [String: Any]) -> Void) async {
-        do {
-            let saved = try await backend.updateDucking(config: config, mutate)
-            ducking.enabled = saved["enabled"] as? Bool ?? ducking.enabled
-            ducking.bypass = saved["bypass"] as? Bool ?? ducking.bypass
-            ducking.thresholdDb = jsonDouble(saved["thresholdDb"], fallback: ducking.thresholdDb)
-            await refreshHealth()
-        } catch {
-            errorMessage = error.localizedDescription
         }
     }
 }

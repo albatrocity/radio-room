@@ -21,22 +21,7 @@ final class AppModel: ObservableObject {
     @Published var rooms: [CreatedRoom] = []
     @Published var health: [HealthItem] = []
     @Published var bridge = BridgeStatus(connected: false, standby: false, roomId: "", spotifyDeviceId: "", drivers: [])
-    @Published var ducking = DuckingStatus(
-        enabled: false,
-        running: false,
-        bypass: false,
-        deviceName: "",
-        lastError: "",
-        gainReductionDb: 0,
-        sidechainDb: 0,
-        programmeDb: 0,
-        thresholdDb: -31.5
-    )
-    @Published var localRemoteReachable = false
     @Published var bridgeReachable = false
-    @Published var soundboard = SoundboardState(sets: [], selectedMirror: [], error: "")
-    @Published var selectedSoundboardSet = -1
-    @Published var duckingAvailable = false
     @Published var nowPlaying = NowPlayingStatus(title: "", artist: "")
     @Published var libraryScan: NavidromeClient.Scan?
     @Published var libraryError = ""
@@ -45,7 +30,7 @@ final class AppModel: ObservableObject {
     @Published var libraryLogin = NavidromeClient.Account(username: "", password: "")
     /// A typed login that Navidrome accepted, until Bridge has it.
     var acceptedLibraryLogin: NavidromeClient.Account?
-    /// Nil when nothing this Mac plays needs mpv.
+    /// Nil until Bridge has said where its mpv is.
     @Published var mpvCheck: HealthItem?
     @Published var sources: [String] = []
     @Published var statusMessage = ""
@@ -61,11 +46,9 @@ final class AppModel: ObservableObject {
     @Published var settingsMessage = ""
     @Published var settingsError = ""
     @Published var settingsSaving = false
-    var lastLocalConfig: [String: Any] = [:]
     var lastBridgeConfig: [String: Any] = [:]
     var sourcesEdited = false
     /// What Save would send right after a load. Comparing against it finds unsaved edits.
-    var localBaseline: NSDictionary = [:]
     var bridgeBaseline: NSDictionary = [:]
     let supervisor = ProcessSupervisor()
     let socket = SocketIOClient()
@@ -87,16 +70,8 @@ final class AppModel: ObservableObject {
     var restartingEngine = false
     var passwords: PasswordStore = KeychainPasswords()
 
-    var bridgePid: pid_t = 0
     var restartLimits: [ManagedService: RestartLimit] = [:]
-    /// When Bridge was last told who plays its clips, and in which mode.
-    var clipsPointedAt = Date.distantPast
-    var clipsPointedMode: RuntimeMode?
-    private let externalAudio = ExternalAudioBackend()
-    private let builtInAudio = BuiltInAudioBackend()
-    var backend: AudioBackend { config.mode == .simple ? builtInAudio : externalAudio }
     let mixer: MixerModel
-    /// The built-in soundboard. `soundboard` is Farrago's.
     let board: BoardModel
 
     init() {
@@ -135,17 +110,9 @@ final class AppModel: ObservableObject {
 
     /// The room Bridge should be playing for, and whether it is.
     var bridgeLink: BridgeLink {
-        if !localRemoteReachable { return .servicesStopped }
-        if !bridgeReachable { return .bridgeStopped }
+        if !bridgeReachable { return .stopped }
         if !bridge.connected { return .notLinked }
         return bridge.roomId == config.lastRoomId ? .linked : .otherRoom
-    }
-
-    /// local-remote reconnects Bridge to its own saved room and server after a restart.
-    var roomOutOfStep: Bool {
-        guard localRemoteReachable, !lastLocalConfig.isEmpty, !config.lastRoomId.isEmpty else { return false }
-        return lastLocalConfig["roomId"] as? String != config.lastRoomId
-            || (lastLocalConfig["platformApiBaseUrl"] as? String).map(normalizeBaseURL) != normalizeBaseURL(config.apiBaseURL)
     }
 
     /// The default folder is made by the first recording, so measure its parent until then.
@@ -156,7 +123,7 @@ final class AppModel: ObservableObject {
                 ? RecordingSpace.seconds(folder: (folder as NSString).deletingLastPathComponent) : nil)
     }
 
-    var needsLink: Bool { bridgeLink != .linked || roomOutOfStep }
+    var needsLink: Bool { bridgeLink != .linked }
 
     private var libraryCheck: HealthItem {
         let item = { (ok: Bool, detail: String) in
@@ -174,14 +141,6 @@ final class AppModel: ObservableObject {
         var items = [
             HealthItem(id: "bridge", label: "Media Bridge", ok: bridgeLink == .linked, detail: bridgeLink.title),
         ]
-        if roomOutOfStep {
-            items.append(HealthItem(
-                id: "room",
-                label: "Bridge restart",
-                ok: false,
-                detail: "Would rejoin a different room. Link Bridge again"
-            ))
-        }
         if sources.contains("local") {
             items.append(libraryCheck)
         }
@@ -231,72 +190,42 @@ final class AppModel: ObservableObject {
     }
 
     func refreshHealth() async {
-        let base = config.localRemoteURL
-        func get(_ path: String) async -> [String: Any]? {
-            try? await LocalClient.getJSON(URL(string: base + path)!)
-        }
-        let status = await get("/api/status")
-        assign(\.localRemoteReachable, status != nil)
+        await mixer.refresh()
+        watchBroadcast(mixer.status?.broadcast)
 
-        var ducking: Result<[String: Any], Error> = .failure(APIError.message("local-remote is not running"))
-        if status != nil {
-            do {
-                ducking = .success(try await LocalClient.getJSON(URL(string: base + "/api/ducking/status")!))
-            } catch {
-                ducking = .failure(error)
-            }
-            if case .success(let status) = ducking { await pauseLoopbackDucking(status) }
-            await refreshSoundboard()
-        }
-        // An engine that Advanced mode does not use would only fail to answer.
-        if config.mode == .simple {
-            await mixer.refresh()
-            watchBroadcast(mixer.status?.broadcast)
-        }
-        let localConfig = status == nil ? nil : await get("/api/config")
-        let bridgeConfig = status == nil ? nil : await get("/api/bridge/config")
-        let snapshot = DaemonSnapshot(
-            status: status,
-            localConfig: localConfig,
-            bridgeConfig: await pointClips(bridgeConfig.map(unwrapBridgeConfig)),
-            ducking: ducking,
-            soundboardHasTiles: soundboard.sets.contains { !$0.tiles.isEmpty },
-            engine: config.mode == .simple ? mixer.status : nil,
-            recordingSpace: recordingSpace
-        )
-
+        let status = try? await LocalClient.getJSON(Self.bridge("/api/status"))
+        let bridgeConfig = status == nil ? nil : try? await bridgeConfig()
+        assign(\.bridgeReachable, status != nil)
+        assign(\.nowPlaying, NowPlayingStatus(bridge: status))
         if let status {
-            if let pid = jsonInt((status["bridge"] as? [String: Any])?["pid"]) { bridgePid = pid_t(pid) }
-        }
-        if let localConfig = snapshot.localConfig { lastLocalConfig = localConfig }
-
-        let duckingStatus = backend.duckingStatus(snapshot)
-        assign(\.duckingAvailable, duckingStatus != nil)
-        if let duckingStatus { assign(\.ducking, duckingStatus) }
-
-        let bridgeStatus = status == nil ? nil : await get("/api/bridge/status")
-        assign(\.nowPlaying, NowPlayingStatus(localRemote: status, bridge: bridgeStatus))
-        if let json = bridgeStatus {
-            assign(\.bridgeReachable, true)
             assign(\.bridge, BridgeStatus(
-                connected: json["connected"] as? Bool ?? false,
-                standby: json["standby"] as? Bool ?? false,
-                roomId: json["roomId"] as? String ?? "",
-                spotifyDeviceId: json["spotifyDeviceId"] as? String ?? "",
-                drivers: json["drivers"] as? [String] ?? []
+                connected: status["connected"] as? Bool ?? false,
+                standby: status["standby"] as? Bool ?? false,
+                roomId: status["roomId"] as? String ?? "",
+                spotifyDeviceId: status["spotifyDeviceId"] as? String ?? "",
+                drivers: status["drivers"] as? [String] ?? []
             ))
             // Bridge plays Spotify through a web player, which it does not list as a driver.
             assign(\.sources, (bridge.spotifyDeviceId.isEmpty ? [] : ["spotify"]) + bridge.drivers.filter { $0 != "spotify" })
-        } else {
-            assign(\.bridgeReachable, false)
         }
-        if let bridgeConfig = snapshot.bridgeConfig { assign(\.mpvCheck, MpvPlayer.check(bridgeConfig: bridgeConfig)) }
-        if sources.contains("local") { await refreshLibrary(bridgeConfig: snapshot.bridgeConfig) }
-        assign(\.health, await backend.health(config: config, snapshot: snapshot, supervisor: supervisor))
+        if let bridgeConfig { assign(\.mpvCheck, MpvPlayer.check(bridgeConfig: bridgeConfig)) }
+        if sources.contains("local") { await refreshLibrary(bridgeConfig: bridgeConfig) }
+        assign(\.health, AudioHealth.items(
+            engine: mixer.status, recordingSpace: recordingSpace, bridgeConfig: bridgeConfig
+        ))
 
-        // Services can start after the console does, so load each half once it answers.
-        if (localRemoteReachable && !macSettings.localLoaded) || (bridgeReachable && !macSettings.bridgeLoaded) {
-            if !settingsDirty { await loadMacSettings() }
-        }
+        // Bridge can start after the console does, so load its settings once it answers.
+        if bridgeReachable, !macSettings.loaded { await loadMacSettings() }
+    }
+
+    nonisolated static func bridge(_ path: String) -> URL { URL(string: ConsoleConfig.bridgeURL + path)! }
+
+    func bridgeConfig() async throws -> [String: Any] {
+        unwrapBridgeConfig(try await LocalClient.getJSON(Self.bridge("/api/config")))
+    }
+
+    /// Returns the config Bridge kept.
+    func saveBridgeConfig(_ body: [String: Any]) async throws -> [String: Any] {
+        unwrapBridgeConfig(try await LocalClient.sendJSON(Self.bridge("/api/config"), method: "PUT", body: body))
     }
 }

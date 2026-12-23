@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Stage the DJ Mac runtime into a folder: local-remote, audio-engine, runtime/node, and bridge-daemon/.
+# Stage a DJ Mac runtime into a folder: runtime/node and bridge-daemon/, and the program that runs the show.
+# The app adds audio-engine. The zip for Audio Hijack adds local-remote.
 # Used by scripts/pack-dj-mac.sh (AirDrop zip) and apps/dj-console/build.sh (inside the app).
 #
 # Usage: scripts/stage-dj-runtime.sh <output-dir> [arm64|x64]
@@ -7,6 +8,8 @@
 # Environment:
 #   NODE_VERSION         Node to download (default 22.16.0), checked against nodejs.org SHASUMS256.
 #   NODE_BIN             Use this Node binary and skip the download. It must match the architecture.
+#   WITH_AUDIO_ENGINE=1  Also build and stage audio-engine.
+#   WITH_LOCAL_REMOTE=1  Also build and stage local-remote.
 #   WITH_NAVIDROME=1     Also stage Navidrome and its license notice.
 #   NAVIDROME_VERSION    Navidrome to download (default 0.65.0), checked against the release checksums.
 #   NAVIDROME_BIN        Use this Navidrome binary and skip the download.
@@ -59,18 +62,14 @@ require_arch() { # <binary>
 
 mkdir -p "${OUT}/runtime" "${OUT}/bridge-daemon"
 
-echo "==> Building local-remote (${RUST_TARGET})"
-if command -v rustup >/dev/null; then rustup target add "$RUST_TARGET" >/dev/null 2>&1 || true; fi
-TARGET_DIR="${ROOT}/apps/local-remote/daemon/target"
-cargo build --release --target "$RUST_TARGET" \
-  --manifest-path "${ROOT}/apps/local-remote/daemon/Cargo.toml" --target-dir "$TARGET_DIR"
-install -m 755 "${TARGET_DIR}/${RUST_TARGET}/release/local-remote" "${OUT}/local-remote"
-
-echo "==> Building audio-engine (${RUST_TARGET})"
-ENGINE_TARGET_DIR="${ROOT}/apps/audio-engine/target"
-cargo build --release --target "$RUST_TARGET" \
-  --manifest-path "${ROOT}/apps/audio-engine/Cargo.toml" --target-dir "$ENGINE_TARGET_DIR"
-install -m 755 "${ENGINE_TARGET_DIR}/${RUST_TARGET}/release/audio-engine" "${OUT}/audio-engine"
+build_rust() { # <name> <crate folder>
+  echo "==> Building $1 (${RUST_TARGET})"
+  if command -v rustup >/dev/null; then rustup target add "$RUST_TARGET" >/dev/null 2>&1 || true; fi
+  cargo build --release --target "$RUST_TARGET" --manifest-path "${ROOT}/$2/Cargo.toml" --target-dir "${ROOT}/$2/target"
+  install -m 755 "${ROOT}/$2/target/${RUST_TARGET}/release/$1" "${OUT}/$1"
+}
+if [[ "${WITH_LOCAL_REMOTE:-0}" == 1 ]]; then build_rust local-remote apps/local-remote/daemon; fi
+if [[ "${WITH_AUDIO_ENGINE:-0}" == 1 ]]; then build_rust audio-engine apps/audio-engine; fi
 
 echo "==> Bundling bridge-daemon"
 npm run bundle -w bridge-daemon --prefix "$ROOT"

@@ -2,7 +2,7 @@
 name = "audio-engine"
 version = "0.1.0"
 edition = "2021"
-description = "Simple mode mixer: taps, voice strips, ducking, limiter, monitor"
+description = "Mac app mixer: taps, voice strips, ducking, limiter, monitor"
 publish = false
 
 [[bin]]

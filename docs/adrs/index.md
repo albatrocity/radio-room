@@ -114,7 +114,7 @@ This directory contains Architectural Decision Records (ADRs) for the Listening 
 | [0106](0106-game-state-nav-machine.md) | Game State nav stack in a machine (tab + detail frames, preview teardown) | Partially superseded by [0130](0130-game-state-overlay-lifecycle-in-machines.md) |
 | [0107](0107-game-sessions-independent-of-segment-plugin-activation.md) | Game sessions independent of segment plugin activation | Accepted |
 | [0108](0108-local-catalog-browse-result-cache.md) | Local CatalogBrowse result cache (album/playlist tracks in Redis) | Accepted |
-| [0109](0109-local-remote-loopback-sidechain-ducking.md) | local-remote: Loopback sidechain ducking engine (Ableton replacement) | Partially superseded by [0281](0281-simple-mode-audio-engine-process.md) (Simple mode ducks in the engine; Advanced mode still uses Loopback) |
+| [0109](0109-local-remote-loopback-sidechain-ducking.md) | local-remote: Loopback sidechain ducking engine (Ableton replacement) | Partially superseded by [0281](0281-simple-mode-audio-engine-process.md) (the Mac app ducks in its engine; `local-remote` with Audio Hijack still uses Loopback) |
 | [0110](0110-catalog-mode-physical-media.md) | Catalog-mode Physical Media (albums + prefixed playlist toggles) | Partially superseded by [0111](0111-physical-media-rarity-signals.md) (rarity) and [0113](0113-cd-era-album-cd-lp-split.md) (CD-era format) |
 | [0111](0111-physical-media-rarity-signals.md) | Physical Media rarity from ratings and title tags | Accepted |
 | [0112](0112-observed-transport-state.md) | Playback snapshots distinguish "unobservable" from "stopped" | Accepted |
@@ -280,19 +280,20 @@ This directory contains Architectural Decision Records (ADRs) for the Listening 
 | [0272](0272-trip-summary-speech-quotes.md) | Trip summary spoken lines are blockquotes a page can render as portrait bubbles (amends [0219](0219-trip-timeline-room-export.md)) | Accepted |
 | [0273](0273-trip-summary-beat-timestamps.md) | Trip summary story-beat lines carry the fire clock (`at` on the line; amends [0256](0256-trip-history-dialogue.md) / [0272](0272-trip-summary-speech-quotes.md)) | Accepted |
 | [0274](0274-stop-challenges-and-queued-tracks.md) | Stop challenges and queued tracks (`challenge` / `enqueue` outcomes, `{ solved }` condition, challenge hold, chat solve in `transformChatMessage`; amends 0245, 0252, 0253) | Accepted |
-| [0275](0275-native-broadcast-console-runtime-modes.md) | Native broadcast console with Advanced and Simple runtime modes | Partially superseded by [0278](0278-optional-console-room-web-view.md) (room web view is optional), [0280](0280-bundled-audio-only-mpv-and-ffmpeg.md) (mpv is bundled), and [0281](0281-simple-mode-audio-engine-process.md) (Simple mode engine process) |
+| [0275](0275-native-broadcast-console-runtime-modes.md) | Native broadcast console with Advanced and Simple runtime modes | Partially superseded by [0278](0278-optional-console-room-web-view.md) (room web view is optional), [0280](0280-bundled-audio-only-mpv-and-ffmpeg.md) (mpv is bundled), [0281](0281-simple-mode-audio-engine-process.md) (Simple mode engine process), and [0288](0288-mac-app-without-advanced-mode.md) (no runtime modes; the app runs Bridge itself) |
 | [0276](0276-self-signed-console-signing-identity.md) | Self-signed signing identity for the broadcast console | Accepted |
 | [0277](0277-console-google-signin-system-session.md) | Console Google sign-in uses the system authentication session and a one-time cookie handoff | Accepted |
 | [0278](0278-optional-console-room-web-view.md) | Console room web view is optional so the DJ Mac need not join as a listener | Accepted |
 | [0279](0279-remove-segment-farrago-cues.md) | local-remote no longer fires Farrago tiles from segments | Accepted |
 | [0280](0280-bundled-audio-only-mpv-and-ffmpeg.md) | The Mac app ships its own audio-only mpv and ffmpeg | Accepted |
-| [0281](0281-simple-mode-audio-engine-process.md) | Simple mode audio engine as its own process, with shared DSP, process taps, and an aggregate clock | Partially superseded by [0284](0284-hardware-mixer-mode-and-tap-device.md) (the taps have a device of their own) and [0287](0287-soundboard-remote-on-the-network.md) (the soundboard page is on the network) |
-| [0282](0282-clips-through-the-audio-engine.md) | Speech, voicemail, and themes play through the audio engine in Simple mode | Accepted |
+| [0281](0281-simple-mode-audio-engine-process.md) | Simple mode audio engine as its own process, with shared DSP, process taps, and an aggregate clock | Partially superseded by [0284](0284-hardware-mixer-mode-and-tap-device.md) (the taps have a device of their own), [0287](0287-soundboard-remote-on-the-network.md) (the soundboard page is on the network), and [0288](0288-mac-app-without-advanced-mode.md) (the app has no other mode) |
+| [0282](0282-clips-through-the-audio-engine.md) | Speech, voicemail, and themes play through the audio engine in Simple mode | Partially superseded by [0288](0288-mac-app-without-advanced-mode.md) (the environment chooses the player) |
 | [0283](0283-going-live-from-the-audio-engine.md) | The audio engine broadcasts to the station itself in Simple mode | Accepted |
 | [0284](0284-hardware-mixer-mode-and-tap-device.md) | Simple mode can use a hardware mixer, and the process tap has its own device | Accepted |
 | [0285](0285-built-in-maximizer-instead-of-plug-ins.md) | Simple mode has a built-in maximizer and loudness meter instead of hosting plug-ins | Accepted |
-| [0286](0286-built-in-soundboard.md) | Simple mode has a built-in soundboard, kept and played by the audio engine | Accepted |
+| [0286](0286-built-in-soundboard.md) | Simple mode has a built-in soundboard, kept and played by the audio engine | Partially superseded by [0288](0288-mac-app-without-advanced-mode.md) (the app has no Farrago page) |
 | [0287](0287-soundboard-remote-on-the-network.md) | Other devices on the network can play the built-in soundboard from a web page | Accepted |
+| [0288](0288-mac-app-without-advanced-mode.md) | The Mac app mixes every show itself and runs Bridge directly, without `local-remote` | Accepted |
 
 ## Creating a New ADR
 

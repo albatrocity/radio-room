@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build Listening Room.app, with local-remote, audio-engine, Bridge, Node, Navidrome, mpv, and ffmpeg inside it.
+# Build Listening Room.app, with audio-engine, Bridge, Node, Navidrome, mpv, and ffmpeg inside it.
 #
 # Usage: ./apps/dj-console/build.sh
 #
@@ -72,7 +72,8 @@ cp "${ROOT}/Info.plist" "${NEXT}/Contents/Info.plist"
 if [[ "${BUNDLE_RUNTIME:-1}" == 1 ]]; then
   RUNTIME="${NEXT}/Contents/Resources/dj-runtime"
   for arch in "${ARCHS[@]}"; do
-    WITH_NAVIDROME="${WITH_NAVIDROME:-1}" WITH_MEDIA_TOOLS=1 "${ROOT}/../../scripts/stage-dj-runtime.sh" "${STAGE}/runtime-${arch}" "$arch"
+    WITH_AUDIO_ENGINE=1 WITH_NAVIDROME="${WITH_NAVIDROME:-1}" WITH_MEDIA_TOOLS=1 \
+      "${ROOT}/../../scripts/stage-dj-runtime.sh" "${STAGE}/runtime-${arch}" "$arch"
     if [[ ! -d "$RUNTIME" ]]; then
       mv "${STAGE}/runtime-${arch}" "$RUNTIME"
     else

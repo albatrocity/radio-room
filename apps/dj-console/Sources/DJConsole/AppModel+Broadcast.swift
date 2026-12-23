@@ -1,6 +1,6 @@
 import AppKit
 
-/// Going on air in Simple mode. The engine holds the connection, and this starts, ends, and watches it.
+/// Going on air. The engine holds the connection, and this starts, ends, and watches it.
 extension AppModel {
     var station: StationAddress? { StationAddress(config.stationAddress) }
 

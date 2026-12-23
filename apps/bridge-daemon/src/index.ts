@@ -58,8 +58,8 @@ const ttsService = new TtsService(() => ({
  *
  * Reuses the ADR 0178 TTS device as the ducked destination. When
  * `tts.audioDevice` is unset, the ducked player rejects RPCs and the admin
- * deck falls back to `<audio>`. In Simple mode the audio engine plays both
- * instead (ADR 0282).
+ * deck falls back to `<audio>`. The Mac app's audio engine plays both
+ * instead when there is one (ADR 0282).
  */
 const urlSidechain = new UrlSidechain({
   getMpvPath: () => resolveMacBinary("mpv", activeConfig.mpv?.path ?? "mpv"),
@@ -338,7 +338,7 @@ function installSignalHandlers() {
     stopping = true
     // Still connecting: there is no room to leave, and players stop with the process.
     if (!session) process.exit(0)
-    // local-remote kills Bridge after 6 seconds, which would leave mpv running.
+    // local-remote kills Bridge after 6 seconds and the Mac app after 10, which would leave mpv running.
     setTimeout(() => process.exit(0), 5000)
     void disconnect()
       .then(() => stopDevice())
@@ -361,10 +361,7 @@ function startUiServer() {
     },
     disconnect: () => disconnect(),
     onConfigSaved: (cfg) => {
-      const usedEngine = !!activeConfig.audioEngine
-      activeConfig = ensureDaemonId(cfg)
-      // A clip on Bridge's own player would go on where nothing can pause it.
-      if (!usedEngine && activeConfig.audioEngine) void urlSidechain.shutdown()
+      activeConfig = ensureDaemonId({ ...cfg, audioEngine: activeConfig.audioEngine })
       console.log(`[config-ui] saved ${configPath()}`)
     },
     listAudioDevices: () => ttsService.listAudioDevices(),
@@ -380,10 +377,10 @@ program
   .option("-r, --room <roomId>", "Room id to connect on startup")
   .option("--no-open", "Do not print the UI URL prominently")
   .action(async (opts: { room?: string }) => {
-    // First, because connecting takes seconds and local-remote may stop or restart Bridge before it ends.
+    // First, because connecting takes seconds and whoever started Bridge may stop or restart it before it ends.
     installSignalHandlers()
     activeConfig = ensureDaemonId(loadConfig())
-    // Bind HTTP first so local-remote health checks succeed even if the API is slow.
+    // Bind HTTP first so health checks succeed even if the API is slow.
     startUiServer()
     try {
       ensureDevice(activeConfig)

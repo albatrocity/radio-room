@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Simple mode's mixer: what is listened on, the mics, and the music under them.
+/// The mixer: what is listened on, the mics, and the music under them.
 struct MixerView: View {
     @EnvironmentObject var model: AppModel
     @ObservedObject var mixer: MixerModel

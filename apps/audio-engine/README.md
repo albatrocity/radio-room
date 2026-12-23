@@ -1,6 +1,6 @@
 # Audio engine
 
-The mixer for the Mac app's Simple mode ([ADR 0281](../../docs/adrs/0281-simple-mode-audio-engine-process.md)). It captures the players Bridge started, adds mic strips, ducks the music under them, and plays the result to the headphones. It also plays the speech, voicemail, and segment themes that Bridge sends ([ADR 0282](../../docs/adrs/0282-clips-through-the-audio-engine.md)), records the mix, and broadcasts it ([ADR 0283](../../docs/adrs/0283-going-live-from-the-audio-engine.md)). What is left to build is in [the plan](../../.cursor/plans/simple_mode_audio_engine.plan.md).
+The mixer for the Mac app ([ADR 0281](../../docs/adrs/0281-simple-mode-audio-engine-process.md)). It captures the players Bridge started, adds mic strips, ducks the music under them, and plays the result to the headphones. It also plays the speech, voicemail, and segment themes that Bridge sends ([ADR 0282](../../docs/adrs/0282-clips-through-the-audio-engine.md)), records the mix, and broadcasts it ([ADR 0283](../../docs/adrs/0283-going-live-from-the-audio-engine.md)). What is left to build is in [the plan](../../.cursor/plans/simple_mode_audio_engine.plan.md).
 
 It needs macOS 14.2 or later.
 

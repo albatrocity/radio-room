@@ -409,7 +409,7 @@ export type UrlSidechainConfig = {
   getMpvPath: () => string
   /** Audio device for the ducked mpv player (`--audio-device`). */
   getDuckedAudioDevice: () => string | undefined
-  /** Set while the audio engine mixes the show (Simple mode). */
+  /** Set while the Mac app's audio engine mixes the show. */
   getEngine?: () => AudioEngineConfig | undefined
 }
 

@@ -1,7 +1,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The built-in soundboard, in Simple mode. `SoundboardView` is Farrago's.
+/// The soundboard. The audio engine keeps and plays the sounds.
 struct BoardView: View {
     @EnvironmentObject var model: AppModel
     @ObservedObject var board: BoardModel

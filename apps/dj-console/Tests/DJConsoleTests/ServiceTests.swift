@@ -46,55 +46,25 @@ final class ServiceTests: XCTestCase {
         }
     }
 
-    private func snapshot(_ status: [String: Any], tiles: Bool = false) -> DaemonSnapshot {
-        DaemonSnapshot(status: status, ducking: .success([:]), soundboardHasTiles: tiles)
-    }
-
-    func testFarragoIsOnlyHealthyWhenItAnswers() {
-        let now = Date()
-        var probe = FarragoProbe()
-        let silent = snapshot(["last_farrago_message_at_ms": NSNull()])
-        XCTAssertTrue(probe.shouldPing(silent, now: now))
-        XCTAssertFalse(probe.shouldPing(silent, now: now.addingTimeInterval(2)))
-        XCTAssertTrue(probe.result(appRunning: true, silent, now: now.addingTimeInterval(2)).ok, "an answer may still come")
-        XCTAssertFalse(probe.result(appRunning: true, silent, now: now.addingTimeInterval(10)).ok)
-        XCTAssertFalse(probe.result(appRunning: false, silent, now: now).ok)
-
-        let heard = snapshot(["last_farrago_message_at_ms": now.timeIntervalSince1970 * 1000])
-        XCTAssertTrue(probe.result(appRunning: true, heard, now: now.addingTimeInterval(20)).ok)
-        XCTAssertFalse(probe.result(appRunning: true, heard, now: now.addingTimeInterval(120)).ok)
-    }
-
-    func testAnOlderPackFallsBackToTheTilesItHas() {
-        let now = Date()
-        var probe = FarragoProbe()
-        _ = probe.shouldPing(snapshot([:]), now: now)
-        let later = now.addingTimeInterval(60)
-        XCTAssertTrue(probe.result(appRunning: true, snapshot([:], tiles: true), now: later).ok)
-        XCTAssertFalse(probe.result(appRunning: true, snapshot([:]), now: later).ok)
-    }
-
     func testFoundPathsBecomeAutomaticAndTypedPathsStay() throws {
         var config = ConsoleConfig.default()
         config.navidromeBinary = "/opt/homebrew/bin/navidrome"
-        config.localRemoteBinary = "/Volumes/Shows/local-remote"
-        let next = ConfigStore.migrateDefaults(config)
-        XCTAssertEqual(next.navidromeBinary, "")
-        XCTAssertEqual(next.localRemoteBinary, "/Volumes/Shows/local-remote")
+        XCTAssertEqual(ConfigStore.migrateDefaults(config).navidromeBinary, "")
+        config.navidromeBinary = "/Volumes/Shows/navidrome"
+        XCTAssertEqual(ConfigStore.migrateDefaults(config).navidromeBinary, "/Volumes/Shows/navidrome")
     }
 
     func testConfigFromAnEarlierBuildStillLoads() throws {
-        let old = Data(#"{"apiBaseURL":"https://api.example.test","lastRoomId":"r1"}"#.utf8)
+        // `mode` and the local-remote settings are from builds that had an Advanced mode.
+        let old = Data(#"{"apiBaseURL":"https://api.example.test","lastRoomId":"r1","mode":"advanced","localRemoteURL":"http://127.0.0.1:9876","localRemoteBinary":""}"#.utf8)
         let config = try JSONDecoder().decode(ConsoleConfig.self, from: old)
         XCTAssertEqual(config.lastRoomId, "r1")
         XCTAssertEqual(config.navidromeURL, "http://127.0.0.1:4533")
     }
 
-    func testMpvIsCheckedOnlyWhenSomethingPlaysThroughIt() {
-        let nothing: [String: Any] = ["services": ["spotify"], "tts": [:] as [String: Any]]
-        XCTAssertNil(MpvPlayer.check(bridgeConfig: nothing, exists: { _ in false }))
-        XCTAssertEqual(MpvPlayer.check(bridgeConfig: ["services": ["local"]], exists: { _ in false })?.ok, false)
-        XCTAssertEqual(MpvPlayer.check(bridgeConfig: ["tts": ["audioDevice": "x"]], exists: { _ in false })?.ok, false)
+    func testAMissingMpvFailsItsCheck() {
+        XCTAssertFalse(MpvPlayer.check(bridgeConfig: [:], exists: { _ in false }).ok)
+        XCTAssertTrue(MpvPlayer.check(bridgeConfig: [:], exists: { $0 == "/opt/homebrew/bin/mpv" }).ok)
     }
 
     func testMpvIsFoundWhereBridgeFindsIt() {
@@ -106,13 +76,12 @@ final class ServiceTests: XCTestCase {
         XCTAssertEqual(MpvPlayer.find(configured: "mpv", bundled: "/App/dj-runtime", exists: { _ in true }), "/App/dj-runtime/mpv")
     }
 
-    func testNowPlayingComesFromBridgeWhileItRuns() {
-        let watcherOff: [String: Any] = ["now_playing": ["title": NSNull(), "artist": NSNull()]]
-        let bridge: [String: Any] = ["nowPlaying": ["title": "Song", "artist": "Artist"]]
-        XCTAssertEqual(NowPlayingStatus(localRemote: watcherOff, bridge: bridge), .init(title: "Song", artist: "Artist"))
-        XCTAssertEqual(NowPlayingStatus(localRemote: watcherOff, bridge: ["nowPlaying": NSNull()]).title, "")
-        let watcher: [String: Any] = ["now_playing": ["title": "Watched", "artist": "A"]]
-        XCTAssertEqual(NowPlayingStatus(localRemote: watcher, bridge: nil).title, "Watched")
+    func testNowPlayingComesFromBridge() {
+        XCTAssertEqual(
+            NowPlayingStatus(bridge: ["nowPlaying": ["title": "Song", "artist": "Artist"]]), .init(title: "Song", artist: "Artist")
+        )
+        XCTAssertEqual(NowPlayingStatus(bridge: ["nowPlaying": NSNull()]).title, "")
+        XCTAssertEqual(NowPlayingStatus(bridge: nil).title, "")
     }
 
     func testEachEngineLaunchGetsANewPrivateToken() throws {

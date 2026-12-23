@@ -113,7 +113,7 @@ function runCapture(
 
 /**
  * Media Bridge TTS: macOS `say` → temp AIFF → separate mpv to configured device (ADR 0178), or the
- * audio engine in Simple mode (ADR 0282).
+ * audio engine when the Mac app runs Bridge (ADR 0282).
  * Never touches Physical Media's idle mpv / IPC socket.
  */
 export class TtsService {

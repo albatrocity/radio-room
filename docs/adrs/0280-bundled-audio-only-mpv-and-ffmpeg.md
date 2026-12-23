@@ -12,7 +12,7 @@ Bridge plays the local library, speech, voicemail, and segment themes with mpv, 
 1. `scripts/build-media-tools.sh` builds mpv and ffmpeg from pinned, checksum-verified sources for macOS 14 and later, on Apple Silicon or Intel. Every library is linked in, so each is one file that depends only on macOS.
 2. mpv has no video output. ffmpeg only encodes MP3. Both keep all of ffmpeg's decoders and http(s) input.
 3. Both are built without GPL parts, under the LGPL. They run as separate programs, and the app carries their licenses and source links in `dj-runtime/licenses`.
-4. The app stages them beside `local-remote`, which passes that folder to Bridge as `BRIDGE_BUNDLED_BIN_DIR`. Bridge uses a path set in Settings first, then the bundled copy, then Homebrew.
+4. The app stages them beside Bridge and passes it that folder as `BRIDGE_BUNDLED_BIN_DIR`. Bridge uses a path set in Settings first, then the bundled copy, then Homebrew.
 5. The AirDrop zip ([0084](0084-dj-mac-single-zip-supervised-bridge.md)) does not include them.
 
 ## Consequences

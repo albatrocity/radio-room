@@ -7,7 +7,7 @@ import {
   type UrlPlaybackParams,
 } from "./clipPlayer"
 
-/** Written by the Mac app in Simple mode. */
+/** Written by the Mac app. */
 export type AudioEngineConfig = {
   url: string
   /** The app makes a new token for each engine launch, so the file is read on every call. */

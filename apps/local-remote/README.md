@@ -2,6 +2,8 @@
 
 Local daemon for the DJ Mac: a Farrago soundboard over **OSC**, sidechain ducking, a macOS Now Playing watcher, and supervision of the Media Bridge. Now playing is posted to the platform API ([ADR 0204](../../docs/adrs/0204-device-trust-boundary.md)). Segment themes are uploaded in the Scheduler and played by Media Bridge ([ADR 0242](../../docs/adrs/0242-segment-theme-audio.md)); local-remote no longer fires Farrago tiles from segments ([ADR 0279](../../docs/adrs/0279-remove-segment-farrago-cues.md)).
 
+It is for shows run with Audio Hijack. `Listening Room.app` does not use it, and the two should not run Bridge at the same time ([ADR 0288](../../docs/adrs/0288-mac-app-without-advanced-mode.md)).
+
 On the **DJ Mac**, this binary is also the sole Audio Hijack entrypoint: it can supervise a packed **Media Bridge** Node child and expose bridge controls on the same UI ([ADR 0084](../../docs/adrs/0084-dj-mac-single-zip-supervised-bridge.md)).
 
 ## DJ Mac distribution (no toolchain on the DJ Mac)
@@ -84,7 +86,7 @@ Sidechain compressor on a multi-channel Loopback device (default name **`Ducking
 4. Talk into mics: meters should show sidechain level + gain reduction; music on Neve Out / Show Output should duck.
 5. Rebuild via `npm run pack:dj-mac` after changing this binary — ducking ships inside `local-remote` (no Node child).
 
-Config keys live under `features.ducking` in `config.json`. Status/meters: `GET /api/ducking/status`. `PUT /api/ducking/pause` with `{"paused": true}` stops ducking for a minute without changing the config; the Mac app repeats it in Simple mode, where its own mixer ducks.
+Config keys live under `features.ducking` in `config.json`. Status/meters: `GET /api/ducking/status`.
 
 ## OSC connection test
 

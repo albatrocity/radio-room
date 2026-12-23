@@ -15,6 +15,8 @@ npm run pack:dj-mac
 
 AirDrop → unzip/replace → if Gatekeeper blocks: `xattr -dr com.apple.quarantine listening-room-dj-mac`. Audio Hijack starts **only** `local-remote`. Operator UI: **http://127.0.0.1:9876/** (enable **Media Bridge** there; optional **Audio Ducking** replaces Ableton on the Loopback `Ducking` device — quit Ableton first, see [local-remote README](../apps/local-remote/README.md#audio-ducking-ableton-replacement) / [ADR 0109](adrs/0109-local-remote-loopback-sidechain-ducking.md)). Configs live outside the zip under `~/Library/Application Support/local-remote/` and `~/.config/listening-room-bridge/`.
 
+This zip is for shows run with Audio Hijack. `Listening Room.app` carries and starts its own Bridge, and needs neither the zip nor `local-remote` ([ADR 0288](adrs/0288-mac-app-without-advanced-mode.md)).
+
 The sections below are for **dev from source** (`npm run serve -w bridge-daemon`). Prefer the pack on the real DJ Mac.
 
 ## Prerequisites

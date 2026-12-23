@@ -12,13 +12,16 @@ This plan covers phase 3 ("Simple mode") and its engine spikes from the [package
 2. [Stage 4d](#stage-4d-broadcast-loudness): a loudness mode in front of the limiter. Built.
 3. [Stage 4e](#stage-4e-players-without-chrome): a spike for Spotify without Chrome. Passed.
 4. [Stage 5](#stage-5-soundboard): soundboard. Built.
-5. Move Spotify into the app.
+5. Remove Advanced mode from the app, so this is how it always works ([ADR 0288](../../docs/adrs/0288-mac-app-without-advanced-mode.md)). Built.
+6. Move Spotify into the app.
+
+**Advanced mode is gone from the app** since 23 December 2026. Stages below that mention it, or `AudioBackend`, describe how things were built. Audio Hijack shows run from `local-remote` without the app.
 
 ## Goal
 
 A co-host opens the app, picks a mic and headphones, creates a room, and presses **Go Live**. Music ducks under their voice, voicemail and themes play, soundboard tiles fire, listeners hear a limited mix with track titles, and the show is recorded.
 
-Advanced mode stays supported and unchanged. The DJ Mac can keep using it. [Desk mode](#stage-4b-desk-mode-and-buffer-size) lets the DJ Mac try Simple mode with its hardware mixer.
+[Desk mode](#stage-4b-desk-mode-and-buffer-size) does the same for the DJ Mac with its hardware mixer.
 
 ## What each app does today, and what replaces it
 
@@ -149,7 +152,7 @@ The Scarlett 4i4 has mics on inputs 1-2, line inputs on 3-4, and its own loopbac
 - Tiles are on sets, which are pages as in Farrago.
 - Each tile has a name, emoji, color, gain, **Duck audio?**, and a mode: play once, loop, or hold. Pressing a playing tile stops it. **Stop All** has a shortcut.
 - Short tiles are decoded into memory when the board loads, so a press starts within 20 ms.
-- The console's Soundboard page works for both modes through `AudioBackend`. The browser page at `:9876/soundboard` stays Farrago-only. The engine serves its own to the network on `:9877`.
+- The browser page at `:9876/soundboard` stays Farrago-only. The engine serves its own to the network on `:9877`.
 - Tiles are fired by hand. Segments play themes, not tiles ([ADR 0279](../../docs/adrs/0279-remove-segment-farrago-cues.md)).
 
 ### Failures the engine must notice
@@ -268,7 +271,7 @@ Recording comes before broadcasting so a full rehearsal can be judged by ear wit
 
 Speech and segment themes also work in the app in Simple mode.
 
-**Left before this stage is done:** a real voicemail from the web app in Simple mode, and all three in Advanced mode.
+**Left before this stage is done:** a real voicemail from the web app in Simple mode, and all three with `local-remote` and Audio Hijack.
 
 ### Stage 4: going live
 
@@ -456,13 +459,10 @@ The process ID and the visible-window setting use private WebKit calls. Both exi
 
 **Left:** try the grid, selecting several tiles, and dropping files on a square by hand, play tiles from a phone, then use it in a show. Not built: a key for each tile, and importing Farrago sets.
 
-### Stage 6: setup and Simple mode in the app
+### Stage 6: audio in setup
 
-- Setup asks who handles the audio. Simple mode then asks for a mic, headphones, and server login, and runs the pre-show check.
+- Setup asks for a mic, headphones, and server login, and runs the pre-show check.
 - Time on air on the mixer page. The basic page was built in Stage 1 and clip levels in Stage 3.
-- Checks shows the engine's items instead of Audio Hijack, Loopback, and Farrago.
-- Mode cannot change while live or recording. Saving it was built in Stage 1.
-- Simple mode needs macOS 14.2. The app itself supports 14.0, so older Macs are offered Advanced only.
 
 **Done when** a co-host who has never seen the app gets to a recorded rehearsal using only the app.
 
@@ -502,7 +502,6 @@ Write these when Stage 0 is finished, before Stage 1. Take the next free ADR num
 
 ## Not in this plan
 
-- Moving the DJ Mac off Audio Hijack. Stage 4b builds desk mode, and Ross decides after comparing recordings (parent phase 4).
 - Per-strip recordings, EQ, or effects.
 - Plug-in hosting ([Stage 4d](#stage-4d-broadcast-loudness) says why), or a general Audio Hijack replacement.
 - Importing Farrago sets.

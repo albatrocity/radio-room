@@ -20,7 +20,7 @@ function moduleDir(): string {
  *
  * - Dev (tsx ESM): `apps/bridge-daemon/`
  * - Packaged CJS: directory containing `daemon.cjs`
- * - Override: `BRIDGE_PACKAGE_ROOT` (local-remote supervisor)
+ * - Override: `BRIDGE_PACKAGE_ROOT` (the Mac app and local-remote)
  */
 export function packageRoot(): string {
   const fromEnv = process.env.BRIDGE_PACKAGE_ROOT?.trim()

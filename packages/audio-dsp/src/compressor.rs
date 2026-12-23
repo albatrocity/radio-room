@@ -24,7 +24,7 @@ pub struct DuckingParams {
 }
 
 impl DuckingParams {
-    /// DJ Mac / Ableton Compressor2 defaults used by Advanced and Simple mode.
+    /// DJ Mac / Ableton Compressor2 defaults used by local-remote and the audio engine.
     pub fn show_defaults() -> Self {
         Self {
             sidechain_left: 0,

@@ -39,15 +39,13 @@ struct DJConsoleApp: App {
         .commands {
             CommandGroup(replacing: .newItem) {}
             CommandMenu("Show") {
-                ForEach(Array(ConsolePage.pages(for: model.config.mode).enumerated()), id: \.element) { index, page in
+                ForEach(Array(ConsolePage.allCases.enumerated()), id: \.element) { index, page in
                     Button(page.title) { model.page = page }
                         .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: .command)
                 }
                 Divider()
-                if model.config.mode == .simple {
-                    Button("Stop All Sounds") { model.board.stopAll() }
-                        .keyboardShortcut(".", modifiers: .command)
-                }
+                Button("Stop All Sounds") { model.board.stopAll() }
+                    .keyboardShortcut(".", modifiers: .command)
                 Button("Start Services") {
                     Task { await model.startServices() }
                 }
@@ -72,7 +70,7 @@ final class ConsoleAppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard let model, !model.supervisor.running.isEmpty else { return .terminateNow }
         guard confirmQuit(model.supervisor.running, model.mixer) else { return .terminateCancel }
-        let finishStopping = model.supervisor.beginStopping(bridgePid: model.bridgePid)
+        let finishStopping = model.supervisor.beginStopping()
         Task.detached {
             await finishStopping()
             // AppKit runs the main thread in modal mode until it gets this answer.
@@ -85,7 +83,7 @@ final class ConsoleAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private static func askToQuit(_ services: [ManagedService], mixer: MixerModel) -> Bool {
-        let names = services.flatMap { $0 == .localRemote ? [$0.title, "Bridge"] : [$0.title] }
+        let names = services.map(\.title)
         let alert = NSAlert()
         alert.messageText = mixer.isOnAir ? "You are on air. Quit anyway?" : "Quit Listening Room?"
         alert.informativeText = (mixer.isOnAir ? "The broadcast will end for every listener. " : "")

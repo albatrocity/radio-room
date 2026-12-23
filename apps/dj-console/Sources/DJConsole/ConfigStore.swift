@@ -34,25 +34,21 @@ enum ConfigStore {
     /// copies it ships with. A path someone typed is kept.
     static func migrateDefaults(_ config: ConsoleConfig) -> ConsoleConfig {
         var next = config
-        if localRemoteLocations.contains(next.localRemoteBinary) { next.localRemoteBinary = "" }
         if navidromeLocations.contains(next.navidromeBinary) { next.navidromeBinary = "" }
         if next.apiBaseURL.isEmpty { next.apiBaseURL = ConsoleConfig.default().apiBaseURL }
         return next
     }
 
-    /// local-remote, Bridge, and Navidrome inside the app, when it was packed with them.
+    /// The audio engine, Bridge, and Navidrome inside the app, when it was packed with them.
     static let bundledRuntime = Bundle.main.resourceURL?.appendingPathComponent("dj-runtime", isDirectory: true)
 
-    static let localRemoteLocations: [String] = {
-        let home = FileManager.default.homeDirectoryForCurrentUser.path
-        return [
-            "\(home)/Applications/listening-room-dj-mac/local-remote",
-            "\(home)/Dev/radio-room/apps/local-remote/daemon/target/release/local-remote",
-            "/usr/local/bin/local-remote",
-        ]
-    }()
-
     static let navidromeLocations = ["/opt/homebrew/bin/navidrome", "/usr/local/bin/navidrome"]
+
+    static let nodeLocations = ["/opt/homebrew/bin/node", "/usr/local/bin/node"]
+
+    static let bridgeLocations = [
+        FileManager.default.homeDirectoryForCurrentUser.path + "/Dev/radio-room/apps/bridge-daemon/dist-bundle/daemon.cjs",
+    ]
 
     static let audioEngineLocations: [String] = {
         let home = FileManager.default.homeDirectoryForCurrentUser.path
@@ -88,17 +84,17 @@ enum ConfigStore {
         }
     }
 
-    static func find(_ name: String, in locations: [String]) -> String {
+    static func find(
+        _ name: String,
+        in locations: [String],
+        usable: (String) -> Bool = FileManager.default.isExecutableFile(atPath:)
+    ) -> String {
         let bundled = bundledRuntime.map { [$0.appendingPathComponent(name).path] } ?? []
-        return (bundled + locations).first { FileManager.default.isExecutableFile(atPath: $0) } ?? ""
+        return (bundled + locations).first(where: usable) ?? ""
     }
 }
 
 extension ConsoleConfig {
-    var resolvedLocalRemoteBinary: String {
-        localRemoteBinary.trimmed.ifEmpty(ConfigStore.find("local-remote", in: ConfigStore.localRemoteLocations))
-    }
-
     var resolvedNavidromeBinary: String {
         navidromeBinary.trimmed.ifEmpty(ConfigStore.find("navidrome", in: ConfigStore.navidromeLocations))
     }
@@ -106,6 +102,20 @@ extension ConsoleConfig {
     var resolvedAudioEngineBinary: String {
         ConfigStore.find("audio-engine", in: ConfigStore.audioEngineLocations)
     }
+
+    var resolvedNodeBinary: String {
+        ConfigStore.find("runtime/node", in: ConfigStore.nodeLocations)
+    }
+
+    /// A script, so it only has to be there.
+    var resolvedBridge: String {
+        ConfigStore.find(
+            "bridge-daemon/daemon.cjs", in: ConfigStore.bridgeLocations,
+            usable: FileManager.default.isReadableFile(atPath:)
+        )
+    }
+
+    static let bridgeURL = "http://127.0.0.1:18766"
 
     static let audioEngineURL = "http://127.0.0.1:18767"
     var audioEngineURL: String { Self.audioEngineURL }

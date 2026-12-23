@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "DJConsole",
-    platforms: [.macOS(.v14)],
+    platforms: [.macOS("14.2")],
     products: [
         .executable(name: "DJConsole", targets: ["DJConsole"]),
     ],

@@ -1,4 +1,4 @@
-//! Shared realtime DSP for Advanced mode Loopback ducking and the Simple mode engine.
+//! Shared realtime DSP for local-remote's Loopback ducking and the Mac app's audio engine.
 
 pub mod compressor;
 pub mod limiter;

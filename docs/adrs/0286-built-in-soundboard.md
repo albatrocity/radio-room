@@ -1,7 +1,7 @@
 # 0286. Built-in soundboard in Simple mode
 
 **Date:** 2026-12-23
-**Status:** Accepted
+**Status:** Partially superseded by [0288](0288-mac-app-without-advanced-mode.md) (the app has no Farrago page)
 
 ## Context
 

@@ -7,7 +7,7 @@ export const MAC_GUI_BIN_DIRS = ["/opt/homebrew/bin", "/usr/local/bin"] as const
 export type ResolveMacBinaryDeps = {
   exists?: (path: string) => boolean
   which?: (bin: string) => string | undefined
-  /** Folder of programs shipped with the app. local-remote sets BRIDGE_BUNDLED_BIN_DIR. */
+  /** Folder of programs shipped with the app. The Mac app sets BRIDGE_BUNDLED_BIN_DIR. */
   bundledDir?: string
 }
 

@@ -1,7 +1,7 @@
 # 0282. Speech, voicemail, and themes play through the audio engine in Simple mode
 
 **Date:** 2026-12-22
-**Status:** Accepted
+**Status:** Partially superseded by [0288](0288-mac-app-without-advanced-mode.md) (the environment chooses the player, not the saved config)
 
 ## Context
 

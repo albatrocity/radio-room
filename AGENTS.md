@@ -40,10 +40,10 @@ listening-room/
 │   ├── studio-bridge/    # Local stub API + Socket.IO for Game Studio → web preview (`make game-studio`)
 │   ├── scheduler/        # Show scheduling admin (Vite + React)
 │   ├── load-tester/      # Load testing CLI tool
-│   ├── local-remote/     # Rust daemon: Bridge supervisor, Farrago soundboard, ducking, Now Playing watcher, local config UI
-│   ├── audio-engine/     # Rust mixer for Simple mode: process taps, voice strips, soundboard, ducking, limiter, monitor (ADR 0281)
-│   ├── bridge-daemon/    # Node Media Bridge (CDP/mpv, /device socket); supervised by local-remote on DJ Mac
-│   └── dj-console/       # Native SwiftUI Advanced-mode console (ADR 0275)
+│   ├── local-remote/     # Rust daemon for running a show with Audio Hijack: Bridge supervisor, Farrago soundboard, ducking, Now Playing watcher, local config UI
+│   ├── audio-engine/     # Rust mixer for the Mac app: process taps, voice strips, soundboard, ducking, limiter, monitor (ADR 0281)
+│   ├── bridge-daemon/    # Node Media Bridge (CDP/mpv, /device socket); supervised by the Mac app, or by local-remote with Audio Hijack
+│   └── dj-console/       # Native SwiftUI Mac app that runs a show: mixer, soundboard, broadcast, Bridge (ADR 0275, 0288)
 │
 ├── packages/
 │   ├── server/            # Core server logic (handlers, operations, services)

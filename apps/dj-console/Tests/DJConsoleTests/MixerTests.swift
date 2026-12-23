@@ -241,15 +241,15 @@ final class MixerTests: XCTestCase {
 
     func testChecksNameWhatIsMissing() async {
         var status = (await openMixer()).status!
-        XCTAssertTrue(BuiltInAudioBackend.health(status, recordingSpace: 9000).allSatisfy(\.ok))
+        XCTAssertTrue(AudioHealth.health(status, recordingSpace: 9000).allSatisfy(\.ok))
         status.monitorDevice = nil
         status.strips[0].present = false
         status.programmeSilent = true
         XCTAssertEqual(
-            BuiltInAudioBackend.health(status, recordingSpace: 60).filter { !$0.ok }.map(\.id),
+            AudioHealth.health(status, recordingSpace: 60).filter { !$0.ok }.map(\.id),
             ["headphones", "mic", "music", "recording"]
         )
-        XCTAssertEqual(BuiltInAudioBackend.health(nil, recordingSpace: nil).map(\.ok), [false])
+        XCTAssertEqual(AudioHealth.health(nil, recordingSpace: nil).map(\.ok), [false])
     }
 
     func testAMicAndTheHardwareMixersReturnCannotShareAnInput() async throws {
@@ -272,9 +272,9 @@ final class MixerTests: XCTestCase {
     func testAHardwareMixerThatSendsNothingBackFailsItsCheck() async {
         var status = (await openMixer()).status!
         status.desk = true
-        XCTAssertTrue(BuiltInAudioBackend.health(status, recordingSpace: 9000).allSatisfy(\.ok))
+        XCTAssertTrue(AudioHealth.health(status, recordingSpace: 9000).allSatisfy(\.ok))
         status.deskSilent = true
-        XCTAssertEqual(BuiltInAudioBackend.health(status, recordingSpace: 9000).filter { !$0.ok }.map(\.id), ["desk"])
+        XCTAssertEqual(AudioHealth.health(status, recordingSpace: 9000).filter { !$0.ok }.map(\.id), ["desk"])
     }
 
     func testMusicLossFollowsTheOutputsChannels() async {
@@ -283,14 +283,6 @@ final class MixerTests: XCTestCase {
         FakeEngine.state["playerChannels"] = 16
         await mixer.refresh()
         XCTAssertEqual(mixer.musicLossDb ?? 0, 18, accuracy: 0.1)
-    }
-
-    func testLoopbackDuckingIsPausedOnlyInSimpleMode() {
-        XCTAssertEqual(LoopbackDucking.pause(status: ["paused": false], mode: .simple), true)
-        XCTAssertEqual(LoopbackDucking.pause(status: ["paused": true], mode: .simple), true, "it runs out, so keep asking")
-        XCTAssertEqual(LoopbackDucking.pause(status: ["paused": true], mode: .advanced), false)
-        XCTAssertNil(LoopbackDucking.pause(status: ["paused": false], mode: .advanced))
-        XCTAssertNil(LoopbackDucking.pause(status: [:], mode: .simple), "an older local-remote")
     }
 
     func testPairsOfChannels() {
@@ -347,7 +339,7 @@ final class MixerTests: XCTestCase {
         let item = { (state: String, listeners: Any, problems: [String]) async -> HealthItem? in
             FakeEngine.state["broadcast"] = FakeEngine.broadcast(state, listeners: listeners, problems: problems)
             let status = (await self.openMixer()).status
-            return BuiltInAudioBackend.health(status, recordingSpace: 9000).first { $0.id == "onair" }
+            return AudioHealth.health(status, recordingSpace: 9000).first { $0.id == "onair" }
         }
         let off = await item("off", NSNull(), [])
         XCTAssertNil(off)
@@ -411,24 +403,5 @@ final class MixerTests: XCTestCase {
         XCTAssertNotNil(mixer.status)
         mixer.setClipGain("speech", 0.5)
         XCTAssertTrue(FakeEngine.sent.isEmpty)
-    }
-
-    func testBridgeSendsClipsToWhoeverMixesTheShow() {
-        let simple = BuiltInAudioBackend().clipEngine
-        let bridge: [String: Any] = ["tts": ["audioDevice": "Loopback"], "services": ["local"]]
-        XCTAssertFalse(BridgeClips.differ(bridge, from: ExternalAudioBackend().clipEngine))
-        XCTAssertTrue(BridgeClips.differ(bridge, from: simple))
-
-        let pointed = BridgeClips.body(bridge, engine: simple)
-        XCTAssertFalse(BridgeClips.differ(pointed, from: simple))
-        XCTAssertEqual((pointed["tts"] as? [String: String])?["audioDevice"], "Loopback", "kept for Advanced mode")
-        XCTAssertTrue(BridgeClips.differ(pointed, from: nil))
-        XCTAssertNil(BridgeClips.body(pointed, engine: nil)["audioEngine"])
-        XCTAssertEqual(MpvPlayer.check(bridgeConfig: ["audioEngine": simple as Any], exists: { _ in false })?.ok, false)
-    }
-
-    func testEachModeHasItsOwnAudioPage() {
-        XCTAssertEqual(ConsolePage.pages(for: .advanced), [.show, .soundboard, .ducking, .checks])
-        XCTAssertEqual(ConsolePage.pages(for: .simple), [.show, .soundboard, .mixer, .checks])
     }
 }

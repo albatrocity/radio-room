@@ -6,11 +6,7 @@ enum MpvPlayer {
     static func check(
         bridgeConfig: [String: Any],
         exists: (String) -> Bool = FileManager.default.isExecutableFile(atPath:)
-    ) -> HealthItem? {
-        let playsLibrary = (bridgeConfig["services"] as? [String] ?? []).contains("local")
-        let device = (bridgeConfig["tts"] as? [String: Any])?["audioDevice"] as? String ?? ""
-        let usesEngine = bridgeConfig["audioEngine"] is [String: Any]
-        guard playsLibrary || !device.isEmpty || usesEngine else { return nil }
+    ) -> HealthItem {
         let configured = (bridgeConfig["mpv"] as? [String: Any])?["path"] as? String ?? ""
         let path = find(configured: configured, exists: exists)
         return HealthItem(

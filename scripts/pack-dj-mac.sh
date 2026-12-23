@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Build a single AirDrop-friendly zip for the Intel DJ Mac:
+# Build a single AirDrop-friendly zip for running a show with Audio Hijack on the Intel DJ Mac.
+# Listening Room.app does not need it (ADR 0288).
 #   local-remote (x86_64) + bundled Node + bridge-daemon (daemon.cjs + puppeteer-core)
 #
 # Usage (from monorepo root):
@@ -18,7 +19,7 @@ OUT_DIR="${ROOT}/dist/${ARTIFACT_NAME}"
 
 echo "==> pack-dj-mac: ${ZIP_NAME}"
 rm -rf "$OUT_DIR"
-"${ROOT}/scripts/stage-dj-runtime.sh" "$OUT_DIR" x64
+WITH_LOCAL_REMOTE=1 "${ROOT}/scripts/stage-dj-runtime.sh" "$OUT_DIR" x64
 
 mkdir -p "${OUT_DIR}/audiohijack"
 cp "${ROOT}/scripts/audiohijack/start-local-remote.js" \

@@ -101,7 +101,7 @@ private struct StationSheet: View {
                 } header: {
                     Text("Shoutcast Station")
                 } footer: {
-                    Footnote("Use the same server, port, and password as in Audio Hijack. The password is kept in this Mac's Keychain.")
+                    Footnote("The server, port, and source password of your Shoutcast station. The password is kept in this Mac's Keychain.")
                 }
                 if !error.isEmpty { Warning(error) }
             }

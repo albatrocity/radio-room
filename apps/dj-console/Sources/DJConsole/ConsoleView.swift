@@ -7,7 +7,7 @@ struct ConsoleView: View {
     var body: some View {
         NavigationSplitView {
             List(selection: pageSelection) {
-                ForEach(ConsolePage.pages(for: model.config.mode)) { page in
+                ForEach(ConsolePage.allCases) { page in
                     Label(page.title, systemImage: page.symbol)
                         .badge(page == .checks ? model.failingChecks.count : 0)
                         .tag(page)
@@ -47,10 +47,8 @@ struct ConsoleView: View {
     private var page: some View {
         switch model.page {
         case .show: ShowView()
-        case .soundboard:
-            if model.config.mode == .simple { BoardView(board: model.board) } else { SoundboardView() }
+        case .soundboard: BoardView(board: model.board)
         case .mixer: MixerView(mixer: model.mixer)
-        case .ducking: DuckingView()
         case .checks: ChecksView()
         }
     }
@@ -176,7 +174,7 @@ extension BridgeLink {
     /// The button that fixes this state. Both run the same start-and-link step.
     var actionTitle: String {
         switch self {
-        case .servicesStopped, .bridgeStopped: return "Start Services"
+        case .stopped: return "Start Services"
         case .notLinked, .otherRoom, .linked: return "Link Bridge"
         }
     }

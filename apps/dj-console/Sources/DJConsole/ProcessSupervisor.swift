@@ -1,15 +1,14 @@
-import AppKit
 import Darwin
 import Foundation
 
 enum ManagedService: String, Codable, CaseIterable {
-    case localRemote = "local-remote"
+    case bridge = "bridge"
     case navidrome = "navidrome"
     case audioEngine = "audio-engine"
 
     var title: String {
         switch self {
-        case .localRemote: return "local-remote"
+        case .bridge: return "Bridge"
         case .navidrome: return "Navidrome"
         case .audioEngine: return "audio engine"
         }
@@ -63,22 +62,48 @@ final class ProcessSupervisor {
         }
     }
 
-    func ensureLocalRemote(config: ConsoleConfig) async throws {
-        guard let statusURL = URL(string: config.localRemoteURL + "/api/status") else {
-            throw APIError.message("Bad local-remote URL")
-        }
+    /// Bridge reads its server, room, and players from its own config, and rejoins its last room by itself.
+    func ensureBridge(config: ConsoleConfig) async throws {
+        let statusURL = URL(string: ConsoleConfig.bridgeURL + "/api/status")!
         if await LocalClient.reachable(statusURL) { return }
-        let binary = config.resolvedLocalRemoteBinary
-        guard FileManager.default.isExecutableFile(atPath: binary) else {
-            throw APIError.message("local-remote was not found. Set its path in Settings → Advanced.")
+        if watchers[.bridge] != nil { return try await waitUntilReachable(statusURL, service: .bridge) }
+        let (node, bridge) = (config.resolvedNodeBinary, config.resolvedBridge)
+        guard !node.isEmpty, !bridge.isEmpty else {
+            throw APIError.message("Bridge was not found. Rebuild the app so it is packed with the runtime.")
         }
+        let folder = URL(fileURLWithPath: bridge).deletingLastPathComponent().path
         try launch(
-            .localRemote,
-            executable: binary,
-            arguments: [],
-            cwd: URL(fileURLWithPath: binary).deletingLastPathComponent().path
+            .bridge, executable: node, arguments: [bridge, "serve"], cwd: folder,
+            environment: Self.bridgeEnvironment(folder: folder)
         )
-        try await waitUntilReachable(statusURL, service: .localRemote)
+        try await waitUntilReachable(statusURL, service: .bridge)
+    }
+
+    /// What Bridge has to be told each time, because it holds only while this app runs it (ADR 0288).
+    static func bridgeEnvironment(
+        folder: String,
+        path: String? = ProcessInfo.processInfo.environment["PATH"],
+        runtime: String? = ConfigStore.bundledRuntime?.path
+    ) -> [String: String] {
+        var environment = [
+            "BRIDGE_PACKAGE_ROOT": folder,
+            // An app opened from the Finder does not have Homebrew's folders on its path.
+            "PATH": "/opt/homebrew/bin:/usr/local/bin:" + (path ?? "/usr/bin:/bin:/usr/sbin:/sbin"),
+            "BRIDGE_AUDIO_ENGINE_URL": BridgeClips.engine["url"]!,
+            "BRIDGE_AUDIO_ENGINE_TOKEN_FILE": BridgeClips.engine["tokenFile"]!,
+        ]
+        environment["BRIDGE_BUNDLED_BIN_DIR"] = runtime
+        return environment
+    }
+
+    /// Bridge reads its config when it starts, so a change needs a restart.
+    func restartBridge(config: ConsoleConfig) async throws {
+        try await stop(.bridge)
+        let statusURL = URL(string: ConsoleConfig.bridgeURL + "/api/status")!
+        if await LocalClient.reachable(statusURL) {
+            throw APIError.message("Another program, such as local-remote, is running Bridge. Quit it, then choose Start Services.")
+        }
+        try await ensureBridge(config: config)
     }
 
     func ensureNavidrome(config: ConsoleConfig) async throws {
@@ -145,7 +170,8 @@ final class ProcessSupervisor {
     func stop(_ service: ManagedService) async throws {
         guard let child = loadRecord()[service.rawValue], Self.path(of: child.pid) == child.path else { return }
         kill(child.pid, SIGTERM)
-        for _ in 0..<50 {
+        // Bridge may take five seconds to leave the room and close its players.
+        for _ in 0..<100 {
             if watchers[service] == nil { return }
             try await Task.sleep(nanoseconds: 100_000_000)
         }
@@ -160,45 +186,20 @@ final class ProcessSupervisor {
         }
     }
 
-    /// Ask everything this app started to stop. local-remote stops Bridge, which closes its own players.
+    /// Ask everything this app started to stop. Bridge closes its own players.
     /// The returned work waits for them, and runs off the main thread because quitting blocks it.
-    func beginStopping(bridgePid: pid_t) -> @Sendable () async -> Void {
+    func beginStopping() -> @Sendable () async -> Void {
         stopping = true
         let record = loadRecord()
-        let children = running.compactMap { service in record[service.rawValue].map { (service, $0) } }
-        for (service, child) in children {
-            // local-remote only shuts down cleanly on SIGINT.
-            kill(child.pid, service == .localRemote ? SIGINT : SIGTERM)
-        }
-        let stopsLocalRemote = children.contains { $0.0 == .localRemote }
+        let children = running.compactMap { record[$0.rawValue] }
+        for child in children { kill(child.pid, SIGTERM) }
         return {
-            // Bridge alone may take six seconds to disconnect.
-            for _ in 0..<100 where children.contains(where: { Self.path(of: $0.1.pid) == $0.1.path }) {
+            for _ in 0..<100 where children.contains(where: { Self.path(of: $0.pid) == $0.path }) {
                 try? await Task.sleep(nanoseconds: 100_000_000)
             }
-            for (_, child) in children where Self.path(of: child.pid) == child.path {
+            for child in children where Self.path(of: child.pid) == child.path {
                 kill(child.pid, SIGKILL)
             }
-            if stopsLocalRemote { await Self.stopOrphanedBridge(pid: bridgePid) }
-        }
-    }
-
-    /// local-remote cannot stop its Bridge child when it crashes. The orphan keeps the port, so a new
-    /// Bridge could never start. Only a Node process whose parent is gone is stopped.
-    nonisolated static func stopOrphanedBridge(pid: pid_t) async {
-        guard pid > 1, Self.parent(of: pid) == 1,
-              let path = Self.path(of: pid), (path as NSString).lastPathComponent == "node"
-        else { return }
-        kill(pid, SIGTERM)
-        for _ in 0..<60 where Self.path(of: pid) == path {
-            try? await Task.sleep(nanoseconds: 100_000_000)
-        }
-        if Self.path(of: pid) == path { kill(pid, SIGKILL) }
-    }
-
-    nonisolated func appRunning(bundleId: String) -> Bool {
-        NSWorkspace.shared.runningApplications.contains {
-            $0.bundleIdentifier?.caseInsensitiveCompare(bundleId) == .orderedSame
         }
     }
 
@@ -246,17 +247,10 @@ final class ProcessSupervisor {
         return proc_pidpath(pid, &buffer, UInt32(buffer.count)) > 0 ? String(cString: buffer) : nil
     }
 
-    private nonisolated static func parent(of pid: pid_t) -> pid_t? {
-        var info = proc_bsdinfo()
-        let size = Int32(MemoryLayout<proc_bsdinfo>.size)
-        guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size else { return nil }
-        return pid_t(info.pbi_ppid)
-    }
-
     // MARK: Launching
 
     private func waitUntilReachable(_ url: URL, service: ManagedService) async throws {
-        for _ in 0..<40 {
+        for _ in 0..<60 {
             if await LocalClient.reachable(url) { return }
             if watchers[service] == nil { break }
             try await Task.sleep(nanoseconds: 250_000_000)
@@ -283,7 +277,9 @@ final class ProcessSupervisor {
     }
 
     /// Start a child in its own session, so a crash of the console does not take playback off air.
-    private func launch(_ service: ManagedService, executable: String, arguments: [String], cwd: String) throws {
+    private func launch(
+        _ service: ManagedService, executable: String, arguments: [String], cwd: String, environment: [String: String] = [:]
+    ) throws {
         guard !stopping else { throw APIError.message("The app is quitting") }
         var attr: posix_spawnattr_t?
         posix_spawnattr_init(&attr)
@@ -303,8 +299,13 @@ final class ProcessSupervisor {
         argv.append(nil)
         defer { argv.forEach { free($0) } }
 
+        let variables = ProcessInfo.processInfo.environment.merging(environment) { $1 }
+        var envp: [UnsafeMutablePointer<CChar>?] = variables.map { strdup("\($0)=\($1)") }
+        envp.append(nil)
+        defer { envp.forEach { free($0) } }
+
         var pid: pid_t = 0
-        let result = posix_spawn(&pid, executable, &fileActions, &attr, &argv, environ)
+        let result = posix_spawn(&pid, executable, &fileActions, &attr, &argv, &envp)
         if result != 0 {
             throw APIError.message("Could not start \(service.title): \(String(cString: strerror(result)))")
         }

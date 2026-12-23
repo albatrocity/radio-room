@@ -89,8 +89,9 @@ export const bridgeDaemonConfigSchema = z.object({
     })
     .default({}),
   /**
-   * The Mac app's audio engine, set only in Simple mode (ADR 0282). Speech, voicemail, and themes
-   * then play through it and `tts.audioDevice` is not used.
+   * The Mac app's audio engine (ADR 0282). Speech, voicemail, and themes then play through it and
+   * `tts.audioDevice` is not used. Only the environment sets it (ADR 0288), never the file: a Bridge
+   * that something else starts must not send its clips to an engine that is not there.
    */
   audioEngine: z.object({ url: z.string(), tokenFile: z.string() }).optional(),
   nowPlayingPath: z.string().optional(),
@@ -134,9 +135,9 @@ export function resolveNowPlayingPath(
   return isAbsolute(expanded) ? expanded : join(home, expanded)
 }
 
-/** Env overrides used when local-remote supervises a packed daemon. */
+/** Env overrides from the program that starts Bridge: the Mac app or local-remote. */
 export function applyEnvOverrides(config: BridgeDaemonConfig): BridgeDaemonConfig {
-  const next = { ...config }
+  const next = { ...config, audioEngine: audioEngineFromEnv() }
   const api = process.env.BRIDGE_API_BASE_URL?.trim()
   if (api) next.apiBaseUrl = api
   const secret = process.env.DEVICE_INGRESS_SECRET?.trim()
@@ -149,6 +150,12 @@ export function applyEnvOverrides(config: BridgeDaemonConfig): BridgeDaemonConfi
   const nowPlaying = process.env.BRIDGE_NOW_PLAYING_PATH?.trim()
   if (nowPlaying && !next.nowPlayingPath?.trim()) next.nowPlayingPath = nowPlaying
   return next
+}
+
+function audioEngineFromEnv(): BridgeDaemonConfig["audioEngine"] {
+  const url = process.env.BRIDGE_AUDIO_ENGINE_URL?.trim()
+  const tokenFile = process.env.BRIDGE_AUDIO_ENGINE_TOKEN_FILE?.trim()
+  return url && tokenFile ? { url, tokenFile } : undefined
 }
 
 export function loadConfig(): BridgeDaemonConfig {
@@ -168,9 +175,14 @@ export function ensureDaemonId(config: BridgeDaemonConfig): BridgeDaemonConfig {
   return next
 }
 
+/** What the config file holds. The audio engine belongs to this run of Bridge, so it is left out. */
+export function serializeConfig({ audioEngine: _, ...saved }: BridgeDaemonConfig): string {
+  return JSON.stringify(saved, null, 2) + "\n"
+}
+
 export function saveConfig(config: BridgeDaemonConfig): void {
   const dir = configDir()
   if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
-  writeFileSync(configPath(), JSON.stringify(config, null, 2) + "\n")
+  writeFileSync(configPath(), serializeConfig(config))
 }
 
