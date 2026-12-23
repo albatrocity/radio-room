@@ -69,7 +69,7 @@ extension MixerModel {
 
     /// The strips that turn the music down.
     var sidechain: String {
-        var names = mics.filter(\.strip.duckAudio).map { "Mic \($0.strip.input)" }
+        var names = mics.filter(\.strip.duckAudio).map(\.strip.title)
         if status?.clips?["speech"]?.duckAudio == true { names.append("Speech") }
         if status?.clips?["ducked"]?.duckAudio == true { names.append("VM + Themes") }
         if status?.clips?["soundboard"] != nil { names.append("Soundboard (per tile)") }

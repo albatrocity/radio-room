@@ -17,10 +17,13 @@ pub const BUFFER_SIZES: [u32; 4] = [32, 64, 128, 256];
 const DEFAULT_BUFFER: u32 = 128;
 /// More channels than any interface has.
 const MAX_CHANNEL: u32 = 512;
+const MAX_NAME: usize = 40;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct StripSettings {
+    /// What the co-host calls it. Empty shows the input's number.
+    pub name: String,
     /// Input on the mic device, counted from 1 as printed on the interface. 0 leaves the strip unused.
     pub input: u32,
     pub gain: f32,
@@ -33,6 +36,7 @@ pub struct StripSettings {
 impl Default for StripSettings {
     fn default() -> Self {
         Self {
+            name: String::new(),
             input: 0,
             gain: 1.0,
             mute: false,
@@ -254,6 +258,7 @@ impl Settings {
         let all = self.strips.iter_mut().chain(&mut self.clips);
         for strip in all.chain([&mut self.board]) {
             strip.gain = clamp_gain(strip.gain);
+            strip.name = tidy_name(&strip.name);
             strip.input = strip.input.min(MAX_CHANNEL);
         }
         self.ducking.sanitize();
@@ -297,6 +302,13 @@ impl Settings {
         }
         params
     }
+}
+
+/// One line, and short enough for a strip.
+fn tidy_name(name: &str) -> String {
+    let line = name.replace(char::is_control, " ");
+    let short: String = line.trim().chars().take(MAX_NAME).collect();
+    short.trim_end().to_string()
 }
 
 pub fn clamp_gain(gain: f32) -> f32 {
@@ -430,6 +442,20 @@ mod tests {
         let settings = controls.settings();
         assert_eq!(settings.programme_gain, MAX_GAIN);
         assert_eq!(settings.strips[0].gain, 1.0);
+    }
+
+    #[test]
+    fn names_are_one_short_line() {
+        let controls = Controls::load(None);
+        let name = |typed: &str| {
+            controls
+                .update(true, |s| s.strips[0].name = typed.into())
+                .expect("it can change on air");
+            controls.settings().strips[0].name.clone()
+        };
+        assert_eq!(name("  Zoë\n🎤 "), "Zoë 🎤");
+        assert_eq!(name(&"é".repeat(99)).chars().count(), MAX_NAME);
+        assert_eq!(name(" "), "");
     }
 
     #[test]

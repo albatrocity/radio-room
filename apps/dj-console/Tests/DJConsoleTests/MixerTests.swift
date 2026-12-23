@@ -223,6 +223,28 @@ final class MixerTests: XCTestCase {
         XCTAssertEqual(mixer.nextInput, 1)
     }
 
+    func testAMicKeepsItsNameUntilItIsRemoved() async throws {
+        let mixer = await openMixer()
+        XCTAssertEqual(mixer.mics.first?.strip.title, "Mic 1")
+        mixer.setName(0, " Host ")
+        XCTAssertEqual(mixer.mics.first?.strip.title, "Host")
+        try await settle { (FakeEngine.state["strips"] as? [[String: Any]])?[0]["name"] as? String == "Host" }
+        XCTAssertTrue(mixer.sidechain.hasPrefix("Host, "))
+        mixer.setInput(0, 3)
+        XCTAssertEqual(mixer.mics.first?.strip.title, "Host", "it goes with the person, not the input")
+        mixer.setName(0, "")
+        XCTAssertEqual(mixer.mics.first?.strip.title, "Mic 3")
+        mixer.setName(0, "Guest")
+        mixer.removeMic(0)
+        mixer.addMic()
+        XCTAssertEqual(mixer.mics.first?.strip.title, "Mic 1", "a new mic starts without the old name")
+        // Nothing may still be on its way when the next test starts.
+        try await settle {
+            let strip = (FakeEngine.state["strips"] as? [[String: Any]])?[0]
+            return strip?["name"] as? String == "" && strip?["input"] as? Int == 1
+        }
+    }
+
     func testSpeakersAreNoticed() async {
         let mixer = await openMixer()
         XCTAssertTrue(mixer.usesMacSpeakers)
@@ -259,7 +281,18 @@ final class MixerTests: XCTestCase {
             }
             return 0.2126 * parts[0] + 0.7152 * parts[1] + 0.0722 * parts[2]
         }
-        for color in [StripColor.mic, StripColor.music, StripColor.speech, StripColor.soundboard, StripColor.clips, StripColor.mute, StripColor.monitor] {
+        /// A strip's tint over the page's own color.
+        func tinted(_ hex: String, over base: Int) -> String {
+            let value = Int(hex.dropFirst(), radix: 16)!
+            return "#" + [16, 8, 0].map { shift in
+                String(format: "%02X", Int(Double(value >> shift & 0xFF) * StripColor.tint + Double(base) * (1 - StripColor.tint)))
+            }.joined()
+        }
+        for color in [StripColor.mic, StripColor.music, StripColor.speech, StripColor.soundboard, StripColor.clips] {
+            XCTAssertGreaterThan((light(tinted(color, over: 0xFF)) + 0.05) / 0.05, 12, "\(color) in light mode")
+            XCTAssertGreaterThan(1.05 / (light(tinted(color, over: 0x1E)) + 0.05), 9, "\(color) in dark mode")
+        }
+        for color in [StripColor.mute, StripColor.monitor] {
             XCTAssertGreaterThan(1.05 / (light(color) + 0.05), 4.5, color)
         }
         XCTAssertGreaterThan((light(StripColor.duck) + 0.05) / 0.05, 7)

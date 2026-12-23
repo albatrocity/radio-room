@@ -162,6 +162,8 @@ final class MixerModel: ObservableObject {
     func setMute(_ strip: Int, _ on: Bool) { changeStrip(strip, ["mute": on]) { $0.mute = on } }
     func setDucks(_ strip: Int, _ on: Bool) { changeStrip(strip, ["duckAudio": on]) { $0.duckAudio = on } }
     func setHeard(_ strip: Int, _ on: Bool) { changeStrip(strip, ["inMonitor": on]) { $0.inMonitor = on } }
+    /// An empty name goes back to the input's number.
+    func setName(_ strip: Int, _ name: String) { changeStrip(strip, ["name": name.trimmed]) { $0.name = name.trimmed } }
     func setInput(_ strip: Int, _ input: Int) { changeStrip(strip, ["input": input]) { $0.input = input } }
 
     func setClipGain(_ player: String, _ gain: Double) { changeClip(player, ["gain": gain]) { $0.gain = gain } }
@@ -188,8 +190,9 @@ final class MixerModel: ObservableObject {
     func addMic() {
         guard let status, let strip = status.strips.firstIndex(where: { $0.input == 0 }),
               let input = nextInput else { return }
-        changeStrip(strip, ["input": input, "mute": true, "gain": 1.0]) {
+        changeStrip(strip, ["input": input, "mute": true, "gain": 1.0, "name": ""]) {
             $0.input = input
+            $0.name = ""
             $0.mute = true
             $0.gain = 1
         }

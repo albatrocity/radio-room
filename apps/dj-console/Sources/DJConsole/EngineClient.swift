@@ -5,6 +5,8 @@ struct EngineStatus: Decodable, Equatable {
     enum MicPermission: String, Decodable { case notAsked, denied, allowed }
 
     struct Strip: Decodable, Equatable {
+        /// What the co-host calls it, if anything.
+        var name: String?
         /// Input on the mic device, from 1. 0 means the strip is not used.
         var input: Int
         var gain: Double
@@ -13,6 +15,8 @@ struct EngineStatus: Decodable, Equatable {
         var inMonitor: Bool
         /// False when the input is not on the mic that is open.
         var present: Bool
+
+        var title: String { name.flatMap { $0.isEmpty ? nil : $0 } ?? "Mic \(input)" }
     }
 
     /// A player for clips Bridge sends, such as speech or a segment theme.

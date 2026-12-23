@@ -5,13 +5,15 @@ extension EnvironmentValues {
     @Entry var stripAxis = Axis.vertical
 }
 
-/// The same in light and dark mode. Each is easy to read under its text, unlike the system colors,
-/// which get brighter in dark mode.
+/// The strips' own colors are equally soft, because they are always in view. Each one only tints its strip.
+/// The switches' are stronger, and easy to read under their text.
 enum StripColor {
-    static let mic = "#2F62C9", music = "#2B7A4B", speech = "#7A4BB8", soundboard = "#A15415", clips = "#B23A63"
-    static let mute = "#C9302C", monitor = "#2F62C9"
+    static let mic = "#6F93C8", music = "#5BA68F", speech = "#9A87CB", soundboard = "#CB9C5C", clips = "#C97F93"
+    /// How much of its color a strip shows.
+    static let tint = 0.2
+    static let mute = "#BF403C", monitor = "#3B6BA8"
     /// Lit like a lamp, so its text is black.
-    static let duck = "#FFB340"
+    static let duck = "#F0B454"
 }
 
 /// What faders and knobs do under the pointer, as in most DAWs: drag to move, hold Shift or Command

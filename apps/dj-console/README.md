@@ -69,6 +69,7 @@ Recordings go to `~/Music/Listening Room` unless you choose another folder in th
 **Mixer page.** Each source has a channel strip with a fader, a peak meter, and mute. Strips are columns when they fit and rows in a narrow pane, such as beside the room. Meters are after the fader.
 
 - Drag a fader or knob. Hold Shift for fine steps, double-click to reset, or click its number to type one.
+- Double-click a mic's name to rename it. Clear the name to go back to its input number.
 - **Duck** sends a strip to the ducker's sidechain. The headphones button is a mic's monitor.
 - **Ducker** on Music and **Maximizer** on Master open their settings below the strips.
 - The number beside a level is its highest peak. Click it to clear it.

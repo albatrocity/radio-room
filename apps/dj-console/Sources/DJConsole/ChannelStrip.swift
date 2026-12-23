@@ -10,6 +10,8 @@ struct ChannelStrip<Source: View, Insert: View, Switches: View>: View {
     let change: (Double) -> Void
     /// Shown beside the meter, on a strip that something turns down.
     var reduction: (value: KeyPath<EngineLevels, Double>, label: String)?
+    /// Nil when it cannot be renamed.
+    var naming: StripNaming?
     @ViewBuilder let source: Source
     @ViewBuilder let insert: Insert
     @ViewBuilder let switches: Switches
@@ -20,7 +22,7 @@ struct ChannelStrip<Source: View, Insert: View, Switches: View>: View {
     }
 
     private var row: some View {
-        RowFrame(name: name, color: color) {
+        RowFrame(name: name, color: color, naming: naming) {
             if reduction == nil { source } else { insert }
         } level: {
             Fader(label: "\(name) level", gain: gain, change: change).frame(height: 20)
@@ -49,7 +51,7 @@ struct ChannelStrip<Source: View, Insert: View, Switches: View>: View {
     }
 
     private var column: some View {
-        StripFrame(name: name, color: color, width: reduction == nil ? 92 : 102) {
+        StripFrame(name: name, color: color, width: reduction == nil ? 92 : 102, naming: naming) {
             source.frame(height: 20)
             insert.frame(height: 20)
             readouts
@@ -68,22 +70,89 @@ struct ChannelStrip<Source: View, Insert: View, Switches: View>: View {
     }
 }
 
-/// A source's name on its color. The master has no color, so its name is only text, not a button.
+/// Renames a strip where its name is.
+struct StripNaming {
+    @Binding var isOn: Bool
+    /// Empty shows the usual name.
+    let save: (String) -> Void
+}
+
 private struct StripName: View {
     let name: String
-    let color: Color?
+    let isMaster: Bool
     let height: Double
-    var radius = 0.0
+    var naming: StripNaming?
 
     var body: some View {
-        Text(name)
-            .font(color == nil ? .callout.weight(.bold) : .caption.weight(.semibold))
-            .lineLimit(1)
-            .minimumScaleFactor(0.8)
-            .frame(maxWidth: .infinity)
-            .frame(height: height)
-            .foregroundStyle(color == nil ? Color.primary : .white)
-            .background(color ?? .clear, in: RoundedRectangle(cornerRadius: radius))
+        Group {
+            if let naming, naming.isOn {
+                StripNameField(name: name, naming: naming)
+            } else {
+                let text = Text(name)
+                    .font(isMaster ? .callout.weight(.bold) : .caption.weight(.semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                if let naming {
+                    text
+                        .contentShape(Rectangle())
+                        .onTapGesture(count: 2) { naming.isOn = true }
+                        .help("\(name). Double-click to rename")
+                        .accessibilityAction(named: "Rename") { naming.isOn = true }
+                } else {
+                    text
+                }
+            }
+        }
+        .frame(height: height)
+    }
+}
+
+/// Return or a click elsewhere saves. Escape does not.
+private struct StripNameField: View {
+    let name: String
+    let naming: StripNaming
+    @State private var typed = ""
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+        TextField("Name", text: $typed)
+            .textFieldStyle(.plain)
+            .labelsHidden()
+            .font(.caption.weight(.semibold))
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 3)
+            .frame(maxHeight: .infinity)
+            .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 3))
+            .overlay(RoundedRectangle(cornerRadius: 3).stroke(Color.accentColor))
+            .padding(.vertical, 1)
+            .focused($isFocused)
+            .onAppear {
+                typed = name
+                isFocused = true
+            }
+            .onSubmit(finish)
+            .onExitCommand { naming.isOn = false }
+            .onChange(of: isFocused) { _, now in if !now { finish() } }
+    }
+
+    private func finish() {
+        guard naming.isOn else { return }
+        naming.isOn = false
+        if typed.trimmed != name { naming.save(typed) }
+    }
+}
+
+/// A strip in a soft tint of its color. The master has none.
+private struct StripBackground: ViewModifier {
+    let color: Color?
+
+    func body(content: Content) -> some View {
+        content
+            .background((color ?? .clear).opacity(StripColor.tint))
+            .background(Color(nsColor: .controlBackgroundColor))
+            .clipShape(RoundedRectangle(cornerRadius: 6))
+            .overlay(RoundedRectangle(cornerRadius: 6).stroke(color?.opacity(0.45) ?? .secondary.opacity(0.25)))
     }
 }
 
@@ -91,19 +160,20 @@ struct StripFrame<Content: View>: View {
     let name: String
     let color: Color?
     let width: Double
+    var naming: StripNaming?
     @ViewBuilder let content: Content
 
     var body: some View {
         VStack(spacing: 6) {
-            StripName(name: name, color: color, height: 22)
+            StripName(name: name, isMaster: color == nil, height: 22, naming: naming)
+                .padding(.horizontal, 6)
+                .padding(.top, 2)
             VStack(spacing: 6) { content }
                 .padding([.horizontal, .bottom], 6)
         }
         .frame(width: width)
         .frame(maxHeight: .infinity)
-        .background(Color(nsColor: .controlBackgroundColor))
-        .clipShape(RoundedRectangle(cornerRadius: 6))
-        .overlay(RoundedRectangle(cornerRadius: 6).stroke(.secondary.opacity(0.25)))
+        .modifier(StripBackground(color: color))
         .accessibilityElement(children: .contain)
         .accessibilityLabel(name)
     }
@@ -113,6 +183,7 @@ struct StripFrame<Content: View>: View {
 struct RowFrame<Source: View, Level: View, Controls: View>: View {
     let name: String
     let color: Color?
+    var naming: StripNaming?
     @ViewBuilder let source: Source
     @ViewBuilder let level: Level
     @ViewBuilder let controls: Controls
@@ -120,7 +191,7 @@ struct RowFrame<Source: View, Level: View, Controls: View>: View {
     var body: some View {
         HStack(spacing: 6) {
             VStack(spacing: 4) {
-                StripName(name: name, color: color, height: 20, radius: 4)
+                StripName(name: name, isMaster: color == nil, height: 20, naming: naming)
                 source.frame(maxWidth: .infinity).frame(height: 20)
             }
             .frame(width: 86)
@@ -128,8 +199,7 @@ struct RowFrame<Source: View, Level: View, Controls: View>: View {
             VStack(spacing: 4) { controls }.frame(width: 128)
         }
         .padding(5)
-        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
-        .overlay(RoundedRectangle(cornerRadius: 6).stroke(.secondary.opacity(0.25)))
+        .modifier(StripBackground(color: color))
         .accessibilityElement(children: .contain)
         .accessibilityLabel(name)
     }
@@ -169,6 +239,8 @@ struct ChannelStrips: View {
     @ObservedObject var mixer: MixerModel
     let status: EngineStatus
     @Binding var device: MixerDevice?
+    /// The mic whose name is being typed.
+    @State private var renaming: Int?
     @Environment(\.stripAxis) private var axis
 
     /// What the columns and the master need, side by side.
@@ -196,8 +268,12 @@ struct ChannelStrips: View {
 
     private func mic(_ id: Int, _ strip: EngineStatus.Strip) -> some View {
         ChannelStrip(
-            name: "Mic \(strip.input)", color: Color(hex: StripColor.mic), meter: .mic(id), levels: mixer.levels, gain: strip.gain,
-            change: { mixer.setGain(id, $0) }
+            name: strip.title, color: Color(hex: StripColor.mic), meter: .mic(id), levels: mixer.levels, gain: strip.gain,
+            change: { mixer.setGain(id, $0) },
+            naming: StripNaming(
+                isOn: Binding(get: { renaming == id }, set: { renaming = $0 ? id : renaming == id ? nil : renaming }),
+                save: { mixer.setName(id, $0) }
+            )
         ) {
             Menu {
                 Picker("Input", selection: Binding(get: { strip.input }, set: { mixer.setInput(id, $0) })) {
@@ -205,12 +281,13 @@ struct ChannelStrips: View {
                 }
                 .pickerStyle(.inline)
                 Divider()
+                Button("Rename…") { renaming = id }
                 Button("Remove Mic", role: .destructive) { mixer.removeMic(id) }
             } label: {
                 Text("In \(strip.input)").font(.caption)
             }
             .controlSize(.small)
-            .help("Choose the input, or remove this mic")
+            .help("Choose the input, or rename or remove this mic")
         } insert: {
             Color.clear
         } switches: {
@@ -227,6 +304,7 @@ struct ChannelStrips: View {
             duck(strip.duckAudio) { mixer.setDucks(id, $0) }
         }
         .contextMenu {
+            Button("Rename…") { renaming = id }
             Button("Reset to 0 dB") { mixer.setGain(id, 1) }
             Button("Remove Mic", role: .destructive) { mixer.removeMic(id) }
         }

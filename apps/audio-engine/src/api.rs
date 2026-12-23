@@ -364,6 +364,8 @@ async fn put_loudness(
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct StripChange {
+    /// Only mics have one.
+    name: Option<String>,
     input: Option<u32>,
     gain: Option<f32>,
     mute: Option<bool>,
@@ -391,6 +393,7 @@ async fn put_strip(
         };
         if mic.is_some() {
             set(&mut strip.input, change.input);
+            set(&mut strip.name, change.name);
         }
         set(&mut strip.gain, change.gain);
         set(&mut strip.mute, change.mute);
