@@ -1,18 +1,37 @@
-import { readFileSync } from "node:fs"
-import { dirname, join } from "node:path"
-import { fileURLToPath } from "node:url"
-
 import { describe, expect, it } from "vitest"
 
 import { repairVoicemailWebm } from "./repairWebm"
-
-const fixtureDir = dirname(fileURLToPath(import.meta.url))
 
 function bytes(hex: string): Uint8Array {
   const clean = hex.replace(/\s+/g, "")
   const out = new Uint8Array(clean.length / 2)
   for (let i = 0; i < out.length; i += 1) out[i] = Number.parseInt(clean.slice(i * 2, i * 2 + 2), 16)
   return out
+}
+
+/**
+ * Minimal Chrome-style recording: EBML + Segment + two Clusters, each Cluster
+ * holding one SimpleBlock. `fix-webm-duration` rewrites the first Cluster to a
+ * finite 2-byte size that still covers the later Cluster.
+ */
+function chromeLikeWebm(firstClusterSwallowsNext: boolean): Uint8Array {
+  const simpleBlock = "a3 81 ff"
+  const secondCluster = `1f43b675 7fff ${simpleBlock}`
+  const firstCluster = firstClusterSwallowsNext
+    ? `1f43b675 400c ${simpleBlock} ${secondCluster}`
+    : `1f43b675 7fff ${simpleBlock} ${secondCluster}`
+  const segmentPayload = firstCluster.replace(/\s+/g, "")
+  const segmentSize = segmentPayload.length / 2
+  return bytes(
+    [
+      "1a45dfa3",
+      "81 00",
+      "18538067",
+      "40",
+      segmentSize.toString(16).padStart(2, "0"),
+      firstCluster,
+    ].join(""),
+  )
 }
 
 describe("repairVoicemailWebm", () => {
@@ -60,7 +79,7 @@ describe("repairVoicemailWebm", () => {
   })
 
   it("repairs a Chrome recording after fix-webm-duration and is idempotent", () => {
-    const fixed = new Uint8Array(readFileSync(join(fixtureDir, "fixtures", "chrome-fixed.webm")))
+    const fixed = chromeLikeWebm(true)
     const repaired = repairVoicemailWebm(fixed)
     expect(repaired).not.toBe(fixed)
     // First cluster's 2-byte size (immediately after 1F43B675) becomes unknown: 0x7FFF.
@@ -71,7 +90,7 @@ describe("repairVoicemailWebm", () => {
   })
 
   it("leaves an unfixed MediaRecorder WebM alone", () => {
-    const raw = new Uint8Array(readFileSync(join(fixtureDir, "fixtures", "chrome-raw.webm")))
+    const raw = chromeLikeWebm(false)
     expect(repairVoicemailWebm(raw)).toBe(raw)
   })
 })
