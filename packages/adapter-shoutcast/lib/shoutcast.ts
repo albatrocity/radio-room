@@ -18,13 +18,20 @@ function getProtocol(protocol: StationProtocol) {
   }
 }
 
+/** node-internet-radio leaves out the stream status, so ask the station for it. */
+async function isOnAir(url: string): Promise<boolean> {
+  const res = await fetch(new URL("/statistics", url), { signal: AbortSignal.timeout(5000) })
+  if (!res.ok) throw new Error(ERROR_STATION_FETCH_FAILED)
+  return /<STREAMSTATUS>1<\/STREAMSTATUS>/.test(await res.text())
+}
+
 const getStation = async (
   url: string,
   protocol: StationProtocol = "shoutcastv2",
 ): Promise<Station> => {
   const streamProtocol = getProtocol(protocol)
 
-  return new Promise((resolve, reject) => {
+  const station = await new Promise<Station>((resolve, reject) => {
     internetradio.getStationInfo(
       url,
       (error: any, station: Station) => {
@@ -36,6 +43,9 @@ const getStation = async (
       streamProtocol,
     )
   })
+
+  if (station.title || protocol !== "shoutcastv2") return station
+  return { ...station, onAir: await isOnAir(url) }
 }
 
 export default getStation

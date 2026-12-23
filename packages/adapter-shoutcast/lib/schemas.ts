@@ -5,6 +5,8 @@ export const stationSchema = z.object({
   title: z.string().optional(),
   listeners: z.string().optional(),
   fetchSource: z.string().optional(),
+  /** Set only for a station without a title, which may still be on air. */
+  onAir: z.boolean().optional(),
 })
 export type Station = z.infer<typeof stationSchema>
 

@@ -163,6 +163,19 @@ describe("handleRoomNowPlayingData — streaming mode early return", () => {
     })
   })
 
+  it("reports a stream that is on air without a track as online", async () => {
+    m.findRoom.mockResolvedValue(baseRoom({ fetchMeta: true }))
+
+    await handleRoomNowPlayingData({ context, roomId: "r1", onAir: true })
+
+    expect(m.clearRoomCurrent).toHaveBeenCalled()
+    expect(emit).toHaveBeenCalledWith(
+      "r1",
+      "MEDIA_SOURCE_STATUS_CHANGED",
+      expect.objectContaining({ status: "online" }),
+    )
+  })
+
   it("clears current on offline when track detection is on", async () => {
     m.findRoom.mockResolvedValue(baseRoom({ fetchMeta: true }))
 
