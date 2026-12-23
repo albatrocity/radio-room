@@ -85,11 +85,13 @@ export interface JobApi {
    *
    * @param submission - Media data from the MediaSource
    * @param error - Optional error message (for error status emission)
+   * @param onAir - With no submission: the stream is up, but it names no track
    */
   submitMediaData: (params: {
     roomId: string
     submission?: MediaSourceSubmission
     error?: string
+    onAir?: boolean
   }) => Promise<void>
 
   /**
