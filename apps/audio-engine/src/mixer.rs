@@ -184,14 +184,18 @@ impl Mixer {
 
     /// Mix one frame. `voices` are mono strip samples, zero for a strip with no working input.
     /// `clips` has one stereo frame from each clip player.
+    /// `desk` is the hardware mixer's mix, when one is used. It alone goes to air, and mics are left
+    /// out of the monitor, because the hardware mixer adds them.
     /// Returns (monitor_l, monitor_r, air_l, air_r).
     #[inline]
+    #[allow(clippy::too_many_arguments)]
     pub fn process_frame(
         &mut self,
         prog_l: f32,
         prog_r: f32,
         voices: &[f32; MAX_STRIPS],
         clips: &[Frame; CLIPS],
+        desk: Option<Frame>,
         params: &MixerParams,
         meters: Option<&SharedMeters>,
     ) -> (f32, f32, f32, f32) {
@@ -220,6 +224,9 @@ impl Mixer {
             voice_mon += sample * fade(&mut now.monitor, on(strip.in_monitor));
         }
 
+        if desk.is_some() {
+            voice_mon = 0.0;
+        }
         let (mut key, mut air, mut monitor) = ([key; 2], [voice_air; 2], [voice_mon; 2]);
         for (i, clip) in params.clips.iter().enumerate() {
             let now = &mut self.clip_fades[i];
@@ -240,8 +247,7 @@ impl Mixer {
             self.compressor
                 .process_frame(prog_l, prog_r, key[0], key[1], &params.compressor);
 
-        let mix_l = ducked_l + air[0];
-        let mix_r = ducked_r + air[1];
+        let [mix_l, mix_r] = desk.unwrap_or([ducked_l + air[0], ducked_r + air[1]]);
         // The monitor is taken before the limiter, which adds delay.
         let mon_l = ducked_l + monitor[0];
         let mon_r = ducked_r + monitor[1];
@@ -302,7 +308,8 @@ pub fn mix_offline(
             mixer.begin_block(params);
         }
         voices[0] = voice.get(i).copied().unwrap_or(0.0);
-        let (ml, mr, al, ar) = mixer.process_frame(*pl, *pr, &voices, &NO_CLIPS, params, None);
+        let (ml, mr, al, ar) =
+            mixer.process_frame(*pl, *pr, &voices, &NO_CLIPS, None, params, None);
         monitor.push((ml, mr));
         air.push((al, ar));
     }
@@ -363,7 +370,7 @@ mod tests {
         let mut biggest = 0.0f32;
         for i in 0..8_000 {
             params.strips[0].mute = i >= 4_000;
-            let (l, ..) = mixer.process_frame(0.0, 0.0, &voices, &NO_CLIPS, &params, None);
+            let (l, ..) = mixer.process_frame(0.0, 0.0, &voices, &NO_CLIPS, None, &params, None);
             biggest = biggest.max((l - last).abs());
             last = l;
         }
@@ -385,7 +392,7 @@ mod tests {
             } else {
                 0.0
             };
-            mixer.process_frame(x, x, &voices, &NO_CLIPS, &params, Some(&meters));
+            mixer.process_frame(x, x, &voices, &NO_CLIPS, None, &params, Some(&meters));
         }
         // 100 ms later, about when a console refresh would read it.
         assert!(meters.snapshot().programme_db > -12.0);
@@ -414,7 +421,7 @@ mod tests {
                     mixer.begin_block(params);
                 }
                 let (l, r, ..) =
-                    mixer.process_frame(0.5, 0.5, &[0.0; MAX_STRIPS], clips, params, None);
+                    mixer.process_frame(0.5, 0.5, &[0.0; MAX_STRIPS], clips, None, params, None);
                 last = (l, r);
             }
             last
@@ -428,6 +435,39 @@ mod tests {
         params.clips[1].duck_audio = false;
         let (_, r) = run(&params, &[[0.0; 2], [0.8, 0.0], [0.0; 2]]);
         assert!(r > 0.49, "ducking was off, got {r}");
+    }
+
+    #[test]
+    fn with_a_desk_only_its_mix_goes_to_air_and_only_music_goes_out() {
+        let params = MixerParams::default();
+        let run = |voice: f32, desk: Frame, clip: f32| {
+            let mut mixer = Mixer::new(ENGINE_RATE);
+            let mut voices = [0.0; MAX_STRIPS];
+            let clips = [[0.0; 2], [0.0; 2], [clip; 2]];
+            let mut last = (0.0, 0.0, 0.0, 0.0);
+            for i in 0..16_000 {
+                if i % 128 == 0 {
+                    mixer.begin_block(&params);
+                }
+                voices[0] =
+                    voice * (2.0 * std::f32::consts::PI * 440.0 * i as f32 / ENGINE_RATE).sin();
+                last = mixer.process_frame(0.5, 0.5, &voices, &clips, Some(desk), &params, None);
+            }
+            last
+        };
+        let quiet = run(0.0, [0.3, -0.2], 0.0);
+        assert!((quiet.0 - 0.5).abs() < 1.0e-3, "music out was {}", quiet.0);
+        assert_eq!((quiet.2, quiet.3), (0.3, -0.2));
+        // A return that changes does not come out again.
+        assert_eq!(run(0.0, [0.0; 2], 0.0).0, quiet.0);
+        // Talking ducks the music, and is not in it.
+        let talking = run(0.8, [0.0; 2], 0.0);
+        assert!(talking.0 < 0.2, "music under a voice was {}", talking.0);
+        assert_eq!((talking.2, talking.3), (0.0, 0.0));
+        let clip = run(0.0, [0.0; 2], 0.1);
+        assert!(clip.0 > 0.05 && clip.2 == 0.0);
+        let loud = run(0.0, [2.0; 2], 0.0);
+        assert!(loud.2 <= default_ceiling() + 1.0e-5);
     }
 
     #[test]

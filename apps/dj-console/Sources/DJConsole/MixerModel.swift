@@ -99,6 +99,12 @@ final class MixerModel: ObservableObject {
     func setMic(_ uid: String) { change("/api/config", ["mic": uid]) { $0.mic = uid } }
     func setMusicGain(_ gain: Double) { change("/api/config", ["programmeGain": gain]) { $0.programmeGain = gain } }
 
+    func setBuffer(_ frames: Int) { change("/api/config", ["bufferFrames": frames]) { $0.bufferFrames = frames } }
+    func setDesk(_ on: Bool) { change("/api/config", ["desk": on]) { $0.desk = on } }
+    func setDeskInterface(_ uid: String) { change("/api/config", ["deskInterface": uid]) { $0.deskInterface = uid } }
+    func setDeskOutput(_ first: Int) { change("/api/config", ["deskOutput": first]) { $0.deskOutput = first } }
+    func setDeskReturn(_ first: Int) { change("/api/config", ["deskReturn": first]) { $0.deskReturn = first } }
+
     func setGain(_ strip: Int, _ gain: Double) { changeStrip(strip, ["gain": gain]) { $0.gain = gain } }
     func setMute(_ strip: Int, _ on: Bool) { changeStrip(strip, ["mute": on]) { $0.mute = on } }
     func setDucks(_ strip: Int, _ on: Bool) { changeStrip(strip, ["duckAudio": on]) { $0.duckAudio = on } }
@@ -184,21 +190,56 @@ final class MixerModel: ObservableObject {
     var outputs: [EngineDevice] { devices.filter { $0.outputChannels > 0 } }
     var inputs: [EngineDevice] { devices.filter { $0.inputChannels > 0 } }
 
+    // MARK: Hardware mixer
+
+    static let bufferSizes = [32, 64, 128, 256]
+
+    var usesDesk: Bool { status?.desk ?? false }
+    /// Devices a hardware mixer can be wired to: music out and its mix back in, on one clock.
+    var deskInterfaces: [EngineDevice] { devices.filter { $0.outputChannels > 1 && $0.inputChannels > 1 } }
+    var deskDevice: EngineDevice? { Self.match(status?.deskInterface ?? "", in: deskInterfaces) }
+
+    var deskOutputs: [Int] { Self.pairs(deskDevice?.outputChannels ?? 0) }
+    /// Pairs without a mic on them.
+    var deskReturns: [Int] {
+        let used = Set(mics.map(\.strip.input))
+        return Self.pairs(deskDevice?.inputChannels ?? 0).filter { !used.contains($0) && !used.contains($0 + 1) }
+    }
+
+    /// The inputs that carry the hardware mixer's mix, which no mic may use.
+    var returnInputs: Set<Int> {
+        guard usesDesk, let first = status?.deskReturn, first > 0 else { return [] }
+        return [first, first + 1]
+    }
+
+    /// The first channel of each pair: 1, 3, 5…
+    static func pairs(_ channels: Int) -> [Int] { channels < 2 ? [] : Array(stride(from: 1, to: channels, by: 2)) }
+
+    /// How much quieter macOS makes captured music when the Mac plays through more than two channels.
+    var musicLossDb: Double? {
+        guard let channels = status?.playerChannels, channels > 2 else { return nil }
+        return 20 * log10(Double(channels) / 2)
+    }
+
+    /// The engine keeps its devices as they are while on air or recording.
+    var routingIsFixed: Bool { isOnAir || isRecording }
+
     /// The engine has no mic open until a strip uses one, so fall back to the chosen device.
     var micChannels: Int {
         guard let status else { return 0 }
+        if usesDesk { return deskDevice?.inputChannels ?? 0 }
         if status.micChannels > 0 { return status.micChannels }
         return Self.match(status.mic, in: inputs)?.inputChannels ?? (status.mic.isEmpty ? 1 : 0)
     }
 
     /// The first input without a strip, or nil when all are used.
     var nextInput: Int? {
-        let used = Set(mics.map(\.strip.input))
+        let used = Set(mics.map(\.strip.input)).union(returnInputs)
         return (1...max(micChannels, 1)).first { $0 <= micChannels && !used.contains($0) }
     }
 
     var usesMacSpeakers: Bool {
-        guard let name = status?.monitorDevice else { return false }
+        guard !usesDesk, let name = status?.monitorDevice else { return false }
         return outputs.first { $0.name == name }?.isMacSpeakers ?? false
     }
 

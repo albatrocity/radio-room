@@ -11,6 +11,7 @@ It needs macOS 14.2 or later.
 | `native/hal.m`, `src/hal.rs` | Core Audio: devices, process taps, the combined device, and its callback |
 | `src/host.rs` | Keeps the right devices open as they come and go. Holds the audio callback |
 | `src/mixer.rs` | Strips, ducking, limiter, meters. No Core Audio, so tests run without hardware |
+| `src/music.rs` | Carries the players' sound from the tap's device to the mixer |
 | `src/clips.rs` | Decodes clips with mpv and plays them. Queue, pause, seek, and end of clip |
 | `src/live.rs` | Hands values to the audio callback without locks |
 | `src/recorder.rs` | Writes the limited mix to disk, on its own thread |
@@ -50,7 +51,7 @@ Every call needs `Authorization: Bearer <token>`.
 | `GET /api/status` | Devices in use, faults, settings, strips, and meters |
 | `GET /api/devices` | Devices to choose from |
 | `GET /api/meters` | Levels only |
-| `PUT /api/config` | `monitor`, `mic` (name or UID, empty for the Mac's default), `programmeGain` |
+| `PUT /api/config` | `monitor`, `mic` (name or UID, empty for the Mac's default), `programmeGain`, `bufferFrames` (32, 64, 128, 256), `desk`, `deskInterface`, `deskOutput`, `deskReturn`. 409 with the reason if refused |
 | `PUT /api/strips/{0-7}` | `input` (from 1, 0 for unused), `gain`, `mute`, `mixIntoAir`, `duckAudio`, `inMonitor` |
 | `PUT /api/strips/{speech,ducked,dry}` | The same for a clip player, without `input` |
 | `GET /api/clips/{player}` | `state`, `progressMs`, `durationMs`, `observed`, `problem`, and `ready` |
@@ -62,6 +63,20 @@ Every call needs `Authorization: Bearer <token>`.
 | `DELETE /api/broadcast` | End the broadcast. The recording goes on |
 
 A strip with an `input` but `present: false` has lost its mic. `monitorDevice` is null while the chosen monitor is missing.
+
+## Hardware mixer
+
+With `desk` on, music and clips go out on `deskOutput` and the output after it, and only `deskReturn` and the input after it go on air ([ADR 0284](../../docs/adrs/0284-hardware-mixer-mode-and-tap-device.md)). Mics only duck. Everything uses `deskInterface`, at the sample rate it already has.
+
+- `fault` says what is missing. Listeners get silence until it is fixed.
+- `deskSilent` is true when music has gone out for five seconds and nothing has come back.
+- These settings and `bufferFrames` are refused while on air or recording.
+
+## Delay
+
+The tap has a device of its own, because macOS adds about 43 ms to every channel that shares one with it. Do not combine them again. `latencyMs` is what macOS reports from a mic to the headphones, or, with a hardware mixer, from the music going out to it coming back. `dropouts` counts skipped audio since the devices were opened.
+
+`playerChannels` is how many outputs the Mac's sound output has. Above two, macOS makes captured music quieter: 6 dB with 4, 18 dB with 16.
 
 ## Clips
 

@@ -4,9 +4,9 @@ Replace Audio Hijack, Loopback, and Farrago with an audio engine inside the Mac 
 
 This plan covers phase 3 ("Simple mode") and its engine spikes from the [packaged DJ runtime plan](packaged_dj_runtime_5a5f3f20.plan.md). Where the two disagree about the engine, this one wins. [Changes from the parent plan](#changes-from-the-parent-plan) lists each difference.
 
-**Status:** Stages 1 to 4 are built, but not yet accepted: see what is left under [Stage 1](#stage-1-engine-and-mixer-not-on-air), [Stage 2](#stage-2-recording), [Stage 3](#stage-3-clips), and [Stage 4](#stage-4-going-live). In Stage 0, S2, S3, S4, S5, and S7 pass on this Mac, with the gaps listed in [Results so far](#results-so-far). S1 and S6 wait for the Scarlett, so the clock method can still change.
+**Status:** Stages 1 to 4b are built, but not yet accepted: see what is left under [Stage 1](#stage-1-engine-and-mixer-not-on-air), [Stage 2](#stage-2-recording), [Stage 3](#stage-3-clips), and [Stage 4](#stage-4-going-live). In Stage 0, S2, S3, S4, S5, and S7 pass on this Mac, with the gaps listed in [Results so far](#results-so-far). S1 and S6 wait for the Scarlett, so the clock method can still change.
 
-**Next:** [Stage 4b](#stage-4b-desk-mode-and-buffer-size), desk mode and a buffer setting. Designed on 22 December 2026. No code is written yet.
+**Next:** [Stage 4b](#stage-4b-desk-mode-and-buffer-size), desk mode and a buffer setting, is built and waits for a test on the DJ Mac. Then Stage 5.
 
 ## Goal
 
@@ -277,14 +277,21 @@ Going live also works from the app.
 
 ### Stage 4b: desk mode and buffer size
 
-Ross asked for both on 22 December 2026. Not started.
+**Built and checked** on this Mac on 23 December 2026, on silent 32- and 64-channel devices that loop outputs back to inputs: the right channels, no leak between left and right, no feedback, a missing interface, a missing pair, and a return with nothing on it. Tapped music went out and back for 20 seconds without a break. See [ADR 0284](../../docs/adrs/0284-hardware-mixer-mode-and-tap-device.md).
+
+**Found on the way:** sharing a device with the tap added a real 43 ms to the mic, so the delays estimated below were wrong until the tap got its own device. They now hold.
+
+**Changed from the design:** in desk mode the engine follows the interface's sample rate instead of warning and changing it. The app warns when the Mac's sound output has enough channels to make music quieter.
+
+**Left before this stage is done:** the show on the DJ Mac described at the end of this stage; 64 samples for 3 hours; and hearing the shorter delay in headphones.
 
 #### The DJ Mac's setup
 
 - One interface, an Antelope Orion 32, with a Core Audio driver and its own hardware clock.
 - Ducked music goes out to a hardware mixer (the desk) as a stereo pair. The desk adds the mics, and its whole mix comes back into the Orion and goes to the broadcast.
 - The mics also reach the Mac on separate outputs from the desk. They only trigger ducking. Nobody hears them through software.
-- macOS version not known yet. Ross will check; the Mac is at another location. Simple mode needs 14.2.
+- macOS 15.8.3. The Orion usually runs at 48 kHz.
+- Music goes out on 1 and 2, mirrored to 19 and 20. 19 and 20 are normalled to the 2-track input of the mixer, a Neve 8816. The inputs for the mixer's mix and the mics are still to be noted.
 
 #### Desk mode
 
@@ -415,4 +422,4 @@ Write these when Stage 0 is finished, before Stage 1. Take the next free ADR num
 
 1. The Scarlett 4i4 plugged into this Mac for S1 and S6, plus a cable for the delay test.
 2. A 3-hour window on this Mac for S1, with nothing else using its audio.
-3. From the DJ Mac: its macOS version, the Orion's sample rate, and which Orion channels carry music out, the desk's mix back, and each mic. The build can start without these.
+3. From the DJ Mac: which Orion inputs carry the desk's mix and each mic.

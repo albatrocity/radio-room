@@ -8,6 +8,7 @@
 #import <CoreAudio/CoreAudio.h>
 #import <Foundation/Foundation.h>
 #import <libproc.h>
+#import <stdatomic.h>
 #import <stdio.h>
 #import <string.h>
 
@@ -238,6 +239,43 @@ int lr_device_is_running(uint32_t device_id) {
     return running ? 1 : 0;
 }
 
+static uint32_t get_u32(AudioObjectID object, AudioObjectPropertySelector selector, AudioObjectPropertyScope scope) {
+    AudioObjectPropertyAddress a = addr(selector);
+    a.mScope = scope;
+    UInt32 value = 0;
+    UInt32 size = sizeof(value);
+    return AudioObjectGetPropertyData(object, &a, 0, NULL, &size, &value) == noErr ? value : 0;
+}
+
+uint32_t lr_buffer_frames(uint32_t device_id) {
+    return get_u32(device_id, kAudioDevicePropertyBufferFrameSize, kAudioObjectPropertyScopeGlobal);
+}
+
+uint32_t lr_latency_frames(uint32_t device_id, int input) {
+    AudioObjectPropertyScope scope = input ? kAudioObjectPropertyScopeInput : kAudioObjectPropertyScopeOutput;
+    uint32_t frames = get_u32(device_id, kAudioDevicePropertyLatency, scope)
+        + get_u32(device_id, kAudioDevicePropertySafetyOffset, scope);
+    AudioObjectPropertyAddress a = addr(kAudioDevicePropertyStreams);
+    a.mScope = scope;
+    UInt32 size = 0;
+    if (AudioObjectGetPropertyDataSize(device_id, &a, 0, NULL, &size) != noErr || size == 0) return frames;
+    AudioStreamID *streams = (AudioStreamID *)malloc(size);
+    if (!streams) return frames;
+    if (AudioObjectGetPropertyData(device_id, &a, 0, NULL, &size, streams) == noErr && size > 0) {
+        // The output device's streams come first and the mic's last.
+        AudioStreamID stream = streams[input ? size / sizeof(AudioStreamID) - 1 : 0];
+        frames += get_u32(stream, kAudioStreamPropertyLatency, kAudioObjectPropertyScopeGlobal);
+    }
+    free(streams);
+    return frames;
+}
+
+static _Atomic uint32_t dropouts;
+
+uint32_t lr_dropouts(void) {
+    return atomic_load_explicit(&dropouts, memory_order_relaxed);
+}
+
 void lr_request_mic_access(void) {
     [AVCaptureDevice requestAccessForMediaType:AVMediaTypeAudio completionHandler:^(BOOL granted) {
         (void)granted;
@@ -251,6 +289,8 @@ int lr_mic_permission(void) {
 typedef struct {
     lr_audio_cb cb;
     void *ctx;
+    /// Where the next block should start. 0 before the first.
+    double next_sample;
 } lr_ioproc_box;
 
 /// Frames every buffer can supply, so the mixer never reads past the shortest one.
@@ -272,7 +312,6 @@ static OSStatus lr_ioproc(
     (void)device;
     (void)now;
     (void)input_time;
-    (void)output_time;
     lr_ioproc_box *box = (lr_ioproc_box *)client;
     const float *in_data[LR_MAX_BUFS];
     uint32_t in_ch[LR_MAX_BUFS];
@@ -298,6 +337,13 @@ static OSStatus lr_ioproc(
             frames = shared_frames(frames, b);
             in_n++;
         }
+    }
+    if (box && output_time && (output_time->mFlags & kAudioTimeStampSampleTimeValid) && frames != UINT32_MAX) {
+        // A callback that ran late makes Core Audio skip ahead.
+        if (box->next_sample > 0 && output_time->mSampleTime > box->next_sample + 0.5) {
+            atomic_fetch_add_explicit(&dropouts, 1, memory_order_relaxed);
+        }
+        box->next_sample = output_time->mSampleTime + frames;
     }
     if (box && box->cb && frames != UINT32_MAX) {
         box->cb(box->ctx, in_data, in_ch, in_n, out_data, out_ch, out_n, frames);

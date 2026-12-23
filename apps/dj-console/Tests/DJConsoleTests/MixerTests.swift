@@ -21,6 +21,7 @@ private final class FakeEngine: URLProtocol {
         state = [
             "running": true, "fault": NSNull(), "monitorDevice": "Speakers", "micDevice": "Scarlett",
             "micPermission": "allowed", "micChannels": 4, "sampleRate": 48000.0, "tappedProcesses": 1,
+            "bufferFrames": 128, "desk": false, "deskInterface": "", "deskOutput": 1, "deskReturn": 0, "playerChannels": 2,
             "programmeSilent": false, "monitor": "", "mic": "scarlett", "programmeGain": 1.0, "strips": strips,
             "clips": ["speech", "ducked", "dry"].reduce(into: [String: Any]()) {
                 $0[$1] = ["gain": 1.0, "duckAudio": $1 != "dry", "state": "playing", "problem": NSNull()] as [String: Any]
@@ -204,6 +205,45 @@ final class MixerTests: XCTestCase {
             ["headphones", "mic", "music", "recording"]
         )
         XCTAssertEqual(BuiltInAudioBackend.health(nil, recordingSpace: nil).map(\.ok), [false])
+    }
+
+    func testAMicAndTheHardwareMixersReturnCannotShareAnInput() async throws {
+        let mixer = await openMixer()
+        XCTAssertFalse(mixer.usesDesk)
+        XCTAssertTrue(mixer.usesMacSpeakers)
+        mixer.setDesk(true)
+        mixer.setDeskInterface("scarlett")
+        XCTAssertFalse(mixer.usesMacSpeakers)
+        XCTAssertEqual(mixer.deskInterfaces.map(\.uid), ["scarlett"], "speakers have no way back")
+        XCTAssertEqual(mixer.deskOutputs, [1, 3])
+        XCTAssertEqual(mixer.deskReturns, [3], "mic 1 is on the first pair")
+        mixer.setDeskReturn(3)
+        mixer.addMic()
+        XCTAssertEqual(mixer.mics.map(\.strip.input), [1, 2])
+        XCTAssertNil(mixer.nextInput, "3 and 4 carry the mix")
+        try await settle { FakeEngine.state["deskReturn"] as? Int == 3 && FakeEngine.state["desk"] as? Bool == true }
+    }
+
+    func testAHardwareMixerThatSendsNothingBackFailsItsCheck() async {
+        var status = (await openMixer()).status!
+        status.desk = true
+        XCTAssertTrue(BuiltInAudioBackend.health(status, recordingSpace: 9000).allSatisfy(\.ok))
+        status.deskSilent = true
+        XCTAssertEqual(BuiltInAudioBackend.health(status, recordingSpace: 9000).filter { !$0.ok }.map(\.id), ["desk"])
+    }
+
+    func testMusicLossFollowsTheOutputsChannels() async {
+        let mixer = await openMixer()
+        XCTAssertNil(mixer.musicLossDb)
+        FakeEngine.state["playerChannels"] = 16
+        await mixer.refresh()
+        XCTAssertEqual(mixer.musicLossDb ?? 0, 18, accuracy: 0.1)
+    }
+
+    func testPairsOfChannels() {
+        XCTAssertEqual(MixerModel.pairs(1), [])
+        XCTAssertEqual(MixerModel.pairs(5), [1, 3])
+        XCTAssertEqual(MixerModel.pairs(32).last, 31)
     }
 
     func testRecordingStartsStopsAndSaysWhyItCannot() async {

@@ -451,7 +451,7 @@ fn silence_is_noticed() {
     let mut check = |seconds, air, mic: Option<f32>| {
         let mut mics = [None; MAX_STRIPS];
         mics[1] = mic.map(|level| (2, level));
-        silence.check(at(seconds), &TIMING, air, mics).len()
+        silence.check(at(seconds), &TIMING, air, false, mics).len()
     };
     assert_eq!(check(14, -120.0, None), 0);
     assert_eq!(check(16, -120.0, None), 1, "the mix");

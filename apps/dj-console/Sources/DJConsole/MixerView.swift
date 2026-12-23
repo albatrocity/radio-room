@@ -27,11 +27,21 @@ struct MixerView: View {
         Form {
             if !mixer.error.isEmpty { Section { Warning(mixer.error) } }
             if let broadcast = status.broadcast { OnAirSection(mixer: mixer, broadcast: broadcast) }
-            Section("Listening") { listening(status) }
+            Section { listening(status) } header: {
+                Text(mixer.usesDesk ? "Hardware Mixer" : "Listening")
+            } footer: {
+                if mixer.routingIsFixed {
+                    Footnote("These stay as they are while you are on air or recording.")
+                } else if mixer.usesDesk {
+                    Footnote("Music, speech, voicemail, and themes go out to the mixer. Only what comes back is broadcast and recorded. Listen on the mixer.")
+                }
+            }
             Section { mics(status) } header: {
                 Text("Mics")
             } footer: {
-                if !mixer.mics.isEmpty {
+                if mixer.usesDesk {
+                    Footnote("Add the inputs that carry each mic from the hardware mixer. They only duck the music, and are not heard twice.")
+                } else if !mixer.mics.isEmpty {
                     Footnote("Turn off Hear Myself if your interface already plays your mic in your headphones.")
                 }
             }
@@ -106,6 +116,59 @@ struct MixerView: View {
 
     @ViewBuilder
     private func listening(_ status: EngineStatus) -> some View {
+        if status.desk != nil {
+            Toggle("Use a hardware mixer", isOn: Binding(get: { mixer.usesDesk }, set: { mixer.setDesk($0) }))
+                .disabled(mixer.routingIsFixed)
+        }
+        if mixer.usesDesk { desk(status) } else { headphones(status) }
+        buffer(status)
+    }
+
+    @ViewBuilder
+    private func desk(_ status: EngineStatus) -> some View {
+        Group {
+            DevicePicker(
+                title: "Interface", chosen: status.deskInterface ?? "", devices: mixer.deskInterfaces,
+                none: "Choose…", choose: mixer.setDeskInterface
+            )
+            PairPicker(title: "Music goes out on", kind: "Outputs", first: status.deskOutput ?? 1, pairs: mixer.deskOutputs, choose: mixer.setDeskOutput)
+            PairPicker(title: "Mix comes back on", kind: "Inputs", first: status.deskReturn ?? 0, pairs: mixer.deskReturns, choose: mixer.setDeskReturn)
+        }
+        .disabled(mixer.routingIsFixed)
+        if let fault = status.fault {
+            Warning(fault)
+        } else if status.deskSilent == true {
+            Warning("Music is going out, but nothing is coming back. Check the mixer's levels and the inputs chosen here.")
+        }
+        LevelRow(title: "Mix coming back", levels: mixer.levels, value: \.airDb)
+    }
+
+    @ViewBuilder
+    private func buffer(_ status: EngineStatus) -> some View {
+        if let frames = status.bufferFrames {
+            Picker("Buffer", selection: Binding(get: { frames }, set: { mixer.setBuffer($0) })) {
+                ForEach(MixerModel.bufferSizes, id: \.self) { Text("\($0) samples").tag($0) }
+            }
+            .disabled(mixer.routingIsFixed)
+            .help("Smaller means less delay, and more risk of dropouts")
+            if status.running, let ms = status.latencyMs {
+                LabeledContent(
+                    mixer.usesDesk ? "Delay through the Mac" : "Delay in headphones",
+                    value: String(format: "About %.1f ms", ms)
+                )
+                .help("What macOS reports for these devices")
+            }
+            if status.running, let used = status.bufferInUse, used > 0, used != frames {
+                Text("This device is using \(used) samples.").foregroundStyle(.secondary)
+            }
+            if let dropouts = status.dropouts, dropouts > 0 {
+                Warning("\(dropouts) \(dropouts == 1 ? "dropout" : "dropouts") since the devices opened. Choose a larger buffer if this keeps rising.")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func headphones(_ status: EngineStatus) -> some View {
         DevicePicker(title: "Headphones", chosen: status.monitor, devices: mixer.outputs, choose: mixer.setMonitor)
         if let fault = status.fault {
             Warning(fault)
@@ -121,13 +184,15 @@ struct MixerView: View {
 
     @ViewBuilder
     private func mics(_ status: EngineStatus) -> some View {
-        DevicePicker(title: "Interface or mic", chosen: status.mic, devices: mixer.inputs, choose: mixer.setMic)
+        if !mixer.usesDesk {
+            DevicePicker(title: "Interface or mic", chosen: status.mic, devices: mixer.inputs, choose: mixer.setMic)
+        }
         if status.micPermission == .denied {
             Warning("Listening Room may not use the microphone.")
             if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone") {
                 Link("Open Privacy Settings…", destination: url)
             }
-        } else if !mixer.mics.isEmpty, status.running, status.micDevice == nil, status.micPermission == .allowed {
+        } else if !mixer.usesDesk, !mixer.mics.isEmpty, status.running, status.micDevice == nil, status.micPermission == .allowed {
             Warning("The chosen mic is not connected.")
         }
         ForEach(mixer.mics, id: \.id) { mic in
@@ -174,6 +239,12 @@ struct MixerView: View {
         GainSlider(title: "Level", gain: status.programmeGain, change: mixer.setMusicGain)
         LevelRow(title: "Players", levels: mixer.levels, value: \.programmeDb)
         LevelRow(title: "Ducked by", levels: mixer.levels, value: \.gainReductionDb, isReduction: true)
+        if let loss = mixer.musicLossDb, let channels = status.playerChannels {
+            Warning(String(
+                format: "Music arrives %.0f dB too quiet, because the Mac's sound output has %d channels. Choose a stereo output in System Settings → Sound.",
+                loss, channels
+            ))
+        }
         if status.programmeSilent {
             Warning("A player is running but no sound arrives. Allow Listening Room under System Audio Recording.")
             if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
@@ -223,7 +294,9 @@ private struct MicStrip: View {
             LevelRow(title: "Signal", levels: mixer.levels, strip: id)
             HStack(spacing: 20) {
                 Toggle("Duck Music", isOn: Binding(get: { strip.duckAudio }, set: { mixer.setDucks(id, $0) }))
-                Toggle("Hear Myself", isOn: Binding(get: { strip.inMonitor }, set: { mixer.setHeard(id, $0) }))
+                if !mixer.usesDesk {
+                    Toggle("Hear Myself", isOn: Binding(get: { strip.inMonitor }, set: { mixer.setHeard(id, $0) }))
+                }
             }
             .toggleStyle(.checkbox)
         }
@@ -234,7 +307,7 @@ private struct MicStrip: View {
 
     /// Inputs this strip can move to. Its own stays listed even when the device is missing.
     private var inputs: [Int] {
-        let used = Set(mixer.mics.filter { $0.id != id }.map(\.strip.input))
+        let used = Set(mixer.mics.filter { $0.id != id }.map(\.strip.input)).union(mixer.returnInputs)
         return Set(1...max(mixer.micChannels, 1)).subtracting(used).union([strip.input]).sorted()
     }
 }
@@ -243,13 +316,14 @@ private struct DevicePicker: View {
     let title: String
     let chosen: String
     let devices: [EngineDevice]
+    var none = "Mac default"
     let choose: (String) -> Void
 
     private var selected: String { MixerModel.match(chosen, in: devices)?.uid ?? chosen }
 
     var body: some View {
         Picker(title, selection: Binding(get: { selected }, set: { choose($0) })) {
-            Text("Mac default").tag("")
+            Text(none).tag("")
             Divider()
             ForEach(devices) { Text($0.name).tag($0.uid) }
             // Keep the choice visible, because the engine waits for it to come back.
@@ -258,6 +332,27 @@ private struct DevicePicker: View {
             }
         }
     }
+}
+
+/// Two neighbouring channels, by the number of the first.
+private struct PairPicker: View {
+    let title: String
+    let kind: String
+    let first: Int
+    let pairs: [Int]
+    let choose: (Int) -> Void
+
+    var body: some View {
+        Picker(title, selection: Binding(get: { first }, set: { choose($0) })) {
+            // Keep the choice visible while the interface is away.
+            if !pairs.contains(first) {
+                Text(first > 0 ? label(first) : "Choose…").tag(first)
+            }
+            ForEach(pairs, id: \.self) { Text(label($0)).tag($0) }
+        }
+    }
+
+    private func label(_ first: Int) -> String { "\(kind) \(first) and \(first + 1)" }
 }
 
 private struct GainSlider: View {

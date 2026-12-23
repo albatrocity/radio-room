@@ -69,6 +69,25 @@ struct EngineStatus: Decodable, Equatable {
     var mic: String
     var programmeGain: Double
     var strips: [Strip]
+    /// The rest is nil from an engine that is older than this app.
+    /// Samples in one audio block, as chosen, and what the device settled on.
+    var bufferFrames: Int?
+    var bufferInUse: Int?
+    /// From a mic to the headphones. With a hardware mixer, from the music going out to it coming back.
+    var latencyMs: Double?
+    /// Times audio was skipped since the devices were opened.
+    var dropouts: Int?
+    /// Outputs on the device the Mac plays through.
+    var playerChannels: Int?
+    /// A hardware mixer makes the mix that goes on air.
+    var desk: Bool?
+    var deskInterface: String?
+    /// The first of a pair of outputs, from 1.
+    var deskOutput: Int?
+    /// The first of a pair of inputs, from 1. 0 until chosen.
+    var deskReturn: Int?
+    /// Music goes out to the hardware mixer but nothing comes back.
+    var deskSilent: Bool?
     /// By player name. Nil from an engine that is older than this app.
     var clips: [String: Clip]?
     var recording: Recording

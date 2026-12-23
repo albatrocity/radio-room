@@ -8,6 +8,7 @@ mod host;
 mod http;
 mod live;
 mod mixer;
+mod music;
 mod recorder;
 mod settings;
 mod station;

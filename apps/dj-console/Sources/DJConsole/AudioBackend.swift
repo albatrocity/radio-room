@@ -176,7 +176,13 @@ final class BuiltInAudioBackend: AudioBackend {
             return [HealthItem(id: "engine", label: "Mixer", ok: false, detail: "Not running. Start it on the Mixer page")]
         }
         var items = [HealthItem(id: "engine", label: "Mixer", ok: status.running, detail: status.running ? "Running" : status.fault ?? "Starting…")]
-        if status.running {
+        if status.running, status.desk == true {
+            let silent = status.deskSilent == true ? "Music goes out but nothing comes back" : nil
+            let problem = status.fault ?? silent
+            items.append(HealthItem(
+                id: "desk", label: "Hardware mixer", ok: problem == nil, detail: problem ?? status.monitorDevice ?? "Connected"
+            ))
+        } else if status.running {
             items.append(HealthItem(
                 id: "headphones", label: "Headphones", ok: status.monitorDevice != nil,
                 detail: status.monitorDevice ?? "Not connected"

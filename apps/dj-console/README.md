@@ -66,6 +66,10 @@ New mics start muted. Choose your headphones before turning one on, because an o
 
 Recordings go to `~/Music/Listening Room` unless you choose another folder on the Mixer page. They are CAF files, which QuickTime Player opens. An hour takes about 1 GB. A red timer in the toolbar shows on every page while recording.
 
+**Hardware mixer.** Turn on **Use a hardware mixer** on the Mixer page if a desk makes your mix. Choose the interface, the outputs that carry music to the desk, and the inputs its mix comes back on. Only that mix is broadcast and recorded. Add each mic's input to duck the music. Listen on the desk. Keep the Mac's own sound output (System Settings → Sound) on a stereo device, or music arrives too quiet ([ADR 0284](../../docs/adrs/0284-hardware-mixer-mode-and-tap-device.md)).
+
+**Delay.** A smaller **Buffer** lets you hear yourself sooner, and risks dropouts. The page shows the delay and counts dropouts.
+
 To go on air, choose **Set Up…** under On Air on the Mixer page and enter the Shoutcast server, port, and source password from Audio Hijack. The password is kept in this Mac's Keychain. **Go Live** then connects and starts a recording ([ADR 0283](../../docs/adrs/0283-going-live-from-the-audio-engine.md)).
 
 - If someone is already on air on the station, the app asks before it tries.

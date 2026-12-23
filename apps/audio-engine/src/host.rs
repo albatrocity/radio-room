@@ -9,12 +9,13 @@ use crate::clips::{ClipFeed, Clips, Frame, PLAYERS};
 use crate::hal::{self, Aggregate, Device, Io, MicPermission, Tap};
 use crate::live::Live;
 use crate::mixer::{Mixer, MixerParams, SharedMeters, ENGINE_RATE, MAX_STRIPS};
+use crate::music::{self, MusicIn, MusicOut};
 use crate::recorder::Recorder;
 use crate::settings::{Controls, Settings};
 use arc_swap::ArcSwap;
 use serde::Serialize;
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -26,7 +27,8 @@ const RETRY: Duration = Duration::from_secs(1);
 const STALLED: Duration = Duration::from_secs(2);
 /// A player that is running but has sent nothing for this long.
 const SILENT: Duration = Duration::from_secs(5);
-const BUFFER_FRAMES: u32 = 128;
+/// Music above this should come back from a hardware mixer.
+const QUIET_DB: f32 = -60.0;
 
 /// The players Bridge started.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -51,6 +53,17 @@ pub struct HostStatus {
     pub tapped_processes: usize,
     /// A player is running but nothing is arriving from it.
     pub programme_silent: bool,
+    /// Music is going out to the hardware mixer but nothing has come back.
+    pub desk_silent: bool,
+    /// What the devices are using, which may not be the size that was chosen.
+    pub buffer_in_use: u32,
+    /// From a mic to the headphones, as macOS reports it. With a hardware mixer, from the music
+    /// going out to it coming back.
+    pub latency_ms: f64,
+    /// Times audio was skipped since the devices were opened.
+    pub dropouts: u32,
+    /// Outputs on the device the Mac plays through. macOS makes captured music quieter by half this.
+    pub player_channels: usize,
 }
 
 impl Default for HostStatus {
@@ -65,6 +78,11 @@ impl Default for HostStatus {
             sample_rate: 0.0,
             tapped_processes: 0,
             programme_silent: false,
+            desk_silent: false,
+            buffer_in_use: 0,
+            latency_ms: 0.0,
+            dropouts: 0,
+            player_channels: 0,
         }
     }
 }
@@ -76,14 +94,35 @@ struct Plan {
     /// False when the chosen monitor is missing and `output` only supplies the clock.
     audible: bool,
     mic: Option<Device>,
+    desk: Option<Desk>,
+    buffer_frames: u32,
+}
+
+/// Channels to and from a hardware mixer, counted from 0.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Desk {
+    output: usize,
+    /// None until one is chosen.
+    back: Option<usize>,
 }
 
 impl Plan {
     fn new(settings: &Settings, devices: &[Device], defaults: [Option<&str>; 2]) -> Option<Self> {
         let [default_out, default_in] = defaults;
-        let monitor = find(devices, &settings.monitor, default_out, |d| {
-            d.output_channels > 0
+        let desk = settings.desk.then(|| Desk {
+            output: (settings.desk_output as usize).saturating_sub(1),
+            back: (settings.desk_return as usize).checked_sub(1),
         });
+        let monitor = if desk.is_some() {
+            // Never the Mac's default: music would go somewhere nobody chose.
+            find(devices, &settings.desk_interface, None, |d| {
+                d.output_channels > 0 && d.input_channels > 0
+            })
+        } else {
+            find(devices, &settings.monitor, default_out, |d| {
+                d.output_channels > 0
+            })
+        };
         // Without the chosen monitor the mix must go on, but it must not come out of the speakers
         // beside an open mic.
         let (output, audible) = match monitor {
@@ -94,15 +133,44 @@ impl Plan {
                 (clock, false)
             }
         };
-        let mic = settings
-            .wants_mic()
-            .then(|| find(devices, &settings.mic, default_in, |d| d.input_channels > 0))
-            .flatten();
+        let mic = if desk.is_some() {
+            // One interface, one clock.
+            monitor
+        } else {
+            settings
+                .wants_mic()
+                .then(|| find(devices, &settings.mic, default_in, |d| d.input_channels > 0))
+                .flatten()
+        };
         Some(Self {
             output: output.clone(),
             audible,
             mic: mic.cloned(),
+            desk,
+            buffer_frames: settings.buffer_frames,
         })
+    }
+
+    /// What keeps a hardware mixer from working, though the devices opened.
+    fn desk_problem(&self) -> Option<String> {
+        let desk = self.desk?;
+        if !self.audible {
+            return Some("The hardware mixer's interface is not connected".into());
+        }
+        let (outputs, inputs) = (self.output.output_channels, self.output.mic_channels());
+        let pair = |first: usize| format!("{} and {}", first + 1, first + 2);
+        match desk.back {
+            _ if desk.output + 2 > outputs => Some(format!(
+                "{} has no outputs {}",
+                self.output.name,
+                pair(desk.output)
+            )),
+            None => Some("Choose the inputs that the hardware mixer comes back on".into()),
+            Some(back) if back + 2 > inputs => {
+                Some(format!("{} has no inputs {}", self.output.name, pair(back)))
+            }
+            Some(_) => None,
+        }
     }
 
     /// Input channels that come before the mic's in the combined device.
@@ -164,13 +232,16 @@ struct CallbackState {
     mixer: Mixer,
     params: Arc<Live<MixerParams>>,
     clips: ClipFeed,
+    music: MusicIn,
     meters: Arc<SharedMeters>,
-    heard: Arc<AtomicBool>,
     air: AirFeed<2>,
     audible: bool,
     mic_offset: usize,
     mic_channels: usize,
     output_channels: usize,
+    /// The first of the two channels played on.
+    first_output: usize,
+    desk: Option<Desk>,
 }
 
 /// One channel inside a set of interleaved buffers.
@@ -240,27 +311,10 @@ unsafe extern "C" fn audio_cb(
     let params = state.params.load();
     let in_bufs = in_bufs as usize;
 
-    // The tap is the last input buffer. Everything before it belongs to the devices.
-    let device_bufs = in_bufs.saturating_sub(1);
-    let tap = |ch: usize| {
-        (in_bufs > 0)
-            .then(|| {
-                input(
-                    in_data.add(device_bufs),
-                    in_channels.add(device_bufs),
-                    1,
-                    ch,
-                )
-            })
-            .flatten()
-    };
-    let tap_l = tap(0);
-    let tap_r = tap(1).or(tap_l);
-
     let mut mics = [None; MAX_STRIPS];
     for (mic, strip) in mics.iter_mut().zip(&params.strips) {
         if let Some(ch) = strip.input.filter(|ch| *ch < state.mic_channels) {
-            *mic = input(in_data, in_channels, device_bufs, state.mic_offset + ch);
+            *mic = input(in_data, in_channels, in_bufs, state.mic_offset + ch);
         }
     }
 
@@ -270,28 +324,40 @@ unsafe extern "C" fn audio_cb(
             .then(|| output(out_data, out_channels, out_bufs as usize, ch))
             .flatten()
     };
-    let out_l = out(0);
-    let out_r = out(1);
+    let out_l = out(state.first_output);
+    let out_r = out(state.first_output + 1);
+
+    // Silence when the pair is missing. The engine's own mix must not go to air instead.
+    let desk = state.desk.map(|desk| {
+        let back = |side: usize| {
+            desk.back
+                .map(|first| first + side)
+                .filter(|ch| *ch < state.mic_channels)
+                .and_then(|ch| input(in_data, in_channels, in_bufs, state.mic_offset + ch))
+        };
+        [back(0), back(1)]
+    });
 
     state.mixer.begin_block(&params);
     let read = |c: Option<Channel<*const f32>>, i: usize| match c {
         Some(c) => *c.data.add(i * c.stride),
         None => 0.0,
     };
-    let mut loudest = 0.0f32;
+    let music = &mut state.music;
+    music.begin_block(frames as usize);
     let mixer = &mut state.mixer;
     let meters = &state.meters;
     let air = &mut state.air;
     let mix = |next_clips: &mut dyn FnMut() -> [Frame; PLAYERS.len()]| {
         air.write(frames as usize, |i| {
-            let (l, r) = (read(tap_l, i), read(tap_r, i));
-            loudest = loudest.max(l.abs()).max(r.abs());
+            let [l, r] = music.next_frame();
             let mut voices = [0.0f32; MAX_STRIPS];
             for (voice, mic) in voices.iter_mut().zip(mics) {
                 *voice = read(mic, i);
             }
+            let desk = desk.map(|pair| pair.map(|side| read(side, i)));
             let (l, r, air_l, air_r) =
-                mixer.process_frame(l, r, &voices, &next_clips(), &params, Some(meters));
+                mixer.process_frame(l, r, &voices, &next_clips(), desk, &params, Some(meters));
             match (out_l, out_r) {
                 (Some(left), Some(right)) => {
                     *left.data.add(i * left.stride) = l;
@@ -304,10 +370,49 @@ unsafe extern "C" fn audio_cb(
         });
     };
     state.clips.block(frames as usize, mix);
+    state.meters.io_cycles.fetch_add(1, Ordering::Relaxed);
+}
+
+struct TapState {
+    music: MusicOut,
+    /// Something other than silence arrived.
+    heard: Arc<AtomicBool>,
+    cycles: Arc<AtomicU32>,
+}
+
+/// Realtime, on the tap's own device. Passes the players' sound to `audio_cb`.
+#[allow(clippy::too_many_arguments)]
+unsafe extern "C" fn tap_cb(
+    ctx: *mut c_void,
+    in_data: *const *const f32,
+    in_channels: *const u32,
+    in_bufs: u32,
+    _out_data: *const *mut f32,
+    _out_channels: *const u32,
+    _out_bufs: u32,
+    frames: u32,
+) {
+    let state = &mut *ctx.cast::<TapState>();
+    state.cycles.fetch_add(1, Ordering::Relaxed);
+    // The tap is the last buffer. Any before it are the output device's own inputs.
+    let Some(last) = (in_bufs as usize).checked_sub(1) else {
+        return;
+    };
+    let side = |ch: usize| input(in_data.add(last), in_channels.add(last), 1, ch);
+    let Some(left) = side(0) else { return };
+    let right = side(1).unwrap_or(left);
+    let mut loudest = 0.0f32;
+    state.music.write(frames as usize, |i| {
+        let frame = [
+            *left.data.add(i * left.stride),
+            *right.data.add(i * right.stride),
+        ];
+        loudest = loudest.max(frame[0].abs()).max(frame[1].abs());
+        frame
+    });
     if loudest > 0.0 {
         state.heard.store(true, Ordering::Relaxed);
     }
-    state.meters.io_cycles.fetch_add(1, Ordering::Relaxed);
 }
 
 /// The running devices. The tap lives outside, so the players stay captured across a rebuild.
@@ -316,7 +421,10 @@ struct Graph {
     /// False when the mic would not open.
     with_mic: bool,
     rate: f64,
+    /// The count when these devices opened.
+    dropouts: u32,
     io: Io<CallbackState>,
+    tap_io: Io<TapState>,
 }
 
 impl Graph {
@@ -373,7 +481,12 @@ pub fn start(
                 fault: None,
                 cycles: 0,
                 moved: Instant::now(),
+                tap_cycles: Arc::default(),
+                tap_seen: 0,
+                tap_moved: Instant::now(),
                 silent_since: None,
+                desk_quiet_since: None,
+                player_channels: 0,
                 tap_retried: false,
             };
             host.run(&stopping);
@@ -403,7 +516,14 @@ struct Host {
     fault: Option<String>,
     cycles: u32,
     moved: Instant,
+    /// The same for the tap's device.
+    tap_cycles: Arc<AtomicU32>,
+    tap_seen: u32,
+    tap_moved: Instant,
     silent_since: Option<Instant>,
+    /// Since when music has gone out to a hardware mixer without coming back.
+    desk_quiet_since: Option<Instant>,
+    player_channels: usize,
     tap_retried: bool,
 }
 
@@ -419,13 +539,15 @@ impl Host {
     fn tick(&mut self) {
         let (processes, playing) = players(&self.targets.load());
         let devices = hal::list_devices();
+        let default_out = hal::default_uid(false);
+        self.player_channels = devices
+            .iter()
+            .find(|d| Some(&d.uid) == default_out.as_ref())
+            .map_or(0, |d| d.output_channels);
         let plan = Plan::new(
             &self.controls.settings(),
             &devices,
-            [
-                hal::default_uid(false).as_deref(),
-                hal::default_uid(true).as_deref(),
-            ],
+            [default_out.as_deref(), hal::default_uid(true).as_deref()],
         );
 
         // A device opened before the co-host clicks Allow stays silent until it is opened again.
@@ -435,6 +557,7 @@ impl Host {
             self.graph = None;
         }
         self.check_silence(playing);
+        self.check_desk();
         if self.is_stale(plan.as_ref()) {
             self.graph = None;
         }
@@ -442,7 +565,10 @@ impl Host {
         let fault = match plan {
             None => Some("this Mac has no audio output".to_string()),
             Some(_) if self.graph.is_none() && Instant::now() < self.next_try => self.fault.clone(),
-            Some(plan) => self.keep_up(&plan, processes).err(),
+            Some(plan) => self
+                .keep_up(&plan, processes)
+                .err()
+                .or_else(|| plan.desk_problem()),
         };
         if fault != self.fault {
             match &fault {
@@ -485,7 +611,8 @@ impl Host {
             return Ok(());
         }
         let mut graph = self.open(plan, true);
-        if let (Err(e), Some(mic)) = (&graph, &plan.mic) {
+        let separate_mic = plan.mic.as_ref().filter(|_| plan.desk.is_none());
+        if let (Err(e), Some(mic)) = (&graph, separate_mic) {
             // A mic that will not open must not take the music with it. It is tried again when the
             // devices change, not over and over while music plays.
             warn!(mic = %mic.name, "opening without the mic: {e}");
@@ -500,6 +627,7 @@ impl Host {
             "audio devices opened"
         );
         self.moved = Instant::now();
+        self.tap_moved = self.moved;
         self.graph = Some(graph);
         Ok(())
     }
@@ -514,11 +642,18 @@ impl Host {
             self.cycles = cycles;
             self.moved = Instant::now();
         }
-        if self.moved.elapsed() > STALLED {
+        let cycles = self.tap_cycles.load(Ordering::Relaxed);
+        if cycles != self.tap_seen {
+            self.tap_seen = cycles;
+            self.tap_moved = Instant::now();
+        }
+        if self.moved.elapsed().max(self.tap_moved.elapsed()) > STALLED {
             warn!("audio stopped moving; reopening the devices");
             return true;
         }
-        plan != Some(&graph.plan) || graph.io.device.rate() != graph.rate
+        plan != Some(&graph.plan)
+            || graph.io.device.rate() != graph.rate
+            || graph.tap_io.device.rate() != graph.rate
     }
 
     /// macOS can hand over a tap that only ever returns silence, without an error, when permission is
@@ -540,14 +675,29 @@ impl Host {
         }
     }
 
+    /// Music that goes out to a hardware mixer and does not come back means a wrong channel or a fader
+    /// that is down. The meters fall slowly, so a gap in a song does not count.
+    fn check_desk(&mut self) {
+        let levels = self.meters.snapshot();
+        let quiet = self.graph.as_ref().is_some_and(|g| g.plan.desk.is_some())
+            && levels.programme_db > QUIET_DB
+            && levels.mix_db <= QUIET_DB;
+        self.desk_quiet_since = quiet.then(|| self.desk_quiet_since.unwrap_or_else(Instant::now));
+    }
+
     fn open(&self, plan: &Plan, with_mic: bool) -> Result<Graph, String> {
         let tap = self.tap.as_ref().ok_or("there is no process tap")?;
         let mic = plan.mic.as_ref().filter(|_| with_mic);
         let mic_uid = mic.map(|m| m.uid.as_str());
-        let device = Aggregate::new(&plan.output.uid, mic_uid, tap)?;
-        // The new device needs a moment before it takes settings.
+        let device = Aggregate::with_mic(&plan.output.uid, mic_uid)?;
+        let tap_device = Aggregate::with_tap(&plan.output.uid, tap)?;
+        // New devices need a moment before they take settings.
         thread::sleep(TICK);
-        if device.rate() != ENGINE_RATE as f64 && device.set_rate(ENGINE_RATE as f64) {
+        // With a hardware mixer the interface's clock may drive other gear, so its rate is left alone.
+        if plan.desk.is_none()
+            && device.rate() != ENGINE_RATE as f64
+            && device.set_rate(ENGINE_RATE as f64)
+        {
             wait_for(|| device.rate() == ENGINE_RATE as f64);
         }
         // Some devices, such as Bluetooth headphones, cannot run at 48 kHz. The mixer follows them.
@@ -555,29 +705,49 @@ impl Host {
         if rate <= 0.0 {
             return Err("the audio device reports no sample rate".into());
         }
-        device.set_buffer_frames(BUFFER_FRAMES);
+        device.set_buffer_frames(plan.buffer_frames);
+        // Both devices follow the output's clock, so music keeps pace without being resampled.
+        if tap_device.rate() != rate && tap_device.set_rate(rate) {
+            wait_for(|| tap_device.rate() == rate);
+        }
+        if tap_device.rate() != rate {
+            return Err("the music arrives at another sample rate".into());
+        }
+        tap_device.set_buffer_frames(music::TAP_FRAMES);
+        let (music_out, music_in) = music::ring();
+        let tap_state = TapState {
+            music: music_out,
+            heard: self.heard.clone(),
+            cycles: self.tap_cycles.clone(),
+        };
         let state = CallbackState {
             mixer: Mixer::new(rate as f32),
             params: self.controls.params.clone(),
             clips: ClipFeed::new(self.clips.clone(), rate),
+            music: music_in,
             meters: self.meters.clone(),
-            heard: self.heard.clone(),
             air: AirFeed([self.recorder.feed(rate), self.broadcaster.feed(rate)]),
             audible: plan.audible,
             mic_offset: plan.mic_offset(),
             mic_channels: mic.map_or(0, Device::mic_channels),
             output_channels: plan.output.output_channels,
+            first_output: plan.desk.map_or(0, |d| d.output),
+            desk: plan.desk,
         };
         // Safety: `audio_cb` reads its context as a `CallbackState`.
         let io = unsafe { Io::start(device, audio_cb, state)? };
-        if !wait_for(|| io.device.is_running()) {
+        // Safety: `tap_cb` reads its context as a `TapState`.
+        let tap_io = unsafe { Io::start(tap_device, tap_cb, tap_state)? };
+        if !wait_for(|| io.device.is_running() && tap_io.device.is_running()) {
             return Err("the audio devices did not start".into());
         }
         Ok(Graph {
             plan: plan.clone(),
             with_mic,
             rate,
+            dropouts: hal::dropouts(),
             io,
+            tap_io,
         })
     }
 
@@ -595,6 +765,13 @@ impl Host {
             sample_rate: graph.map_or(0.0, |g| g.rate),
             tapped_processes: self.tapped.len(),
             programme_silent: self.silent_since.is_some_and(|t| t.elapsed() > SILENT),
+            desk_silent: self.desk_quiet_since.is_some_and(|t| t.elapsed() > SILENT),
+            buffer_in_use: graph.map_or(0, |g| g.io.device.buffer_frames()),
+            latency_ms: graph.map_or(0.0, |g| {
+                g.io.device.round_trip_frames() as f64 / g.rate * 1000.0
+            }),
+            dropouts: graph.map_or(0, |g| hal::dropouts().wrapping_sub(g.dropouts)),
+            player_channels: self.player_channels,
         }));
     }
 }
@@ -673,6 +850,41 @@ mod tests {
     #[test]
     fn the_scarletts_own_loopback_is_not_a_mic() {
         assert_eq!(mac()[4].mic_channels(), 4);
+    }
+
+    fn desk(interface: &str, output: u32, back: u32, devices: &[Device]) -> Plan {
+        let settings = Settings {
+            desk: true,
+            desk_interface: interface.into(),
+            desk_output: output,
+            desk_return: back,
+            ..Settings::default()
+        };
+        Plan::new(&settings, devices, [Some("speakers"), Some("macmic")]).unwrap()
+    }
+
+    #[test]
+    fn a_desk_uses_one_interface_for_everything() {
+        let mut devices = mac();
+        devices.push(device("Orion 32", "orion", 32, 32));
+        let p = desk("orion", 19, 31, &devices);
+        assert_eq!(p.mic.as_ref().unwrap().uid, "orion");
+        assert_eq!((p.audible, p.mic_offset()), (true, 0));
+        assert_eq!(p.desk_problem(), None);
+        for (output, back) in [(32, 3), (19, 32), (19, 0)] {
+            assert!(desk("orion", output, back, &devices)
+                .desk_problem()
+                .is_some());
+        }
+    }
+
+    #[test]
+    fn a_missing_desk_uses_no_other_device() {
+        for interface in ["", "orion"] {
+            let p = desk(interface, 1, 3, &mac());
+            assert!(!p.audible && p.mic.is_none() && p.desk.is_some());
+            assert!(p.desk_problem().is_some());
+        }
     }
 
     #[test]

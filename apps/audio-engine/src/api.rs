@@ -1,12 +1,12 @@
 //! Localhost control API. Every call needs the launch token.
 
-use crate::broadcast::{BroadcastRequest, BroadcastStatus, Broadcaster};
+use crate::broadcast::{BroadcastRequest, BroadcastStatus, Broadcaster, State as OnAir};
 use crate::clips::{ClipState, Clips, PlayRequest, PLAYERS};
 use crate::hal::list_devices;
 use crate::host::HostStatus;
 use crate::mixer::{SharedMeters, MAX_STRIPS};
 use crate::recorder::{Recorder, RecordingRequest, RecordingStatus};
-use crate::settings::{Controls, StripSettings};
+use crate::settings::{Controls, Settings, StripSettings};
 use arc_swap::ArcSwap;
 use axum::extract::{Path, Request, State};
 use axum::http::{header::AUTHORIZATION, HeaderMap, StatusCode};
@@ -85,6 +85,11 @@ struct StatusBody {
     monitor: String,
     mic: String,
     programme_gain: f32,
+    buffer_frames: u32,
+    desk: bool,
+    desk_interface: String,
+    desk_output: u32,
+    desk_return: u32,
     strips: Vec<StripBody>,
     clips: BTreeMap<&'static str, ClipBody>,
     io_cycles: u32,
@@ -170,6 +175,11 @@ fn status(state: &ApiState) -> StatusBody {
         monitor: settings.monitor,
         mic: settings.mic,
         programme_gain: settings.programme_gain,
+        buffer_frames: settings.buffer_frames,
+        desk: settings.desk,
+        desk_interface: settings.desk_interface,
+        desk_output: settings.desk_output,
+        desk_return: settings.desk_return,
         io_cycles: state
             .meters
             .io_cycles
@@ -210,18 +220,33 @@ struct ConfigChange {
     monitor: Option<String>,
     mic: Option<String>,
     programme_gain: Option<f32>,
+    buffer_frames: Option<u32>,
+    desk: Option<bool>,
+    desk_interface: Option<String>,
+    desk_output: Option<u32>,
+    desk_return: Option<u32>,
 }
 
-async fn put_config(
-    State(state): State<ApiState>,
-    Json(change): Json<ConfigChange>,
-) -> Json<StatusBody> {
-    state.controls.update(|s| {
+/// Answers with the new status, or 409 and the reason.
+fn update(state: &ApiState, change: impl FnOnce(&mut Settings)) -> Response {
+    let busy = state.broadcaster.status().state != OnAir::Off || state.recorder.status().active;
+    match state.controls.update(busy, change) {
+        Ok(()) => Json(status(state)).into_response(),
+        Err(why) => error(StatusCode::CONFLICT, &why),
+    }
+}
+
+async fn put_config(State(state): State<ApiState>, Json(change): Json<ConfigChange>) -> Response {
+    update(&state, |s| {
         set(&mut s.monitor, change.monitor);
         set(&mut s.mic, change.mic);
         set(&mut s.programme_gain, change.programme_gain);
-    });
-    Json(status(&state))
+        set(&mut s.buffer_frames, change.buffer_frames);
+        set(&mut s.desk, change.desk);
+        set(&mut s.desk_interface, change.desk_interface);
+        set(&mut s.desk_output, change.desk_output);
+        set(&mut s.desk_return, change.desk_return);
+    })
 }
 
 #[derive(Deserialize)]
@@ -245,7 +270,7 @@ async fn put_strip(
     if clip.is_none() && mic.is_none() {
         return error(StatusCode::NOT_FOUND, "unknown strip");
     }
-    state.controls.update(|s| {
+    update(&state, |s| {
         let strip = match (mic, clip) {
             (Some(id), _) => &mut s.strips[id],
             (None, Some(id)) => &mut s.clips[id],
@@ -259,8 +284,7 @@ async fn put_strip(
         set(&mut strip.mix_into_air, change.mix_into_air);
         set(&mut strip.duck_audio, change.duck_audio);
         set(&mut strip.in_monitor, change.in_monitor);
-    });
-    Json(status(&state)).into_response()
+    })
 }
 
 fn player(name: &str) -> Option<usize> {

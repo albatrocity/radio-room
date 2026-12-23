@@ -6,7 +6,10 @@
 extern "C" {
 #endif
 
-enum { LR_NAME_LEN = 256, LR_UID_LEN = 256, LR_MAX_DEVICES = 64, LR_MAX_PROCS = 256, LR_MAX_BUFS = 32 };
+enum { LR_NAME_LEN = 256, LR_UID_LEN = 256, LR_MAX_DEVICES = 64, LR_MAX_PROCS = 256 };
+
+/// Some drivers put every channel in its own buffer. Room for 128 channels each way, and the tap.
+enum { LR_MAX_BUFS = 136 };
 
 typedef struct {
     char name[LR_NAME_LEN];
@@ -51,6 +54,11 @@ int lr_set_buffer_frames(uint32_t device_id, uint32_t frames);
 int lr_set_nominal_rate(uint32_t device_id, double rate);
 double lr_nominal_rate(uint32_t device_id);
 int lr_device_is_running(uint32_t device_id);
+uint32_t lr_buffer_frames(uint32_t device_id);
+/// Frames of delay the device and its driver report, without the buffer.
+uint32_t lr_latency_frames(uint32_t device_id, int input);
+/// Times the callback was late and audio was skipped, since the engine started.
+uint32_t lr_dropouts(void);
 void lr_request_mic_access(void);
 /// 0 not asked yet, 1 restricted, 2 denied, 3 allowed.
 int lr_mic_permission(void);

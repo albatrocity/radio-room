@@ -11,6 +11,11 @@ use tracing::warn;
 
 /// +12 dB. The monitor is taken before the limiter, so a runaway gain would reach the headphones.
 const MAX_GAIN: f32 = 4.0;
+/// Frames in one audio callback. Smaller means less delay and more risk of dropouts.
+pub const BUFFER_SIZES: [u32; 4] = [32, 64, 128, 256];
+const DEFAULT_BUFFER: u32 = 128;
+/// More channels than any interface has.
+const MAX_CHANNEL: u32 = 512;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -48,6 +53,16 @@ pub struct Settings {
     pub strips: Vec<StripSettings>,
     /// In the order of `clips::PLAYERS`. Their `input` is not used.
     pub clips: Vec<StripSettings>,
+    pub buffer_frames: u32,
+    /// A hardware mixer makes the mix. Music goes out to it, and what comes back goes to air.
+    /// `monitor` and `mic` are kept for later but not used.
+    pub desk: bool,
+    /// The interface it is wired to, by name or UID. Everything uses this one device.
+    pub desk_interface: String,
+    /// The first of two neighbouring outputs that carry the music, counted from 1.
+    pub desk_output: u32,
+    /// The first of two neighbouring inputs its mix comes back on. 0 until chosen.
+    pub desk_return: u32,
 }
 
 fn default_clip(player: usize) -> StripSettings {
@@ -69,11 +84,44 @@ impl Default for Settings {
             programme_gain: 1.0,
             strips,
             clips: (0..PLAYERS.len()).map(default_clip).collect(),
+            buffer_frames: DEFAULT_BUFFER,
+            desk: false,
+            desk_interface: String::new(),
+            desk_output: 1,
+            desk_return: 0,
         }
     }
 }
 
 impl Settings {
+    /// Why these settings cannot be used together.
+    fn conflict(&self) -> Option<String> {
+        if !BUFFER_SIZES.contains(&self.buffer_frames) {
+            return Some(format!("the buffer can be {BUFFER_SIZES:?} samples"));
+        }
+        let back = self.desk_return;
+        // The mix would duck the music in it, over and over.
+        let mic = self
+            .strips
+            .iter()
+            .find(|s| self.desk && back > 0 && (s.input == back || s.input == back + 1))?;
+        Some(format!(
+            "Input {} cannot be both a mic and the hardware mixer's mix",
+            mic.input
+        ))
+    }
+
+    /// Anything here reopens the devices or changes what listeners hear.
+    fn routing(&self) -> (u32, bool, &str, u32, u32) {
+        (
+            self.buffer_frames,
+            self.desk,
+            &self.desk_interface,
+            self.desk_output,
+            self.desk_return,
+        )
+    }
+
     fn sanitize(&mut self) {
         self.strips.resize(MAX_STRIPS, StripSettings::default());
         self.programme_gain = clamp_gain(self.programme_gain);
@@ -82,7 +130,10 @@ impl Settings {
             .extend((self.clips.len()..PLAYERS.len()).map(default_clip));
         for strip in self.strips.iter_mut().chain(&mut self.clips) {
             strip.gain = clamp_gain(strip.gain);
+            strip.input = strip.input.min(MAX_CHANNEL);
         }
+        self.desk_output = self.desk_output.clamp(1, MAX_CHANNEL);
+        self.desk_return = self.desk_return.min(MAX_CHANNEL);
     }
 
     pub fn wants_mic(&self) -> bool {
@@ -128,6 +179,11 @@ impl Controls {
     pub fn load(file: Option<PathBuf>) -> Self {
         let mut settings = file.as_deref().and_then(read).unwrap_or_default();
         settings.sanitize();
+        if let Some(why) = settings.conflict() {
+            warn!("{why}; using the default buffer and no hardware mixer");
+            settings.buffer_frames = DEFAULT_BUFFER;
+            settings.desk = false;
+        }
         Self {
             params: Arc::new(Live::new(settings.mixer_params())),
             settings: Mutex::new(settings),
@@ -139,13 +195,20 @@ impl Controls {
         self.settings.lock().unwrap().clone()
     }
 
-    pub fn update(&self, change: impl FnOnce(&mut Settings)) {
+    /// `busy` is true while on air or recording, when the routing must stay as it is.
+    pub fn update(&self, busy: bool, change: impl FnOnce(&mut Settings)) -> Result<(), String> {
         let mut settings = self.settings.lock().unwrap();
         let mut next = settings.clone();
         change(&mut next);
         next.sanitize();
         if next == *settings {
-            return;
+            return Ok(());
+        }
+        if let Some(why) = next.conflict() {
+            return Err(why);
+        }
+        if busy && next.routing() != settings.routing() {
+            return Err("End the broadcast and the recording before changing this".into());
         }
         self.params.store(next.mixer_params());
         if let Some(file) = &self.file {
@@ -154,6 +217,7 @@ impl Controls {
             }
         }
         *settings = next;
+        Ok(())
     }
 }
 
@@ -182,11 +246,13 @@ mod tests {
     fn a_muted_strip_stays_muted_after_a_restart() {
         let file = std::env::temp_dir().join(format!("lr-engine-{}.json", std::process::id()));
         let controls = Controls::load(Some(file.clone()));
-        controls.update(|s| {
-            s.mic = "Scarlett".into();
-            s.strips[0].gain = 0.5;
-            s.strips[1].input = 2;
-        });
+        controls
+            .update(false, |s| {
+                s.mic = "Scarlett".into();
+                s.strips[0].gain = 0.5;
+                s.strips[1].input = 2;
+            })
+            .unwrap();
         let again = Controls::load(Some(file.clone()));
         let _ = fs::remove_file(file);
         assert_eq!(again.settings(), controls.settings());
@@ -214,10 +280,12 @@ mod tests {
     #[test]
     fn gains_stay_in_a_safe_range() {
         let controls = Controls::load(None);
-        controls.update(|s| {
-            s.programme_gain = 1.0e9;
-            s.strips[0].gain = f32::NAN;
-        });
+        controls
+            .update(false, |s| {
+                s.programme_gain = 1.0e9;
+                s.strips[0].gain = f32::NAN;
+            })
+            .unwrap();
         let settings = controls.settings();
         assert_eq!(settings.programme_gain, MAX_GAIN);
         assert_eq!(settings.strips[0].gain, 1.0);
@@ -231,7 +299,9 @@ mod tests {
                 let controls = controls.clone();
                 std::thread::spawn(move || {
                     for n in 0..200 {
-                        controls.update(|s| s.strips[i].gain = n as f32 / 100.0);
+                        controls
+                            .update(false, |s| s.strips[i].gain = n as f32 / 100.0)
+                            .unwrap();
                     }
                 })
             })
@@ -241,5 +311,44 @@ mod tests {
         }
         assert!(controls.settings().strips.iter().all(|s| s.gain == 1.99));
         assert!(controls.params.waiting() == 0);
+    }
+
+    #[test]
+    fn a_mic_cannot_be_on_the_hardware_mixers_return() {
+        let controls = Controls::load(None);
+        let desk = |on: bool, back: u32| {
+            controls.update(false, |s| {
+                s.desk = on;
+                s.desk_return = back;
+            })
+        };
+        assert!(desk(true, 1).is_err(), "the first mic is on input 1");
+        assert!(!controls.settings().desk);
+        assert!(desk(false, 1).is_ok(), "no matter while it is off");
+        assert!(desk(true, 3).is_ok());
+        for (input, fits) in [(2, true), (3, false), (4, false), (5, true)] {
+            let changed = controls.update(false, |s| s.strips[1].input = input);
+            assert_eq!(changed.is_ok(), fits, "input {input}");
+        }
+    }
+
+    #[test]
+    fn routing_is_fixed_while_on_air_or_recording() {
+        let controls = Controls::load(None);
+        assert!(controls.update(true, |s| s.desk = true).is_err());
+        assert!(controls.update(true, |s| s.buffer_frames = 64).is_err());
+        assert!(controls.update(true, |s| s.programme_gain = 0.5).is_ok());
+        assert!(controls.update(false, |s| s.buffer_frames = 64).is_ok());
+        assert!(controls.update(false, |s| s.buffer_frames = 100).is_err());
+        assert_eq!(controls.settings().buffer_frames, 64);
+    }
+
+    #[test]
+    fn settings_saved_before_desks_existed_still_load() {
+        let old: Settings = serde_json::from_str(r#"{"mic":"Scarlett"}"#).unwrap();
+        assert_eq!(
+            (old.desk, old.desk_output, old.buffer_frames),
+            (false, 1, 128)
+        );
     }
 }

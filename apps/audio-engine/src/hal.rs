@@ -70,6 +70,9 @@ extern "C" {
     fn lr_set_nominal_rate(device_id: u32, rate: f64) -> c_int;
     fn lr_nominal_rate(device_id: u32) -> f64;
     fn lr_device_is_running(device_id: u32) -> c_int;
+    fn lr_buffer_frames(device_id: u32) -> u32;
+    fn lr_latency_frames(device_id: u32, input: c_int) -> u32;
+    fn lr_dropouts() -> u32;
     fn lr_request_mic_access();
     fn lr_mic_permission() -> c_int;
     fn lr_start_ioproc(device_id: u32, cb: AudioCb, ctx: *mut c_void, out: *mut LrIoProc) -> c_int;
@@ -165,6 +168,11 @@ pub fn request_mic_access() {
     unsafe { lr_request_mic_access() }
 }
 
+/// Times audio was skipped because the callback ran late, since the engine started.
+pub fn dropouts() -> u32 {
+    unsafe { lr_dropouts() }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum MicPermission {
@@ -230,17 +238,26 @@ impl Drop for Tap {
     }
 }
 
-/// A private device made of the monitor output, the mic, and the tap, all on the monitor's clock.
-/// Input channels arrive in that order.
+/// A private device made of the monitor output and either the mic or a tap, on the monitor's clock.
+/// Input channels arrive in that order. A tap makes macOS add about 43 ms to every channel beside it,
+/// so it never shares a device with a mic.
 pub struct Aggregate {
     id: u32,
 }
 
 impl Aggregate {
-    pub fn new(output_uid: &str, mic_uid: Option<&str>, tap: &Tap) -> Result<Self, String> {
+    pub fn with_mic(output_uid: &str, mic_uid: Option<&str>) -> Result<Self, String> {
+        Self::new(output_uid, mic_uid, c"")
+    }
+
+    pub fn with_tap(output_uid: &str, tap: &Tap) -> Result<Self, String> {
+        Self::new(output_uid, None, &tap.uid)
+    }
+
+    fn new(output_uid: &str, mic_uid: Option<&str>, tap_uid: &CStr) -> Result<Self, String> {
         let output = CString::new(output_uid).map_err(|e| e.to_string())?;
         let mic = CString::new(mic_uid.unwrap_or("")).map_err(|e| e.to_string())?;
-        let id = unsafe { lr_create_aggregate(output.as_ptr(), mic.as_ptr(), tap.uid.as_ptr()) };
+        let id = unsafe { lr_create_aggregate(output.as_ptr(), mic.as_ptr(), tap_uid.as_ptr()) };
         if id == 0 {
             return Err("could not combine the devices".into());
         }
@@ -257,6 +274,17 @@ impl Aggregate {
 
     pub fn rate(&self) -> f64 {
         unsafe { lr_nominal_rate(self.id) }
+    }
+
+    /// What the device settled on, which may not be what was asked for.
+    pub fn buffer_frames(&self) -> u32 {
+        unsafe { lr_buffer_frames(self.id) }
+    }
+
+    /// From an input, through one callback, to an output. What macOS reports, not a measurement.
+    pub fn round_trip_frames(&self) -> u32 {
+        let device = unsafe { lr_latency_frames(self.id, 1) + lr_latency_frames(self.id, 0) };
+        device + 2 * self.buffer_frames()
     }
 
     pub fn is_running(&self) -> bool {

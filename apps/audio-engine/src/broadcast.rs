@@ -653,7 +653,13 @@ impl Air {
             let on = strip.input > 0 && !strip.mute && strip.gain > 0.0 && strip.mix_into_air;
             on.then_some((strip.input, levels.strip_db[i]))
         });
-        let sound = silence.check(Instant::now(), &self.timing, levels.air_db, mics);
+        let sound = silence.check(
+            Instant::now(),
+            &self.timing,
+            levels.air_db,
+            settings.desk,
+            mics,
+        );
         let mut live = self.live.lock().unwrap();
         if live.sound != sound {
             sound.iter().for_each(|problem| warn!("{problem}"));
@@ -695,13 +701,19 @@ impl Silence {
         now: Instant,
         timing: &Timing,
         air_db: f32,
+        desk: bool,
         mics: [Option<(u32, f32)>; MAX_STRIPS],
     ) -> Vec<String> {
         let mut found = Vec::new();
         if air_db > SILENT_DB {
             self.mix_since = now;
         } else if now - self.mix_since > timing.silent_mix {
-            found.push("Listeners hear nothing. The mix is silent.".to_string());
+            let why = if desk {
+                "Nothing is coming back from the hardware mixer."
+            } else {
+                "The mix is silent."
+            };
+            found.push(format!("Listeners hear nothing. {why}"));
         }
         for (i, mic) in mics.into_iter().enumerate() {
             let Some((input, level)) = mic else {
