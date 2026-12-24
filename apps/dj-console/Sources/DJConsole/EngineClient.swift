@@ -141,6 +141,10 @@ struct EngineStatus: Decodable, Equatable {
     var deskReturn: Int?
     /// Music goes out to the hardware mixer but nothing comes back.
     var deskSilent: Bool?
+    /// The virtual device chosen for a copy of what goes on air, the one in use, and why it is not.
+    var send: String?
+    var sendDevice: String?
+    var sendProblem: String?
     /// By player name. Nil from an engine that is older than this app.
     var clips: [String: Clip]?
     var recording: Recording

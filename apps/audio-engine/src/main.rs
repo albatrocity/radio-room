@@ -12,6 +12,7 @@ mod mixer;
 mod music;
 mod recorder;
 mod remote;
+mod send;
 mod settings;
 mod station;
 mod tools;

@@ -146,6 +146,7 @@ final class MixerModel: ObservableObject {
     func setDesk(_ on: Bool) { change("/api/config", ["desk": on]) { $0.desk = on } }
     func setDeskInterface(_ uid: String) { change("/api/config", ["deskInterface": uid]) { $0.deskInterface = uid } }
     func setDeskOutput(_ first: Int) { change("/api/config", ["deskOutput": first]) { $0.deskOutput = first } }
+    func setSend(_ uid: String) { change("/api/config", ["send": uid]) { $0.send = uid } }
     func setDeskReturn(_ first: Int) { change("/api/config", ["deskReturn": first]) { $0.deskReturn = first } }
 
     func setDucking<Value>(_ setting: WritableKeyPath<EngineStatus.Ducking, Value>, _ name: String, _ value: Value) {
@@ -254,6 +255,14 @@ final class MixerModel: ObservableObject {
 
     var outputs: [EngineDevice] { devices.filter { $0.outputChannels > 0 } }
     var inputs: [EngineDevice] { devices.filter { $0.inputChannels > 0 } }
+
+    /// Devices that can pass the mix to other programs. They hear it through the inputs. The ones in use would
+    /// play it twice or feed it back.
+    var sendDevices: [EngineDevice] {
+        let used = [usesDesk ? status?.deskInterface : status?.monitor, usesDesk ? nil : status?.mic]
+            .compactMap { Self.match($0 ?? "", in: devices)?.uid }
+        return deskInterfaces.filter { !used.contains($0.uid) && $0.name != status?.monitorDevice && $0.name != status?.micDevice }
+    }
 
     // MARK: Hardware mixer
 

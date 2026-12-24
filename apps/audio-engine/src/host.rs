@@ -11,12 +11,13 @@ use crate::live::Live;
 use crate::mixer::{Mixer, MixerParams, SharedMeters, ENGINE_RATE, MAX_STRIPS};
 use crate::music::{self, MusicIn, MusicOut};
 use crate::recorder::Recorder;
+use crate::send::{self, Send};
 use crate::settings::{Controls, Settings};
 use arc_swap::ArcSwap;
 use serde::Serialize;
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 use tracing::{info, warn};
@@ -64,6 +65,9 @@ pub struct HostStatus {
     pub dropouts: u32,
     /// Outputs on the device the Mac plays through. macOS makes captured music quieter by half this.
     pub player_channels: usize,
+    /// The virtual device that is getting a copy of the finished mix.
+    pub send_device: Option<String>,
+    pub send_problem: Option<String>,
 }
 
 impl Default for HostStatus {
@@ -83,6 +87,8 @@ impl Default for HostStatus {
             latency_ms: 0.0,
             dropouts: 0,
             player_channels: 0,
+            send_device: None,
+            send_problem: None,
         }
     }
 }
@@ -183,7 +189,7 @@ impl Plan {
 }
 
 /// A headset can appear as two devices with one name, so only devices that go the right way count.
-fn find<'a>(
+pub fn find<'a>(
     devices: &'a [Device],
     wanted: &str,
     default: Option<&str>,
@@ -235,6 +241,7 @@ struct CallbackState {
     music: MusicIn,
     meters: Arc<SharedMeters>,
     air: AirFeed<2>,
+    send: MusicOut,
     audible: bool,
     mic_offset: usize,
     mic_channels: usize,
@@ -246,9 +253,9 @@ struct CallbackState {
 
 /// One channel inside a set of interleaved buffers.
 #[derive(Clone, Copy)]
-struct Channel<P> {
-    data: P,
-    stride: usize,
+pub struct Channel<P> {
+    pub data: P,
+    pub stride: usize,
 }
 
 /// Find a channel counted across all buffers. A device can put them in one buffer or in several.
@@ -281,7 +288,7 @@ unsafe fn input(
     })
 }
 
-unsafe fn output(
+pub unsafe fn output(
     data: *const *mut f32,
     counts: *const u32,
     buffers: usize,
@@ -348,6 +355,7 @@ unsafe extern "C" fn audio_cb(
     let mixer = &mut state.mixer;
     let meters = &state.meters;
     let air = &mut state.air;
+    let send = &mut state.send;
     let mix = |next_clips: &mut dyn FnMut() -> [Frame; SOURCES]| {
         air.write(frames as usize, |i| {
             let [l, r] = music.next_frame();
@@ -366,6 +374,7 @@ unsafe extern "C" fn audio_cb(
                 (Some(mono), None) => *mono.data.add(i * mono.stride) = (l + r) * 0.5,
                 _ => {}
             }
+            send.push([air_l, air_r]);
             (air_l, air_r)
         });
     };
@@ -425,6 +434,9 @@ struct Graph {
     dropouts: u32,
     io: Io<CallbackState>,
     tap_io: Io<TapState>,
+    /// The finished mix, for `send`. A copy is made whether or not anything takes it.
+    finished: Arc<Mutex<MusicIn>>,
+    send: Option<Send>,
 }
 
 impl Graph {
@@ -488,6 +500,8 @@ pub fn start(
                 desk_quiet_since: None,
                 player_channels: 0,
                 tap_retried: false,
+                send_problem: None,
+                next_send: Instant::now(),
             };
             host.run(&stopping);
         })?;
@@ -525,6 +539,8 @@ struct Host {
     desk_quiet_since: Option<Instant>,
     player_channels: usize,
     tap_retried: bool,
+    send_problem: Option<String>,
+    next_send: Instant,
 }
 
 impl Host {
@@ -577,7 +593,48 @@ impl Host {
             }
             self.fault = fault;
         }
+        self.keep_sending(&devices);
         self.publish();
+    }
+
+    /// Bring the virtual device in line with what was chosen. Its trouble never touches the mix.
+    fn keep_sending(&mut self, devices: &[Device]) {
+        let Some(graph) = &mut self.graph else {
+            self.send_problem = None;
+            return;
+        };
+        let wanted = self.controls.settings().send;
+        let mic = graph.plan.mic.as_ref().filter(|_| graph.with_mic);
+        let chosen = send::choose(devices, &wanted, &graph.plan.output, mic);
+        if !graph.send.as_mut().is_some_and(|s| s.is_good(&chosen)) {
+            graph.send = None;
+        }
+        let problem = match chosen {
+            Ok(None) => None,
+            Ok(Some(_)) if graph.send.is_some() => None,
+            // Only a device that would not open waits before the next try.
+            Ok(Some(_)) if Instant::now() < self.next_send => self.send_problem.clone(),
+            Ok(Some(device)) => {
+                match Send::open(device, &graph.plan.output, graph.rate, &graph.finished) {
+                    Ok(send) => {
+                        info!(device = %send.device.name, "sending the mix");
+                        graph.send = Some(send);
+                        None
+                    }
+                    Err(e) => {
+                        self.next_send = Instant::now() + RETRY;
+                        Some(format!("{} did not open: {e}", device.name))
+                    }
+                }
+            }
+            Err(why) => Some(why),
+        };
+        if problem != self.send_problem {
+            if let Some(problem) = &problem {
+                warn!("sending the mix: {problem}");
+            }
+            self.send_problem = problem;
+        }
     }
 
     /// Bring the tap and devices in line with the plan.
@@ -715,6 +772,7 @@ impl Host {
         }
         tap_device.set_buffer_frames(music::TAP_FRAMES);
         let (music_out, music_in) = music::ring();
+        let (send, finished) = music::ring();
         let tap_state = TapState {
             music: music_out,
             heard: self.heard.clone(),
@@ -727,6 +785,7 @@ impl Host {
             music: music_in,
             meters: self.meters.clone(),
             air: AirFeed([self.recorder.feed(rate), self.broadcaster.feed(rate)]),
+            send,
             audible: plan.audible,
             mic_offset: plan.mic_offset(),
             mic_channels: mic.map_or(0, Device::mic_channels),
@@ -748,6 +807,8 @@ impl Host {
             dropouts: hal::dropouts(),
             io,
             tap_io,
+            finished: Arc::new(Mutex::new(finished)),
+            send: None,
         })
     }
 
@@ -772,11 +833,15 @@ impl Host {
             }),
             dropouts: graph.map_or(0, |g| hal::dropouts().wrapping_sub(g.dropouts)),
             player_channels: self.player_channels,
+            send_device: graph
+                .and_then(|g| g.send.as_ref())
+                .map(|s| s.device.name.clone()),
+            send_problem: self.send_problem.clone(),
         }));
     }
 }
 
-fn wait_for(ready: impl Fn() -> bool) -> bool {
+pub fn wait_for(ready: impl Fn() -> bool) -> bool {
     for _ in 0..20 {
         if ready() {
             return true;

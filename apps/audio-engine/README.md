@@ -18,6 +18,7 @@ It needs macOS 14.2 or later.
 | `src/live.rs` | Hands values to the audio callback without locks |
 | `src/recorder.rs` | Writes the limited mix to disk, on its own thread |
 | `src/air.rs` | Carries the limited mix out of the audio callback, to the recorder and the broadcast |
+| `src/send.rs` | Plays the limited mix into a virtual device, for programs that record from a microphone |
 | `src/broadcast.rs` | Encodes with ffmpeg, holds the connection, reconnects, and reports trouble |
 | `src/station.rs` | The Shoutcast login, titles, and stats page |
 | `src/settings.rs` | What the co-host chose, saved to disk and passed to the callback |
@@ -53,7 +54,7 @@ Every call needs `Authorization: Bearer <token>`.
 | `GET /api/status` | Devices in use, faults, settings, strips, and meters |
 | `GET /api/devices` | Devices to choose from |
 | `GET /api/meters` | Levels only |
-| `PUT /api/config` | `monitor`, `mic` (name or UID, empty for the Mac's default), `programmeGain`, `bufferFrames` (32, 64, 128, 256), `desk`, `deskInterface`, `deskOutput`, `deskReturn`. 409 with the reason if refused |
+| `PUT /api/config` | `monitor`, `mic` (name or UID, empty for the Mac's default), `programmeGain`, `bufferFrames` (32, 64, 128, 256), `desk`, `deskInterface`, `deskOutput`, `deskReturn`, `send`. 409 with the reason if refused |
 | `PUT /api/ducking` | `enabled`, `thresholdDb`, `maxReductionDb`, `releaseMs`, `attackMs`, `ratio`, `kneeDb`, `lowCutHz`. `reset: true` goes back to the defaults first. Works on air |
 | `PUT /api/loudness` | `maximize`, `thresholdDb`, `ceilingDb`. Changes air and recordings only. Works on air |
 | `PUT /api/strips/{0-7}` | `input` (from 1, 0 for unused), `gain`, `mute`, `mixIntoAir`, `duckAudio`, `inMonitor` |
@@ -110,6 +111,12 @@ CLIP_CONTRACT_DEVICE="BlackHole 2ch" CLIP_CONTRACT_UID=BlackHole2ch_UID npm test
 - It also starts a new file when the devices change to another sample rate, such as Bluetooth headphones.
 - It stops with 200 MB left on the disk. The mix is not affected.
 - `recording.problem` in the status says why a recording stopped by itself or what is missing from it.
+
+## Sending the mix to other programs
+
+`send` in the config is a virtual device, by name or UID, that gets the same audio as the recording ([ADR 0294](../../docs/adrs/0294-final-mix-to-a-virtual-device.md)). It can change on air. `sendDevice` in the status is the one in use, and `sendProblem` says why there is none.
+
+Do not check it with ffmpeg's `avfoundation` input, which drops blocks of 512 samples by itself.
 
 ## Broadcasting
 

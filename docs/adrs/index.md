@@ -299,6 +299,7 @@ This directory contains Architectural Decision Records (ADRs) for the Listening 
 | [0291](0291-a-commanded-track-must-be-heard.md) | A commanded track must be heard | Accepted |
 | [0292](0292-playback-controls-over-http.md) | Playback controls over HTTP | Accepted |
 | [0293](0293-sound-check-listens-to-real-players.md) | The sound check listens to real players | Accepted |
+| [0294](0294-final-mix-to-a-virtual-device.md) | The final mix can go to a virtual device | Accepted |
 
 ## Creating a New ADR
 

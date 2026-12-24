@@ -74,7 +74,7 @@ struct AudioDeviceFields: View {
     }
 }
 
-private struct DevicePicker: View {
+struct DevicePicker: View {
     let title: String
     let chosen: String
     let devices: [EngineDevice]

@@ -25,8 +25,25 @@ private struct BroadcastSettings: View {
         Form {
             Section("Station") { station }
             Section("Recording") { recording }
+            if let status = mixer.status, let chosen = status.send {
+                Section {
+                    DevicePicker(title: "Also send the mix to", chosen: chosen, devices: mixer.sendDevices, none: "None", choose: mixer.setSend)
+                    if let problem = status.sendProblem { Warning(problem) }
+                } header: {
+                    Text("Other Apps")
+                } footer: {
+                    Footnote("For screen recorders and other apps that record from a microphone. Choose a virtual device here, such as BlackHole or Loopback, and the same one as the microphone there. It carries what goes on air, also while you are off air.")
+                }
+            }
         }
         .formStyle(.grouped)
+        // The devices can change while this is open.
+        .task {
+            while !Task.isCancelled {
+                await mixer.refresh()
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+            }
+        }
         .sheet(isPresented: $editingStation) { StationSheet(address: model.config.stationAddress) }
     }
 
