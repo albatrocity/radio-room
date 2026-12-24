@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Something wrong with the sound, and where to fix it.
 struct MixerProblem: Identifiable, Equatable {
-    enum Fix: Equatable { case setup, privacy(String) }
+    enum Fix: Equatable { case setup, recordingFolder, privacy(String) }
 
     let text: String
     var fix: Fix?
@@ -20,12 +20,14 @@ extension MixerModel {
         if let fault = status.fault { add(fault, .setup) }
         status.broadcast?.problems.forEach { add($0) }
         if let problem = status.recording.problem { add(problem) }
+        // The folder cannot change during a recording.
+        let chooseFolder: MixerProblem.Fix? = status.recording.active ? nil : .recordingFolder
         if let recordingSpace {
             if recordingSpace < RecordingSpace.low {
-                add("The recording disk is nearly full. Free some space or choose another folder.", .setup)
+                add("The recording disk is nearly full. Free some space or choose another folder.", chooseFolder)
             }
         } else {
-            add("The recording folder was not found. Its disk may not be connected.", .setup)
+            add("The recording folder was not found. Its disk may not be connected.", chooseFolder)
         }
 
         if status.fault == nil {
@@ -78,6 +80,7 @@ extension MixerModel {
 }
 
 struct ProblemList: View {
+    @EnvironmentObject var model: AppModel
     let problems: [MixerProblem]
     let openSetup: () -> Void
 
@@ -89,6 +92,7 @@ struct ProblemList: View {
                     Spacer(minLength: 0)
                     switch problem.fix {
                     case .setup: Button("Setup…", action: openSetup)
+                    case .recordingFolder: Button("Choose Folder…") { model.chooseRecordingFolder() }
                     case .privacy(let pane):
                         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)") {
                             Link("Privacy Settings…", destination: url)

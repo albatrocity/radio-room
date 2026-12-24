@@ -1,11 +1,9 @@
 import SwiftUI
 
-/// What is set once per rig: devices, routing, the station, and where recordings go.
+/// What is set once per rig: devices, buffer, and the hardware mixer.
 struct MixerSetup: View {
-    @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @ObservedObject var mixer: MixerModel
-    @State private var editingStation = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -20,8 +18,6 @@ struct MixerSetup: View {
                             Footnote("Music and clips go out to the mixer. Only what comes back is broadcast and recorded. Mic strips are sidechain inputs only.")
                         }
                     }
-                    if let broadcast = status.broadcast { Section("Station") { station(broadcast) } }
-                    Section("Recording") { recording(status.recording) }
                 }
             }
             .formStyle(.grouped)
@@ -31,8 +27,7 @@ struct MixerSetup: View {
             }
             .padding()
         }
-        .frame(width: 480, height: 540)
-        .sheet(isPresented: $editingStation) { StationSheet(address: model.config.stationAddress) }
+        .frame(width: 480, height: 400)
     }
 
     // MARK: Devices
@@ -70,46 +65,6 @@ struct MixerSetup: View {
         if status.running, let ms = status.latencyMs {
             LabeledContent(mixer.usesDesk ? "Delay through the Mac" : "Delay in headphones", value: String(format: "%.1f ms", ms))
                 .help("What macOS reports for these devices")
-        }
-    }
-
-    // MARK: Station
-
-    private func station(_ broadcast: EngineStatus.Broadcast) -> some View {
-        LabeledContent("Shoutcast") {
-            HStack {
-                Text(model.config.stationAddress.ifEmpty("Not set up")).foregroundStyle(.secondary)
-                Button(model.station == nil ? "Set Up…" : "Change…") { editingStation = true }
-                    .disabled(broadcast.isOn || model.goingLive)
-            }
-        }
-    }
-
-    // MARK: Recording
-
-    @ViewBuilder
-    private func recording(_ recording: EngineStatus.Recording) -> some View {
-        FolderField(title: "Save in", path: Binding(
-            get: { model.config.recordingFolder },
-            set: {
-                model.config.recordingFolder = $0
-                model.saveConfig()
-            }
-        ))
-        .disabled(recording.active)
-        if let left = model.recordingSpace { LabeledContent("Room for", value: RecordingSpace.label(left)) }
-        if let file = recording.file {
-            LabeledContent(recording.active ? "File" : "Last recording") {
-                HStack {
-                    Text((file as NSString).lastPathComponent).lineLimit(1).truncationMode(.middle).help(file)
-                    Button("Show in Finder", systemImage: "magnifyingglass.circle.fill") {
-                        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: file)])
-                    }
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(.borderless)
-                    .help("Show in Finder")
-                }
-            }
         }
     }
 }

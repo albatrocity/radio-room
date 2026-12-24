@@ -1,14 +1,72 @@
 import SwiftUI
 
-/// The Settings window (⌘,). It edits Bridge's config, with one Save for every tab.
+/// The Settings window (⌘,). Broadcast saves at once. The other tabs edit Bridge's config, with one Save for them all.
 struct MacSettingsView: View {
+    @EnvironmentObject var model: AppModel
+
     var body: some View {
         TabView {
+            BroadcastSettings(mixer: model.mixer).tabItem { Label("Broadcast", systemImage: "dot.radiowaves.left.and.right") }
             BridgeSettings().tabItem { Label("Bridge", systemImage: "point.3.connected.trianglepath.dotted") }
             LibrarySettings().tabItem { Label("Library", systemImage: "music.note.house") }
             AdvancedSettings().tabItem { Label("Advanced", systemImage: "gearshape.2") }
         }
         .frame(width: 640, height: 600)
+    }
+}
+
+/// Where the show goes: on air, and into a file.
+private struct BroadcastSettings: View {
+    @EnvironmentObject var model: AppModel
+    @ObservedObject var mixer: MixerModel
+    @State private var editingStation = false
+
+    var body: some View {
+        Form {
+            Section("Station") { station }
+            Section("Recording") { recording }
+        }
+        .formStyle(.grouped)
+        .sheet(isPresented: $editingStation) { StationSheet(address: model.config.stationAddress) }
+    }
+
+    // MARK: Station
+
+    private var station: some View {
+        LabeledContent("Shoutcast") {
+            HStack {
+                Text(model.config.stationAddress.ifEmpty("Not set up")).foregroundStyle(.secondary)
+                Button(model.station == nil ? "Set Up…" : "Change…") { editingStation = true }
+                    .disabled(mixer.isOnAir || model.goingLive)
+            }
+        }
+    }
+
+    // MARK: Recording
+
+    @ViewBuilder
+    private var recording: some View {
+        let recording = mixer.status?.recording
+        let active = recording?.active == true
+        FolderField(title: "Save in", path: Binding(
+            get: { model.config.recordingFolder },
+            set: { model.setRecordingFolder($0) }
+        ))
+        .disabled(active)
+        if let left = model.recordingSpace { LabeledContent("Room for", value: RecordingSpace.label(left)) }
+        if let file = recording?.file {
+            LabeledContent(active ? "File" : "Last recording") {
+                HStack {
+                    Text((file as NSString).lastPathComponent).lineLimit(1).truncationMode(.middle).help(file)
+                    Button("Show in Finder", systemImage: "magnifyingglass.circle.fill") {
+                        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: file)])
+                    }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.borderless)
+                    .help("Show in Finder")
+                }
+            }
+        }
     }
 }
 
@@ -93,6 +151,10 @@ private struct BridgeSettings: View {
 private struct LibrarySettings: View {
     @EnvironmentObject var model: AppModel
 
+    private var webPlayer: URL? {
+        URL(string: model.macSettings.navidromeUrl.trimmed).flatMap { ["http", "https"].contains($0.scheme) && $0.host != nil ? $0 : nil }
+    }
+
     var body: some View {
         SettingsPane {
             Section("Local Library") {
@@ -103,6 +165,11 @@ private struct LibrarySettings: View {
                 TextField("Username", text: $model.macSettings.navidromeUsername)
                 SecureField("Password", text: $model.macSettings.navidromePassword)
                 TextField("Server URL", text: $model.macSettings.navidromeUrl)
+                LabeledContent("Web player") {
+                    Button("Open in Browser") { if let webPlayer { NSWorkspace.shared.open(webPlayer) } }
+                        .disabled(webPlayer == nil || model.libraryDown)
+                        .help(model.libraryDown ? "Navidrome is not running" : "Browse and manage the library in Navidrome")
+                }
             }
             .disabled(!model.macSettings.loaded)
         }

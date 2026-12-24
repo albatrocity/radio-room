@@ -122,6 +122,46 @@ extension AppModel {
         }
     }
 
+    func refreshPlayback() async {
+        guard user != nil, !config.lastRoomId.isEmpty else { return assign(\.playback, nil) }
+        guard !controllingPlayback else { return }
+        let room = config.lastRoomId
+        let asked = playbackChanges
+        // Keep the last answer when the server cannot be reached for a moment.
+        guard let answer = try? await api.playback(roomId: room) else { return }
+        // A press or a change of room while waiting makes this answer old.
+        guard asked == playbackChanges, !controllingPlayback, room == config.lastRoomId else { return }
+        assign(\.playback, answer)
+    }
+
+    func togglePlayback() async {
+        await controlPlayback(["action": playback?.isPlaying == true ? "pause" : "play"])
+    }
+
+    func skipTrack() async { await controlPlayback(["action": "skip"]) }
+
+    func setAutoAdvance(_ on: Bool) async {
+        playback?.autoAdvance = on
+        await controlPlayback(["autoAdvance": on])
+    }
+
+    private func controlPlayback(_ change: [String: Any]) async {
+        guard !controllingPlayback else { return }
+        controllingPlayback = true
+        playbackChanges += 1
+        errorMessage = ""
+        let room = config.lastRoomId
+        do {
+            let answer = try await api.controlPlayback(roomId: room, change)
+            controllingPlayback = false
+            if room == config.lastRoomId { assign(\.playback, answer) }
+        } catch {
+            errorMessage = Self.bridgeError(error)
+            controllingPlayback = false
+            await refreshPlayback()
+        }
+    }
+
     /// Run a control action as the signed-in admin. The connection stays open only while the room view
     /// does, because closing it would drop this user from the room they are looking at (ADR 0278).
     func withRoomSocket(roomId: String, _ action: () async throws -> Void) async throws {

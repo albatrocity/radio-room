@@ -13,26 +13,28 @@ struct ConsoleView: View {
                         .tag(page)
                 }
             }
-            .safeAreaInset(edge: .bottom) {
-                SidebarNowPlaying()
-            }
             .navigationSplitViewColumnWidth(min: 180, ideal: 210, max: 260)
         } detail: {
-            HSplitView {
-                page
-                    .frame(minWidth: 420, maxWidth: .infinity, maxHeight: .infinity)
-                    .layoutPriority(1)
-                if model.config.showRoomView, let url = model.roomURL {
-                    RoomWebView(
-                        url: url,
-                        cookies: model.cookiesForWebView(),
-                        userId: model.config.platformUserId,
-                        username: model.config.platformUserName
-                    )
-                    .frame(minWidth: 380, idealWidth: 520, maxWidth: .infinity, maxHeight: .infinity)
+            VStack(spacing: 0) {
+                HSplitView {
+                    page
+                        // Beside the room, as narrow as the mixer's rows and three knobs of an insert allow.
+                        .frame(minWidth: model.config.showRoomView ? 350 : 420, maxWidth: .infinity, maxHeight: .infinity)
+                        .layoutPriority(1)
+                    if model.config.showRoomView, let url = model.roomURL {
+                        RoomWebView(
+                            url: url,
+                            cookies: model.cookiesForWebView(),
+                            userId: model.config.platformUserId,
+                            username: model.config.platformUserName
+                        )
+                        .frame(minWidth: 380, idealWidth: 520, maxWidth: .infinity, maxHeight: .infinity)
+                    }
                 }
+                .messageBar()
+                Divider()
+                PlaybackBar()
             }
-            .messageBar()
             .navigationTitle(model.config.lastRoomTitle.ifEmpty("Listening Room"))
             .navigationSubtitle(model.bridgeLink.title)
             .toolbar { toolbar }
@@ -125,21 +127,68 @@ struct RoomMenuItems: View {
     }
 }
 
-/// The current track, in view on every page.
-private struct SidebarNowPlaying: View {
+/// The current track and the room's queue controls. In view on every page, with the sidebar hidden too.
+private struct PlaybackBar: View {
     @EnvironmentObject var model: AppModel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text("Now Playing").font(.caption).foregroundStyle(.secondary)
-            Text(model.nowPlaying.title.ifEmpty("Nothing playing"))
-                .font(.callout.weight(.medium))
-                .lineLimit(2)
-            if !model.nowPlaying.artist.isEmpty {
-                Text(model.nowPlaying.artist).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+        HStack(spacing: 12) {
+            if let playback = model.playback { transport(playback) }
+            VStack(alignment: .leading, spacing: 1) {
+                Text(model.nowPlaying.title.ifEmpty("Nothing playing")).font(.callout.weight(.medium))
+                if !model.nowPlaying.artist.isEmpty {
+                    Text(model.nowPlaying.artist).font(.caption).foregroundStyle(.secondary)
+                }
             }
+            .lineLimit(1)
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("Now playing")
+            .accessibilityValue("\(model.nowPlaying.title.ifEmpty("Nothing")) \(model.nowPlaying.artist)")
+            .layoutPriority(1)
+            Spacer(minLength: 12)
+            if let playback = model.playback { queue(playback) }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
+        .padding(.horizontal, 12)
+        .frame(height: 44)
+        .background(.bar)
+    }
+
+    private func transport(_ playback: RoomPlayback) -> some View {
+        HStack(spacing: 6) {
+            Button { Task { await model.togglePlayback() } } label: {
+                symbol(playback.isPlaying ? "pause.fill" : "play.fill")
+            }
+            .disabled(!playback.canToggle)
+            .help(playback.isPlaying ? "Pause (⇧⌘P)" : "Play (⇧⌘P)")
+            .accessibilityLabel(playback.isPlaying ? "Pause" : "Play")
+            Button { Task { await model.skipTrack() } } label: { symbol("forward.fill") }
+                .disabled(playback.queued == 0)
+                .help(playback.queued == 0 ? "The queue is empty" : "Skip to \(playback.next) (⇧⌘→)")
+                .accessibilityLabel("Skip")
+        }
+        .controlSize(.large)
+        .disabled(model.controllingPlayback)
+    }
+
+    private func queue(_ playback: RoomPlayback) -> some View {
+        HStack(spacing: 12) {
+            Text(playback.queued == 0 ? "Queue is empty" : "Next: \(playback.next)")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .help(playback.next)
+            Toggle("Auto-advance", isOn: Binding(
+                get: { playback.autoAdvance },
+                set: { on in Task { await model.setAutoAdvance(on) } }
+            ))
+            .toggleStyle(.checkbox)
+            .fixedSize()
+            .help("When off, the next queued track does not start by itself")
+            .disabled(model.controllingPlayback)
+        }
+    }
+
+    private func symbol(_ name: String) -> some View {
+        Image(systemName: name).frame(width: 24)
     }
 }

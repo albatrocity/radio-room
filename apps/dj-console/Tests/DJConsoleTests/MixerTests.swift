@@ -373,7 +373,10 @@ final class MixerTests: XCTestCase {
         FakeEngine.state["micPermission"] = "denied"
         FakeEngine.state["dropouts"] = 2
         await mixer.refresh()
-        XCTAssertEqual(mixer.problems(recordingSpace: 60).map(\.fix), [.setup, .privacy("Privacy_Microphone"), .setup])
+        XCTAssertEqual(mixer.problems(recordingSpace: 60).map(\.fix), [.recordingFolder, .privacy("Privacy_Microphone"), .setup])
+        FakeEngine.state["recording"] = ["active": true, "seconds": 1]
+        await mixer.refresh()
+        XCTAssertNil(mixer.problems(recordingSpace: 60).first?.fix, "the folder stays as it is during a recording")
         XCTAssertEqual(mixer.sidechain, "Mic 1, Speech, VM + Themes")
     }
 

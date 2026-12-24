@@ -122,6 +122,20 @@ final class APIClient {
         _ = try await json(path: "/rooms/\(id)", method: "DELETE", origin: webBaseURL)
     }
 
+    /// Nil when the room does not control its own playback, or the server is too old to say.
+    func playback(roomId: String) async throws -> RoomPlayback? {
+        do {
+            return RoomPlayback(try await json(path: "/rooms/\(roomId)/playback", method: "GET", origin: webBaseURL))
+        } catch APIError.status(404, _) {
+            return nil
+        }
+    }
+
+    /// Send `action` ("play", "pause", or "skip") or `autoAdvance`.
+    func controlPlayback(roomId: String, _ change: [String: Any]) async throws -> RoomPlayback? {
+        RoomPlayback(try await json(path: "/rooms/\(roomId)/playback", method: "POST", body: change, origin: webBaseURL))
+    }
+
     private func parseRoom(_ room: [String: Any], fallbackTitle: String) -> CreatedRoom? {
         guard let id = room["id"] as? String else { return nil }
         return CreatedRoom(

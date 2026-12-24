@@ -58,11 +58,14 @@ final class AppModel: ObservableObject {
     let googleSignIn = GoogleSignInSession()
     var pollTask: Task<Void, Never>?
     var roomsPollTask: Task<Void, Never>?
+    var playbackPollTask: Task<Void, Never>?
     var oauthWatchTask: Task<Void, Never>?
     var oauthService: String?
     var oauthStartedLinked = false
 
     @Published var goingLive = false
+    @Published var playback: RoomPlayback?
+    @Published var controllingPlayback = false
     @Published var reconnectingSpotify = false
     @Published var editingStation = false
     /// Why the station looks busy, while the co-host decides what to do about it.
@@ -71,6 +74,8 @@ final class AppModel: ObservableObject {
     var wantsBroadcast = false
     var broadcastTroubled = false
     var restartingEngine = false
+    /// How often playback was controlled from here, to tell an old answer from a new one.
+    var playbackChanges = 0
     var passwords: PasswordStore = KeychainPasswords()
 
     var restartLimits: [ManagedService: RestartLimit] = [:]
@@ -93,6 +98,7 @@ final class AppModel: ObservableObject {
         }
         supervisor.adoptRunning()
         startPolling()
+        startPlaybackPolling()
         startRoomsPolling()
         Task { await restoreSession() }
     }
@@ -174,6 +180,16 @@ final class AppModel: ObservableObject {
         pollTask = Task { [weak self] in
             while !Task.isCancelled {
                 await self?.refreshHealth()
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+            }
+        }
+    }
+
+    /// Apart from the other checks, because the server may be far away.
+    func startPlaybackPolling() {
+        playbackPollTask = Task { [weak self] in
+            while !Task.isCancelled {
+                await self?.refreshPlayback()
                 try? await Task.sleep(nanoseconds: 2_000_000_000)
             }
         }

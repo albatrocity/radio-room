@@ -199,13 +199,21 @@ struct Fader: View {
 /// The marks between a fader and its meter, for both.
 struct LevelScale: View {
     private static let marks: [Double] = [12, 6, 0, -6, -12, -20, -30, -40, -60]
+    /// The ones that keep their number on a short fader. The others become lines.
+    private static let shortMarks: Set<Double> = [12, 0, -12, -30, -60]
     @Environment(\.stripAxis) private var axis
 
     var body: some View {
         Canvas { context, size in
+            let isRow = axis == .horizontal
+            let isShort = isRow && size.width < 140
             for db in Self.marks {
-                let isRow = axis == .horizontal
                 let along = LevelScale.along(db, in: isRow ? size.width : size.height)
+                if isShort, !Self.shortMarks.contains(db) {
+                    let line = CGRect(x: CGFloat(along), y: size.height / 2, width: 0, height: 0).insetBy(dx: -0.5, dy: -3)
+                    context.fill(Path(line), with: .color(.secondary))
+                    continue
+                }
                 let text = db == -60 ? "∞" : String(format: "%.0f", abs(db))
                 context.draw(
                     Text(text).font(.system(size: 9, weight: db == 0 ? .bold : .regular).monospacedDigit())

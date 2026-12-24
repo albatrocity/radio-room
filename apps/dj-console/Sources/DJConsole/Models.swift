@@ -228,6 +228,30 @@ extension NowPlayingStatus {
     }
 }
 
+/// The room's player and queue, as the server reports them (ADR 0292).
+struct RoomPlayback: Equatable {
+    /// Nil while the player cannot be read, such as while Bridge is off.
+    var state: String?
+    var canResume = false
+    var autoAdvance = true
+    var queued = 0
+    var next = ""
+
+    var isPlaying: Bool { state == "playing" }
+    /// Play resumes the track, or starts the queue.
+    var canToggle: Bool { state != nil && (isPlaying || canResume || queued > 0) }
+
+    /// Nil for a room that does not control its own playback.
+    init?(_ answer: [String: Any]) {
+        guard answer["available"] as? Bool == true else { return nil }
+        state = answer["state"] as? String
+        canResume = answer["canResume"] as? Bool ?? false
+        autoAdvance = answer["autoAdvance"] as? Bool ?? true
+        queued = answer["queued"] as? Int ?? 0
+        next = answer["next"] as? String ?? ""
+    }
+}
+
 /// The part of Bridge's config that Settings edits.
 struct MacSettings: Equatable {
     /// False until Bridge has answered, so blank fields are never saved over its real config.

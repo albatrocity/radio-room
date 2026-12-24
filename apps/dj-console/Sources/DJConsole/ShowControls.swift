@@ -12,7 +12,10 @@ struct ShowControls: View {
     var body: some View {
         HStack(spacing: 8) {
             air
-            record
+            HStack(spacing: 0) {
+                record
+                RecordingMenu(recording: mixer.status?.recording)
+            }
         }
         .confirmationDialog(
             "Go live anyway?",
@@ -75,6 +78,38 @@ struct ShowControls: View {
         .disabled(!active && !ready)
         .help(active ? "Recording. Click to stop" : ready ? "Record the master" : "Start the services first")
         .accessibilityLabel(active ? "Stop Recording" : "Record")
+    }
+}
+
+/// Where recordings go, next to the button that makes them.
+private struct RecordingMenu: View {
+    @EnvironmentObject var model: AppModel
+    let recording: EngineStatus.Recording?
+
+    var body: some View {
+        Menu {
+            Button("Open Recordings Folder") { model.openRecordingFolder() }
+            if let file = recording?.file {
+                Button(recording?.active == true ? "Show This Recording in Finder" : "Show Last Recording in Finder") {
+                    NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: file)])
+                }
+            }
+            Section("Saves in \((model.config.recordingFolder as NSString).abbreviatingWithTildeInPath)") {
+                Button("Change Folder…") { model.chooseRecordingFolder() }.disabled(recording?.active == true)
+            }
+        } label: {
+            Image(systemName: "chevron.down")
+                .font(.system(size: 9, weight: .bold))
+                .foregroundStyle(.secondary)
+                .frame(width: 18, height: 26)
+                .contentShape(Rectangle())
+                .accessibilityLabel("Recordings")
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("Open the recordings folder, or change it")
     }
 }
 

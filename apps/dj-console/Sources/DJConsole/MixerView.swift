@@ -107,7 +107,7 @@ private struct MixerHeader: View {
             Spacer(minLength: 0)
             Button("Setup…", systemImage: "gearshape", action: openSetup)
                 .controlSize(.small)
-                .help("Audio devices, buffer, hardware mixer, station, and recording folder")
+                .help("Audio devices, buffer, and hardware mixer")
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 6)

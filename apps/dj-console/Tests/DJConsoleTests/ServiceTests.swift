@@ -20,6 +20,21 @@ final class ServiceTests: XCTestCase {
         XCTAssertEqual(AppModel.bridgeError(APIError.message("Offline")), "Offline")
     }
 
+    func testPlaybackControlsFollowTheRoom() throws {
+        XCTAssertNil(RoomPlayback(["available": false]))
+        let idle: [String: Any] = ["available": true, "state": "stopped", "canResume": false, "autoAdvance": false, "queued": 0, "next": NSNull()]
+        var playback = try XCTUnwrap(RoomPlayback(idle))
+        XCTAssertFalse(playback.canToggle, "nothing to play")
+        XCTAssertFalse(playback.autoAdvance)
+        playback.queued = 1
+        XCTAssertTrue(playback.canToggle, "starts the queue")
+        playback.state = nil
+        XCTAssertFalse(playback.canToggle, "Bridge is off")
+        playback = try XCTUnwrap(RoomPlayback(["available": true, "state": "paused", "canResume": true, "queued": 0]))
+        XCTAssertTrue(playback.canToggle)
+        XCTAssertFalse(playback.isPlaying)
+    }
+
     func testANewMacPlaysSpotifyAndTheLibrary() {
         let services = MacSettings().bridgeBody(base: [:])["services"] as? [String]
         XCTAssertEqual(services, ["spotify", "local"])

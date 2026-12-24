@@ -21,7 +21,7 @@ struct DJConsoleApp: App {
                 appDelegate.updater.reasonToWait = { [weak model] in model?.reasonToDelayUpdate }
                 appDelegate.updater.start()
             }
-            .frame(minWidth: 860, minHeight: 600)
+            .frame(minWidth: 860, minHeight: 644)
             .sheet(isPresented: Binding(
                 get: { model.oauthURL != nil },
                 set: { if !$0 { model.dismissServiceOAuth() } }
@@ -51,8 +51,16 @@ struct DJConsoleApp: App {
                         .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: .command)
                 }
                 Divider()
+                Button(model.playback?.isPlaying == true ? "Pause" : "Play") { Task { await model.togglePlayback() } }
+                    .keyboardShortcut("p", modifiers: [.command, .shift])
+                    .disabled(model.playback?.canToggle != true || model.controllingPlayback)
+                Button("Skip") { Task { await model.skipTrack() } }
+                    .keyboardShortcut(.rightArrow, modifiers: [.command, .shift])
+                    .disabled(model.playback.map { $0.queued == 0 } ?? true || model.controllingPlayback)
+                Divider()
                 Button("Stop All Sounds") { model.board.stopAll() }
                     .keyboardShortcut(".", modifiers: .command)
+                Button("Open Recordings Folder") { model.openRecordingFolder() }
                 Button("Start Services") {
                     Task { await model.startServices() }
                 }

@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 /// Starting the local services, pointing them at a room, and keeping them up.
 extension AppModel {
@@ -192,11 +192,30 @@ extension AppModel {
     func toggleRecording() async {
         defer { showMixerError() }
         if mixer.isRecording { return await mixer.stopRecording() }
-        let folder = config.recordingFolder
-        if folder == ConsoleConfig.defaultRecordingFolder {
-            try? FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+        makeRecordingFolder()
+        await mixer.record(folder: config.recordingFolder, name: RecordingSpace.fileName(title: config.lastRoomTitle))
+    }
+
+    /// Only the default one. Another one that is missing may be on a disk that is not connected.
+    private func makeRecordingFolder() {
+        guard config.recordingFolder == ConsoleConfig.defaultRecordingFolder else { return }
+        try? FileManager.default.createDirectory(atPath: config.recordingFolder, withIntermediateDirectories: true)
+    }
+
+    func openRecordingFolder() {
+        makeRecordingFolder()
+        if !NSWorkspace.shared.open(URL(fileURLWithPath: config.recordingFolder, isDirectory: true)) {
+            errorMessage = "The recordings folder is missing. Connect its disk, or choose another folder next to Record."
         }
-        await mixer.record(folder: folder, name: RecordingSpace.fileName(title: config.lastRoomTitle))
+    }
+
+    func chooseRecordingFolder() {
+        if let folder = FolderField.choose(from: config.recordingFolder) { setRecordingFolder(folder) }
+    }
+
+    func setRecordingFolder(_ folder: String) {
+        config.recordingFolder = folder
+        saveConfig()
     }
 
     /// Loads Spotify's player again, for music that stopped by itself. The song goes on from the same place.
@@ -215,7 +234,7 @@ extension AppModel {
         }
     }
 
-    /// Bridge answers a failure with JSON that holds one sentence.
+    /// Bridge and the server answer a failure with JSON that holds one sentence.
     static func bridgeError(_ error: Error) -> String {
         guard case APIError.status(_, let body) = error,
               let answer = try? JSONSerialization.jsonObject(with: Data(body.utf8)) as? [String: Any],

@@ -194,9 +194,9 @@ struct RowFrame<Source: View, Level: View, Controls: View>: View {
                 StripName(name: name, isMaster: color == nil, height: 20, naming: naming)
                 source.frame(maxWidth: .infinity).frame(height: 20)
             }
-            .frame(width: 86)
+            .frame(width: 76)
             VStack(spacing: 1) { level }.frame(minWidth: 120, maxWidth: .infinity)
-            VStack(spacing: 4) { controls }.frame(width: 128)
+            VStack(spacing: 4) { controls }.frame(minWidth: 116, maxWidth: 128)
         }
         .padding(5)
         .modifier(StripBackground(color: color))
