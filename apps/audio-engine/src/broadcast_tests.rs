@@ -259,21 +259,25 @@ fn listeners_get_the_mix_the_title_and_an_end() {
     );
     assert!(show.broadcaster.go_live(show.station.request()).is_err());
     assert_eq!(show.broadcaster.status().problems, [""; 0]);
+    // A busy Mac can take a second to start the encoder. What it was given waits for it.
+    let heard = || -> Vec<f32> {
+        let audio = show.station.audio.lock().unwrap();
+        // Silence before and after comes from the gap in the feed.
+        audio
+            .chunks_exact(4)
+            .map(|b| f32::from_le_bytes(b.try_into().unwrap()))
+            .filter(|s| *s != 0.0)
+            .collect()
+    };
+    let expected: Vec<f32> = (1..=n).flat_map(|n| [n as f32, -n as f32]).collect();
+    show.until("all of the audio", |_| heard().len() >= expected.len());
     show.broadcaster.stop();
     assert_eq!(show.broadcaster.status(), BroadcastStatus::default());
     show.until("the station to notice", |_| {
         !show.station.connected.load(Ordering::SeqCst)
     });
 
-    let audio = show.station.audio.lock().unwrap();
-    let samples: Vec<f32> = audio
-        .chunks_exact(4)
-        .map(|b| f32::from_le_bytes(b.try_into().unwrap()))
-        .collect();
-    // Silence before and after comes from the gap in the feed.
-    let heard: Vec<f32> = samples.into_iter().filter(|s| *s != 0.0).collect();
-    let expected: Vec<f32> = (1..=n).flat_map(|n| [n as f32, -n as f32]).collect();
-    assert_eq!(heard, expected, "audio from before Go Live is left out");
+    assert_eq!(heard(), expected, "audio from before Go Live is left out");
 }
 
 #[test]
