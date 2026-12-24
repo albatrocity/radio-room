@@ -185,6 +185,8 @@ pub struct Settings {
     pub desk_output: u32,
     /// The first of two neighbouring inputs its mix comes back on. 0 until chosen.
     pub desk_return: u32,
+    /// A virtual device that gets a copy of what goes on air, by name or UID. Empty for none.
+    pub send: String,
 }
 
 fn default_clip(player: usize) -> StripSettings {
@@ -216,6 +218,7 @@ impl Default for Settings {
             desk_interface: String::new(),
             desk_output: 1,
             desk_return: 0,
+            send: String::new(),
         }
     }
 }

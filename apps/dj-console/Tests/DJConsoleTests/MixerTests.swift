@@ -7,11 +7,16 @@ private final class FakeEngine: URLProtocol {
     static var sent: [(path: String, body: [String: Any])] = []
     static var refuses = false
     static var stationBusy = false
+    static var devices: [[String: Any]] = []
 
     static func reset() {
         refuses = false
         stationBusy = false
         sent = []
+        devices = [
+            ["name": "Speakers", "uid": "BuiltInSpeakerDevice", "inputChannels": 0, "outputChannels": 2],
+            ["name": "Scarlett", "uid": "scarlett", "inputChannels": 4, "outputChannels": 4],
+        ]
         let strip: [String: Any] = [
             "input": 0, "gain": 1.0, "mute": false, "mixIntoAir": true, "duckAudio": true, "inMonitor": true, "present": false,
         ]
@@ -110,10 +115,7 @@ private final class FakeEngine: URLProtocol {
             Self.state["clips"] = clips
             answer = ["state": "stopped"]
         } else if path == "/api/devices" {
-            answer = ["devices": [
-                ["name": "Speakers", "uid": "BuiltInSpeakerDevice", "inputChannels": 0, "outputChannels": 2],
-                ["name": "Scarlett", "uid": "scarlett", "inputChannels": 4, "outputChannels": 4],
-            ] as [[String: Any]]]
+            answer = ["devices": Self.devices]
         }
         let response = HTTPURLResponse(url: request.url!, statusCode: code, httpVersion: nil, headerFields: nil)!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
@@ -564,6 +566,22 @@ final class MixerTests: XCTestCase {
         await mixer.stopClip("ducked")
         XCTAssertEqual(mixer.status?.clips?["ducked"]?.isPlaying, false)
         XCTAssertEqual(mixer.status?.clips?["speech"]?.isPlaying, true)
+    }
+
+    func testTheMixCanGoToAFreeVirtualDevice() async throws {
+        FakeEngine.state["send"] = ""
+        FakeEngine.devices += [
+            ["name": "BlackHole 2ch", "uid": "blackhole", "inputChannels": 2, "outputChannels": 2],
+            ["name": "Webcam", "uid": "webcam", "inputChannels": 2, "outputChannels": 0],
+        ]
+        let mixer = await openMixer()
+        // The Scarlett is the mic, and speakers cannot be recorded from.
+        XCTAssertEqual(mixer.sendDevices.map(\.uid), ["blackhole"])
+        mixer.setSend("blackhole")
+        try await settle { FakeEngine.state["send"] as? String == "blackhole" }
+        FakeEngine.state["sendProblem"] = "It is not connected"
+        await mixer.refresh()
+        XCTAssertTrue(mixer.problems(recordingSpace: 100_000).contains { $0.text.hasPrefix("It is not connected.") })
     }
 
     func testAnEngineWithoutClipsStillWorks() async {

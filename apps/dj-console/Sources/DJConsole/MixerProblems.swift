@@ -42,6 +42,8 @@ extension MixerModel {
             }
         }
 
+        if let problem = status.sendProblem { add("\(problem). Change it in Settings → Broadcast.") }
+
         if status.micPermission == .denied {
             add("Listening Room may not use the microphone.", .privacy(PrivacyLink.microphone))
         } else if !usesDesk, !mics.isEmpty, status.running, status.micDevice == nil, status.micPermission == .allowed {

@@ -1,4 +1,5 @@
-//! Carries the players' sound from the tap's device to the mixer's.
+//! Carries the players' sound from the tap's device to the mixer's, and the finished mix from there to
+//! a virtual device (`send.rs`).
 //!
 //! macOS delays everything on a device that has a tap, so the tap has a device of its own and only the
 //! music is late. Both follow one clock, so the amount waiting stays the same unless a callback is missed.
@@ -29,6 +30,12 @@ pub fn ring() -> (MusicOut, MusicIn) {
 
 impl MusicOut {
     /// Realtime. Drops what does not fit.
+    #[inline]
+    pub fn push(&mut self, frame: Frame) {
+        let _ = self.0.push(frame);
+    }
+
+    /// Realtime. Drops what does not fit.
     pub fn write(&mut self, frames: usize, frame: impl FnMut(usize) -> Frame) {
         let room = frames.min(self.0.slots());
         if let Ok(chunk) = self.0.write_chunk_uninit(room) {
@@ -38,6 +45,14 @@ impl MusicOut {
 }
 
 impl MusicIn {
+    /// Forgets what is waiting.
+    pub fn clear(&mut self) {
+        self.playing = false;
+        if let Ok(old) = self.ring.read_chunk(self.ring.slots()) {
+            old.commit_all();
+        }
+    }
+
     /// Realtime. Call before the frames of each block.
     pub fn begin_block(&mut self, frames: usize) {
         let waiting = self.ring.slots();

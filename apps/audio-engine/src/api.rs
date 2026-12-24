@@ -117,6 +117,7 @@ struct StatusBody {
     desk_interface: String,
     desk_output: u32,
     desk_return: u32,
+    send: String,
     strips: Vec<StripBody>,
     clips: BTreeMap<&'static str, ClipBody>,
     io_cycles: u32,
@@ -228,6 +229,7 @@ fn status(state: &ApiState) -> StatusBody {
         desk_interface: settings.desk_interface,
         desk_output: settings.desk_output,
         desk_return: settings.desk_return,
+        send: settings.send,
         io_cycles: state
             .meters
             .io_cycles
@@ -285,6 +287,7 @@ struct ConfigChange {
     desk_interface: Option<String>,
     desk_output: Option<u32>,
     desk_return: Option<u32>,
+    send: Option<String>,
 }
 
 /// Answers with the new status, or 409 and the reason.
@@ -307,6 +310,7 @@ async fn put_config(State(state): State<ApiState>, Json(change): Json<ConfigChan
         set(&mut s.desk_interface, change.desk_interface);
         set(&mut s.desk_output, change.desk_output);
         set(&mut s.desk_return, change.desk_return);
+        set(&mut s.send, change.send);
     })
 }
 

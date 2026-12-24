@@ -64,6 +64,7 @@ Segment themes are uploaded in the Scheduler and play through the mixer, with a 
 
 ## Services
 
+- **Record the screen with the show's sound:** choose a virtual device in Settings → Broadcast → **Also send the mix to**. Press ⇧⌘5, open **Options**, and choose the same device under **Microphone**. You need a virtual device, such as BlackHole or Loopback ([ADR 0294](../../docs/adrs/0294-final-mix-to-a-virtual-device.md)).
 - **Sound Check** is at the top of Checks, which opens after you create a room. Play the test sound, play a song from each source, speak into each mic, and test the station login. Each line turns green once it is heard. Nothing goes on air, and you can go live without it ([ADR 0293](../../docs/adrs/0293-sound-check-listens-to-real-players.md)).
 - The app uses Bridge and Navidrome if they are already running. Otherwise it starts its own copies. A Bridge that another program started, such as `local-remote`, does not send speech and themes to the mixer. Checks says so.
 - If a service the app started crashes, the app restarts it, up to three times in five minutes. It leaves alone anything started another way.
