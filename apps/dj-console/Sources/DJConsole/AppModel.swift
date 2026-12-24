@@ -12,7 +12,7 @@ final class AppModel: ObservableObject {
     @Published var selectedShowId = ""
     @Published var sourceSpotify = true
     @Published var sourceTidal = false
-    @Published var sourceYoutube = true
+    @Published var sourceYoutube = false
     @Published var sourceLocal = true
     @Published var roomPublic = true
     @Published var newRoomPublic = true
@@ -25,6 +25,8 @@ final class AppModel: ObservableObject {
     @Published var nowPlaying = NowPlayingStatus(title: "", artist: "")
     @Published var libraryScan: NavidromeClient.Scan?
     @Published var libraryError = ""
+    /// Bridge plays the local library, and Navidrome does not answer.
+    @Published var libraryDown = false
     /// Set when Setup has to ask for the Navidrome login, with what was typed there.
     @Published var libraryLoginNeeded: NavidromeClient.LoginNeeded?
     @Published var libraryLogin = NavidromeClient.Account(username: "", password: "")
@@ -38,7 +40,7 @@ final class AppModel: ObservableObject {
     @Published var busy = false
     @Published var showWizard = true
     @Published var setupStep = SetupStep.account
-    @Published var page = ConsolePage.show
+    @Published var page = ConsolePage.mixer
     @Published var oauthURL: URL?
     @Published var spotifyLinked = false
     @Published var tidalLinked = false
@@ -122,8 +124,6 @@ final class AppModel: ObservableObject {
             ?? (folder == ConsoleConfig.defaultRecordingFolder
                 ? RecordingSpace.seconds(folder: (folder as NSString).deletingLastPathComponent) : nil)
     }
-
-    var needsLink: Bool { bridgeLink != .linked }
 
     private var libraryCheck: HealthItem {
         let item = { (ok: Bool, detail: String) in
@@ -209,7 +209,11 @@ final class AppModel: ObservableObject {
             assign(\.sources, (bridge.spotifyDeviceId.isEmpty ? [] : ["spotify"]) + bridge.drivers.filter { $0 != "spotify" })
         }
         if let bridgeConfig { assign(\.mpvCheck, MpvPlayer.check(bridgeConfig: bridgeConfig)) }
-        if sources.contains("local") { await refreshLibrary(bridgeConfig: bridgeConfig) }
+        if sources.contains("local") {
+            await refreshLibrary(bridgeConfig: bridgeConfig)
+        } else {
+            assign(\.libraryDown, false)
+        }
         assign(\.health, AudioHealth.items(
             engine: mixer.status, recordingSpace: recordingSpace, bridgeConfig: bridgeConfig
         ))

@@ -3,6 +3,22 @@ import XCTest
 
 final class ServiceTests: XCTestCase {
     @MainActor
+    func testStartServicesIsOfferedWhileAnythingIsDown() {
+        let action = AppModel.serviceAction
+        XCTAssertNil(action(.linked, true, false))
+        XCTAssertEqual(action(.linked, true, true), "Start Services", "Navidrome can be down by itself")
+        XCTAssertEqual(action(.linked, false, false), "Start Services", "and so can the mixer")
+        XCTAssertEqual(action(.stopped, true, false), "Start Services")
+        XCTAssertEqual(action(.notLinked, true, false), "Link Bridge")
+        XCTAssertEqual(action(.otherRoom, true, false), "Link Bridge")
+    }
+
+    func testANewMacPlaysSpotifyAndTheLibrary() {
+        let services = MacSettings().bridgeBody(base: [:])["services"] as? [String]
+        XCTAssertEqual(services, ["spotify", "local"])
+    }
+
+    @MainActor
     func testUpdatesWaitForTheShow() throws {
         let reason = AppModel.reasonToDelayUpdate
         XCTAssertNil(reason(false, nil, false))

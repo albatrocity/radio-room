@@ -17,6 +17,12 @@ extension AppModel {
         await refreshHealth()
     }
 
+    /// The button that starts what is down, or nil when nothing is. Each service can be down by itself.
+    static func serviceAction(bridge: BridgeLink, engineRuns: Bool, libraryDown: Bool) -> String? {
+        if bridge == .stopped || !engineRuns || libraryDown { return "Start Services" }
+        return bridge == .linked ? nil : "Link Bridge"
+    }
+
     func report(_ warning: String?, success: String) {
         if let warning {
             errorMessage = warning
@@ -157,15 +163,18 @@ extension AppModel {
         let navidrome = bridgeConfig["navidrome"] as? [String: Any] ?? [:]
         guard let account = Self.libraryAccount(navidrome) else {
             assign(\.libraryScan, nil)
+            assign(\.libraryDown, false)
             assign(\.libraryError, "No Navidrome account set")
             return
         }
         do {
             let client = NavidromeClient(baseURL: navidrome["url"] as? String ?? config.navidromeURL)
             assign(\.libraryScan, try await client.scan(account: account))
+            assign(\.libraryDown, false)
             assign(\.libraryError, "")
         } catch {
             assign(\.libraryScan, nil)
+            assign(\.libraryDown, error is URLError)
             assign(\.libraryError, error is URLError ? "Navidrome is not running" : error.localizedDescription)
         }
     }
@@ -180,26 +189,21 @@ extension AppModel {
 
     // MARK: Mixer
 
-    func startMixer() async {
-        guard !busy else { return }
-        busy = true
-        errorMessage = ""
-        defer { busy = false }
-        do {
-            try await supervisor.ensureAudioEngine(config: config)
-            await mixer.refresh()
-        } catch {
-            errorMessage = error.localizedDescription
-        }
-    }
-
     func toggleRecording() async {
+        defer { showMixerError() }
         if mixer.isRecording { return await mixer.stopRecording() }
         let folder = config.recordingFolder
         if folder == ConsoleConfig.defaultRecordingFolder {
             try? FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
         }
         await mixer.record(folder: folder, name: RecordingSpace.fileName(title: config.lastRoomTitle))
+    }
+
+    /// Go Live and Record are on every page, so what went wrong with them is too.
+    func showMixerError() {
+        guard !mixer.error.isEmpty else { return }
+        errorMessage = mixer.error
+        mixer.error = ""
     }
 
     // MARK: Crashes

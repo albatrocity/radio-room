@@ -1,38 +1,5 @@
 import SwiftUI
 
-/// The page to leave open on air: what is playing and anything that needs fixing.
-struct ShowView: View {
-    @EnvironmentObject var model: AppModel
-
-    var body: some View {
-        Form {
-            if !model.failingChecks.isEmpty {
-                Section("Needs Attention") {
-                    ForEach(model.failingChecks) { CheckRow(item: $0) }
-                }
-            }
-            Section("Now Playing") {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(model.nowPlaying.title.ifEmpty("Nothing playing"))
-                        .font(.title2.weight(.semibold))
-                        .textSelection(.enabled)
-                    if !model.nowPlaying.artist.isEmpty {
-                        Text(model.nowPlaying.artist).font(.title3).foregroundStyle(.secondary)
-                    }
-                }
-                .padding(.vertical, 4)
-                LabeledContent("Sources", value: sourceNames)
-            }
-        }
-        .formStyle(.grouped)
-    }
-
-    private var sourceNames: String {
-        let names = ["spotify": "Spotify", "tidal": "TIDAL", "youtube": "YouTube", "local": "Local library"]
-        return model.sources.map { names[$0] ?? $0 }.joined(separator: ", ").ifEmpty("None")
-    }
-}
-
 struct ChecksView: View {
     @EnvironmentObject var model: AppModel
 
@@ -40,6 +7,9 @@ struct ChecksView: View {
         Form {
             Section("Listening Room") {
                 rows { !Self.audioIds.contains($0.id) }
+                Button("Start Services") { Task { await model.startServices() } }
+                    .disabled(model.busy)
+                    .help("Starts whatever is not running, and links Bridge to this room")
             }
             Section("Audio") {
                 rows { Self.audioIds.contains($0.id) }

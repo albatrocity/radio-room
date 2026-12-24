@@ -14,7 +14,7 @@ struct ConsoleView: View {
                 }
             }
             .safeAreaInset(edge: .bottom) {
-                if model.page != .show { SidebarNowPlaying() }
+                SidebarNowPlaying()
             }
             .navigationSplitViewColumnWidth(min: 180, ideal: 210, max: 260)
         } detail: {
@@ -46,9 +46,8 @@ struct ConsoleView: View {
     @ViewBuilder
     private var page: some View {
         switch model.page {
-        case .show: ShowView()
-        case .soundboard: BoardView(board: model.board)
         case .mixer: MixerView(mixer: model.mixer)
+        case .soundboard: BoardView(board: model.board)
         case .checks: ChecksView()
         }
     }
@@ -59,20 +58,10 @@ struct ConsoleView: View {
 
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
-        ToolbarItem(placement: .navigation) {
-            OnAirBadge(mixer: model.mixer) { model.page = .mixer }
-        }
-        ToolbarItem(placement: .navigation) {
-            RecordingBadge(mixer: model.mixer) { model.page = .mixer }
-        }
+        // The room's name is the window's title, on the left. Everything else is on the right.
+        ToolbarItem(placement: .primaryAction) { ServicesButton(mixer: model.mixer) }
+        ToolbarItem(placement: .primaryAction) { ShowControls(mixer: model.mixer).padding(.horizontal, 8) }
         ToolbarItemGroup(placement: .primaryAction) {
-            if model.busy {
-                ProgressView().controlSize(.small)
-            } else if model.needsLink {
-                Button(model.bridgeLink.actionTitle) {
-                    Task { await model.startServices() }
-                }
-            }
             Menu {
                 RoomMenuItems()
             } label: {
@@ -89,35 +78,18 @@ struct ConsoleView: View {
     }
 }
 
-/// Shows on every page while on air.
-private struct OnAirBadge: View {
+/// Shows while something that a show needs is down, whichever way it was started.
+private struct ServicesButton: View {
+    @EnvironmentObject var model: AppModel
     @ObservedObject var mixer: MixerModel
-    let open: () -> Void
 
     var body: some View {
-        if let broadcast = mixer.status?.broadcast, broadcast.isOn {
-            Button(action: open) {
-                OnAirLabel(broadcast: broadcast).labelStyle(.titleAndIcon)
-            }
-            .help(broadcast.problems.first ?? "On air. Open the mixer")
-        }
-    }
-}
-
-/// Shows on every page while recording, so nobody has to wonder.
-private struct RecordingBadge: View {
-    @ObservedObject var mixer: MixerModel
-    let open: () -> Void
-
-    var body: some View {
-        if let recording = mixer.status?.recording, recording.active {
-            Button(action: open) {
-                Label(RecordingSpace.clock(recording.seconds), systemImage: "record.circle.fill")
-                    .labelStyle(.titleAndIcon)
-                    .monospacedDigit()
-                    .foregroundStyle(.red)
-            }
-            .help("Recording. Open the mixer")
+        if model.busy {
+            ProgressView().controlSize(.small)
+        } else if let title = AppModel.serviceAction(
+            bridge: model.bridgeLink, engineRuns: mixer.status != nil, libraryDown: model.libraryDown
+        ) {
+            Button(title) { Task { await model.startServices() } }
         }
     }
 }
@@ -151,7 +123,7 @@ struct RoomMenuItems: View {
     }
 }
 
-/// Keeps the current track in view on the pages that do not show it.
+/// The current track, in view on every page.
 private struct SidebarNowPlaying: View {
     @EnvironmentObject var model: AppModel
 
@@ -167,15 +139,5 @@ private struct SidebarNowPlaying: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
-    }
-}
-
-extension BridgeLink {
-    /// The button that fixes this state. Both run the same start-and-link step.
-    var actionTitle: String {
-        switch self {
-        case .stopped: return "Start Services"
-        case .notLinked, .otherRoom, .linked: return "Link Bridge"
-        }
     }
 }

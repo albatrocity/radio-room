@@ -49,10 +49,11 @@ Setup has three steps:
 
 | Place | What it is for |
 | --- | --- |
-| Show (⌘1) | Current track and any check that is failing |
+| Go Live and Record (toolbar) | The two main controls, on every page. They show the time on air and the recording time |
+| Mixer (⌘1) | A channel strip for each source, the ducker and maximizer, and audio setup |
 | Soundboard (⌘2) | Your own sounds, on pages of tiles |
-| Mixer (⌘3) | Going live, recording, a channel strip for each source, the ducker and maximizer, and audio setup |
-| Checks (⌘4) | Bridge, local library, audio, and accounts |
+| Checks (⌘3) | Bridge, local library, audio, and accounts. The badge counts what needs fixing |
+| Start Services (toolbar) | Appears while Bridge, the mixer, or Navidrome is not running |
 | Room menu (toolbar) | Lobby listing, open in browser, link Bridge again, switch or delete the room |
 | Room View (toolbar) | The room beside the current page. This Mac counts as a listener while it is open |
 | Settings (⌘,) | Bridge, Library, and Advanced. One Save covers all three |
@@ -65,8 +66,8 @@ Segment themes are uploaded in the Scheduler and play through the mixer, with a 
 - If a service the app started crashes, the app restarts it, up to three times in five minutes. It leaves alone anything started another way.
 - Quitting the app stops the services it started, after asking. That stops playback from this Mac. Services started another way keep running.
 - If the app itself crashes, its services keep running and the app picks them up when it is reopened. After that it cannot tell a crash from a normal quit of those services, so it restarts that service either way.
-- Bridge keeps its settings in `~/.config/listening-room-bridge/config.json`, and serves a debug page at `:18766`.
 - Spotify plays in an invisible player inside the app ([ADR 0290](../../docs/adrs/0290-spotify-in-the-mac-app.md)). If it cannot play, Bridge opens Chrome and uses that. To always use Chrome, turn on **Play Spotify in Chrome** in Settings → Advanced and restart Bridge. Turn off the YouTube source if you do not want Chrome to open at all.
+- Bridge keeps its settings in `~/.config/listening-room-bridge/config.json`, and serves a debug page at `:18766`.
 - Logs are in `~/Library/Logs/ListeningRoomConsole/`.
 - On a new Navidrome library, the app creates the account and gives it to Bridge. If Navidrome already has an account, or refuses the saved one, Setup asks for the login in the Sources step. You can change it later in Settings → Library.
 
@@ -76,7 +77,7 @@ The app mixes mics, music, speech, voicemail, and segment themes to your headpho
 
 New mics start muted. Choose your headphones before turning one on, because an open mic beside the Mac's speakers feeds back.
 
-Recordings go to `~/Music/Listening Room` unless you choose another folder in the mixer's setup. They are CAF files, which QuickTime Player opens. An hour takes about 1 GB. A red timer in the toolbar shows on every page while recording.
+Recordings go to `~/Music/Listening Room` unless you choose another folder in the mixer's setup. They are CAF files, which QuickTime Player opens. An hour takes about 1 GB. **Rec** in the toolbar shows the time on every page. Click it to stop.
 
 **Mixer page.** Each source has a channel strip with a fader, a peak meter, and mute. Strips are columns when they fit and rows in a narrow pane, such as beside the room. Meters are after the fader.
 
@@ -85,7 +86,7 @@ Recordings go to `~/Music/Listening Room` unless you choose another folder in th
 - **Duck** sends a strip to the ducker's sidechain. The headphones button is a mic's monitor.
 - **Ducker** on Music and **Maximizer** on Master open their settings below the strips.
 - The number beside a level is its highest peak. Click it to clear it.
-- The gear button opens devices, buffer, hardware mixer, station, and recording folder.
+- **Setup…** opens devices, buffer, hardware mixer, station, and recording folder.
 
 **Hardware mixer.** Turn on **Use a hardware mixer** in the mixer's setup if a desk makes your mix. Choose the interface, the outputs that carry music to the desk, and the inputs its mix comes back on. Only that mix is broadcast and recorded. Add each mic's input to duck the music. Listen on the desk. Keep the Mac's own sound output (System Settings → Sound) on a stereo device, or music arrives too quiet ([ADR 0284](../../docs/adrs/0284-hardware-mixer-mode-and-tap-device.md)).
 
@@ -101,5 +102,5 @@ To go on air, choose **Set Up…** under Station in the mixer's setup and enter 
 
 - If someone is already on air on the station, the app asks before it tries.
 - After a lost connection the app reconnects by itself. The toolbar turns orange, and the Dock icon bounces if you are in another app.
-- **End Broadcast** leaves the room open and the recording running.
+- Click **On Air** for the number of listeners, the title they see, and **End Broadcast**, which leaves the room open and the recording running.
 - Quitting the app ends the broadcast, after asking.

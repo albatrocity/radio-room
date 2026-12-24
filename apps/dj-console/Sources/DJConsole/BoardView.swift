@@ -20,7 +20,7 @@ struct BoardView: View {
                 } description: {
                     Text("The soundboard plays through it.")
                 } actions: {
-                    Button("Start Mixer") { Task { await model.startMixer() } }
+                    Button("Start Services") { Task { await model.startServices() } }
                         .disabled(model.busy)
                 }
             } else {

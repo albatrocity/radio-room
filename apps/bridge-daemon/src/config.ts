@@ -25,7 +25,7 @@ export const bridgeDaemonConfigSchema = z.object({
   httpListen: z.string().default(DEFAULT_HTTP_LISTEN),
   services: z
     .array(z.enum(["youtube", "tidal", "local", "spotify"]))
-    .default(["youtube", "local"]),
+    .default(["spotify", "local"]),
   chrome: z
     .object({
       executablePath: z

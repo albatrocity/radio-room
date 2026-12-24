@@ -149,27 +149,24 @@ enum BridgeLink: Equatable {
 
 /// Pages in the console sidebar. Each one covers a single job.
 enum ConsolePage: String, CaseIterable, Identifiable {
-    case show
-    case soundboard
     case mixer
+    case soundboard
     case checks
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
-        case .show: return "Show"
-        case .soundboard: return "Soundboard"
         case .mixer: return "Mixer"
+        case .soundboard: return "Soundboard"
         case .checks: return "Checks"
         }
     }
 
     var symbol: String {
         switch self {
-        case .show: return "dot.radiowaves.left.and.right"
-        case .soundboard: return "square.grid.3x3.fill"
         case .mixer: return "slider.vertical.3"
+        case .soundboard: return "square.grid.3x3.fill"
         case .checks: return "checklist"
         }
     }
@@ -236,10 +233,10 @@ struct MacSettings: Equatable {
     /// False until Bridge has answered, so blank fields are never saved over its real config.
     var loaded = false
     var deviceIngressSecret = ""
-    var serviceYoutube = true
+    var serviceYoutube = false
     var serviceLocal = true
     var serviceTidal = false
-    var serviceSpotify = false
+    var serviceSpotify = true
     var chromeExecutablePath = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
     var chromeUserDataDir = ""
     var chromeDebuggingPort = 9222

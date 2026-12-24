@@ -25,7 +25,7 @@ extension AppModel {
         guard !goingLive, !mixer.isOnAir else { return }
         goingLive = true
         defer { goingLive = false }
-        mixer.error = ""
+        errorMessage = ""
         do {
             guard let station, let password = try passwords.password(for: station) else {
                 editingStation = true
@@ -38,7 +38,7 @@ extension AppModel {
         } catch let refusal as EngineClient.StationBusy {
             busyStation = refusal.why
         } catch {
-            mixer.error = "Not on air: \(error.localizedDescription)"
+            errorMessage = "Not on air: \(error.localizedDescription)"
         }
     }
 
@@ -46,6 +46,7 @@ extension AppModel {
     func endBroadcast() async {
         wantsBroadcast = false
         await mixer.endBroadcast()
+        showMixerError()
     }
 
     func saveStation(_ address: StationAddress, password: String) throws {

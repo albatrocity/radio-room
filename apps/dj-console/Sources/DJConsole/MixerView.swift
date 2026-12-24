@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The console: transport on top, a strip for each source, the master, and the open insert below.
+/// The console: the devices in use on top, a strip for each source, the master, and the open insert below.
 struct MixerView: View {
     @EnvironmentObject var model: AppModel
     @ObservedObject var mixer: MixerModel
@@ -21,7 +21,7 @@ struct MixerView: View {
                 } description: {
                     Text("Start it to set up your mic and headphones.")
                 } actions: {
-                    Button("Start Mixer") { Task { await model.startMixer() } }
+                    Button("Start Services") { Task { await model.startServices() } }
                         .disabled(model.busy)
                 }
             }
@@ -33,7 +33,7 @@ struct MixerView: View {
     private func console(_ status: EngineStatus) -> some View {
         let problems = mixer.problems(recordingSpace: model.recordingSpace)
         return VStack(spacing: 0) {
-            TransportBar(mixer: mixer, status: status) { showsSetup = true }
+            MixerHeader(mixer: mixer, status: status) { showsSetup = true }
             Divider()
             GeometryReader { geo in
                 if geo.size.width >= ChannelStrips.columnsWidth(status, mics: mixer.mics.count) {
@@ -87,5 +87,39 @@ struct MixerView: View {
     @ViewBuilder
     private func problemList(_ problems: [MixerProblem]) -> some View {
         if !problems.isEmpty { ProblemList(problems: problems) { showsSetup = true } }
+    }
+}
+
+/// The devices in use, and the way to change them.
+private struct MixerHeader: View {
+    @ObservedObject var mixer: MixerModel
+    let status: EngineStatus
+    let openSetup: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(devices)
+                .font(.callout)
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+            Spacer(minLength: 0)
+            Button("Setup…", systemImage: "gearshape", action: openSetup)
+                .controlSize(.small)
+                .help("Audio devices, buffer, hardware mixer, station, and recording folder")
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(.bar)
+    }
+
+    /// Such as "Scarlett 4i4 · 128 · 5.3 ms".
+    private var devices: String {
+        guard status.running else { return "Audio stopped" }
+        var parts = [mixer.usesDesk ? mixer.deskDevice?.name ?? "No interface" : status.monitorDevice ?? "No headphones"]
+        if let used = status.bufferInUse ?? status.bufferFrames { parts.append("\(used)") }
+        if let ms = status.latencyMs { parts.append(String(format: "%.1f ms", ms)) }
+        return parts.joined(separator: " · ")
     }
 }
