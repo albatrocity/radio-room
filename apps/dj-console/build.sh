@@ -7,6 +7,9 @@
 #   ARCH=arm64|x64|universal   Mac to build for: Apple Silicon, Intel, or both (default: this Mac).
 #   WITH_NAVIDROME=0     Leave Navidrome out. The app then uses the one installed on the Mac.
 #   BUNDLE_RUNTIME=0     Leave the runtime out. The app then uses the services installed on the Mac.
+#   VERSION=1.2.3        Make a released build, which has this version and looks for updates. release.sh sets it.
+#                        Other builds are version 0.0.0 and never update themselves.
+#   FEED_URL             Where a released build looks for updates.
 #   LR_SIGN_IDENTITY     Signing identity (default: "Listening Room Console" from the keychain).
 #   OUT, SCRATCH         Output folder and Swift build folder.
 #   NODE_BIN, NAVIDROME_BIN, NODE_VERSION, NAVIDROME_VERSION: see scripts/stage-dj-runtime.sh.
@@ -18,6 +21,13 @@ SCRATCH="${SCRATCH:-${ROOT}/.build}"
 ARCH="${ARCH:-$(uname -m)}"
 APP="${OUT}/Listening Room.app"
 IDENTITY="${LR_SIGN_IDENTITY:-}"
+VERSION="${VERSION:-}"
+FEED_URL="${FEED_URL:-https://github.com/albatrocity/radio-room/releases/download/mac-app-feed/appcast.xml}"
+
+if [[ -n "$VERSION" && ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  echo "error: VERSION must look like 1.2.3" >&2
+  exit 1
+fi
 
 case "$ARCH" in
   arm64) ARCHS=(arm64) ;;
@@ -69,6 +79,20 @@ mkdir -p "${NEXT}/Contents/MacOS" "${NEXT}/Contents/Resources"
 lipo -create "${BINS[@]}" -output "${NEXT}/Contents/MacOS/DJConsole"
 cp "${ROOT}/Info.plist" "${NEXT}/Contents/Info.plist"
 cp "${ROOT}/AppIcon.icns" "${NEXT}/Contents/Resources/AppIcon.icns"
+if [[ -n "$VERSION" ]]; then
+  plutil -replace CFBundleShortVersionString -string "$VERSION" "${NEXT}/Contents/Info.plist"
+  plutil -replace CFBundleVersion -string "$VERSION" "${NEXT}/Contents/Info.plist"
+  plutil -insert SUFeedURL -string "$FEED_URL" "${NEXT}/Contents/Info.plist"
+fi
+
+# The updater. Its XPC services are only for sandboxed apps, and its headers only for building.
+SPARKLE="${NEXT}/Contents/Frameworks/Sparkle.framework"
+mkdir -p "${NEXT}/Contents/Frameworks"
+ditto "${SCRATCH}/artifacts/sparkle/Sparkle/Sparkle.xcframework/macos-arm64_x86_64/Sparkle.framework" "$SPARKLE"
+for part in XPCServices Headers PrivateHeaders Modules; do
+  rm -rf "${SPARKLE:?}/${part}" "${SPARKLE}/Versions/B/${part}"
+done
+cp "${SCRATCH}/artifacts/sparkle/Sparkle/LICENSE" "${NEXT}/Contents/Resources/SPARKLE-LICENSE.txt"
 
 if [[ "${BUNDLE_RUNTIME:-1}" == 1 ]]; then
   RUNTIME="${NEXT}/Contents/Resources/dj-runtime"
@@ -101,6 +125,9 @@ if [[ -d "${NEXT}/Contents/Resources/dj-runtime" ]]; then
     fi
   done < <(find "${NEXT}/Contents/Resources/dj-runtime" -type f \( -perm -u+x -o -name '*.node' -o -name '*.dylib' \) -print0)
 fi
+for part in "${SPARKLE}/Versions/B/Autoupdate" "${SPARKLE}/Versions/B/Updater.app" "$SPARKLE"; do
+  codesign --force --sign "$IDENTITY" "$part"
+done
 codesign --force --sign "$IDENTITY" "$NEXT"
 codesign --verify --deep --strict "$NEXT"
 

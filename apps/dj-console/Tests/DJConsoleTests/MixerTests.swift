@@ -210,6 +210,15 @@ final class MixerTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(EngineLevels.self, from: old).limited, 0)
     }
 
+    func testUpdatesWaitForARecording() async throws {
+        let mixer = await openMixer()
+        let reason = { AppModel.reasonToDelayUpdate(engineRunning: true, engine: mixer.status, goingLive: false) }
+        XCTAssertNil(reason())
+        FakeEngine.state["recording"] = ["active": true, "seconds": 1]
+        await mixer.refresh()
+        XCTAssertEqual(reason(), "A recording is running.")
+    }
+
     func testANewMicTakesTheNextInputMuted() async throws {
         let mixer = await openMixer()
         mixer.addMic()

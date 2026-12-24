@@ -3,6 +3,25 @@ import XCTest
 
 final class ServiceTests: XCTestCase {
     @MainActor
+    func testUpdatesWaitForTheShow() throws {
+        let reason = AppModel.reasonToDelayUpdate
+        XCTAssertNil(reason(false, nil, false))
+        XCTAssertNotNil(reason(true, nil, false), "an engine that has not answered may be on air")
+        XCTAssertEqual(reason(false, nil, true), "You are on air.")
+
+        let updater = Updater()
+        var told: [String] = []
+        updater.tellWaiting = { told.append($0) }
+        XCTAssertNoThrow(try updater.requireNoShow())
+        XCTAssertFalse(updater.shouldPostpone())
+        XCTAssertEqual(told, [])
+        updater.reasonToWait = { "A recording is running." }
+        XCTAssertThrowsError(try updater.requireNoShow())
+        XCTAssertTrue(updater.shouldPostpone())
+        XCTAssertEqual(told, ["A recording is running."])
+    }
+
+    @MainActor
     func testTheRoomLoadsOnceForEachRoomAndPerson() {
         let page = RoomWebView.Coordinator()
         let (a, b) = (URL(string: "http://web.test/rooms/a")!, URL(string: "http://web.test/rooms/b")!)

@@ -23,5 +23,6 @@ macOS binds microphone, System Audio Recording, and Keychain grants to an app's 
 
 ## See also
 
+- [0289](0289-in-app-updates-with-sparkle.md): updates that the app installs itself skip that step
 - [0275](0275-native-broadcast-console-runtime-modes.md)
 - [0084](0084-dj-mac-single-zip-supervised-bridge.md)

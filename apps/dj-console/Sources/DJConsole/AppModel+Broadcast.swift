@@ -2,6 +2,22 @@ import AppKit
 
 /// Going on air. The engine holds the connection, and this starts, ends, and watches it.
 extension AppModel {
+    /// Why the app must not be replaced now, or nil when it can be.
+    var reasonToDelayUpdate: String? {
+        Self.reasonToDelayUpdate(
+            engineRunning: supervisor.running.contains(.audioEngine), engine: mixer.status,
+            goingLive: goingLive || wantsBroadcast
+        )
+    }
+
+    /// An engine that has not answered yet may be on air, because it outlives a crash of the app.
+    static func reasonToDelayUpdate(engineRunning: Bool, engine: EngineStatus?, goingLive: Bool) -> String? {
+        if goingLive || engine?.broadcast?.isOn == true { return "You are on air." }
+        if engine?.recording.active == true { return "A recording is running." }
+        if engineRunning, engine == nil { return "The mixer has not answered yet, so a show may be running." }
+        return nil
+    }
+
     var station: StationAddress? { StationAddress(config.stationAddress) }
 
     /// `force` is the co-host's answer after being told that someone may already be on air.

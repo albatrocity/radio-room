@@ -26,6 +26,17 @@ Run `./apps/dj-console/create-signing-identity.sh` once on the Mac that builds t
 
 If Gatekeeper blocks a copied app: `xattr -dr com.apple.quarantine "Listening Room.app"`, or System Settings → Privacy & Security → Open Anyway.
 
+## Release an update
+
+```bash
+./apps/dj-console/release.sh 0.3.0 notes.txt --publish
+```
+
+Commit and push first. This builds the universal app as version 0.3.0, signs it, and puts it on GitHub with the text in `notes.txt` ([ADR 0289](../../docs/adrs/0289-in-app-updates-with-sparkle.md)). Each Mac offers it the next time the app opens, or from **Listening Room → Check for Updates…**. Updates wait until a broadcast or recording ends. Leave out `--publish` to build and sign in `dist/release` without publishing.
+
+- Install the app in Applications, from a `release.sh` zip. Builds from `build.sh` are version 0.0.0 and never update.
+- Updates are signed with a key in the build Mac's login Keychain. Back it up with `generate_keys --account listening-room -x <file>`, from `.build/artifacts/sparkle/Sparkle/bin`. Keep that file private and out of the repository.
+
 ## First run
 
 Setup has three steps:

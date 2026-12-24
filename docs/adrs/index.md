@@ -294,6 +294,7 @@ This directory contains Architectural Decision Records (ADRs) for the Listening 
 | [0286](0286-built-in-soundboard.md) | Simple mode has a built-in soundboard, kept and played by the audio engine | Partially superseded by [0288](0288-mac-app-without-advanced-mode.md) (the app has no Farrago page) |
 | [0287](0287-soundboard-remote-on-the-network.md) | Other devices on the network can play the built-in soundboard from a web page | Accepted |
 | [0288](0288-mac-app-without-advanced-mode.md) | The Mac app mixes every show itself and runs Bridge directly, without `local-remote` | Accepted |
+| [0289](0289-in-app-updates-with-sparkle.md) | In-app updates with Sparkle and GitHub releases | Accepted |
 
 ## Creating a New ADR
 

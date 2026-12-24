@@ -16,7 +16,11 @@ struct DJConsoleApp: App {
                 }
             }
             .environmentObject(model)
-            .onAppear { appDelegate.model = model }
+            .onAppear {
+                appDelegate.model = model
+                appDelegate.updater.reasonToWait = { [weak model] in model?.reasonToDelayUpdate }
+                appDelegate.updater.start()
+            }
             .frame(minWidth: 860, minHeight: 600)
             .sheet(isPresented: Binding(
                 get: { model.oauthURL != nil },
@@ -37,6 +41,9 @@ struct DJConsoleApp: App {
             }
         }
         .commands {
+            CommandGroup(after: .appInfo) {
+                if Updater.isAvailable() { CheckForUpdatesButton(updater: appDelegate.updater) }
+            }
             CommandGroup(replacing: .newItem) {}
             CommandMenu("Show") {
                 ForEach(Array(ConsolePage.allCases.enumerated()), id: \.element) { index, page in
@@ -61,15 +68,29 @@ struct DJConsoleApp: App {
     }
 }
 
+private struct CheckForUpdatesButton: View {
+    @ObservedObject var updater: Updater
+
+    var body: some View {
+        Button("Check for Updates…") { updater.check() }.disabled(!updater.canCheck)
+    }
+}
+
 /// Quitting stops the services this app started, so nothing is left playing with no window to control it.
 @MainActor
 final class ConsoleAppDelegate: NSObject, NSApplicationDelegate {
     weak var model: AppModel?
+    let updater = Updater()
     var confirmQuit: ([ManagedService], MixerModel) -> Bool = ConsoleAppDelegate.askToQuit
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard let model, !model.supervisor.running.isEmpty else { return .terminateNow }
-        guard confirmQuit(model.supervisor.running, model.mixer) else { return .terminateCancel }
+        // Install and Relaunch was the confirmation, unless music or a show started since.
+        let asked = updater.isRelaunching && model.reasonToDelayUpdate == nil && model.nowPlaying.title.isEmpty
+        guard asked || confirmQuit(model.supervisor.running, model.mixer) else {
+            updater.relaunchCancelled()
+            return .terminateCancel
+        }
         let finishStopping = model.supervisor.beginStopping()
         Task.detached {
             await finishStopping()

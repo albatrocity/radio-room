@@ -19,9 +19,9 @@
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
-  <string>0.1</string>
+  <string>0.0.0</string>
   <key>CFBundleVersion</key>
-  <string>1</string>
+  <string>0.0.0</string>
   <key>LSMinimumSystemVersion</key>
   <string>14.2</string>
   <key>NSHighResolutionCapable</key>
@@ -41,6 +41,15 @@
       </array>
     </dict>
   </array>
+  <!-- Updates. build.sh adds SUFeedURL to released builds only. -->
+  <key>SUPublicEDKey</key>
+  <string>Rbl91u1Fi4u6A1J5yDIx9iC7zVhZgKPXGlzm/hIjr8c=</string>
+  <key>SUEnableAutomaticChecks</key>
+  <true/>
+  <key>SUAllowsAutomaticUpdates</key>
+  <false/>
+  <key>SUVerifyUpdateBeforeExtraction</key>
+  <true/>
   <key>NSAppTransportSecurity</key>
   <dict>
     <key>NSAllowsLocalNetworking</key>
