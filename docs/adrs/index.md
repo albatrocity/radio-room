@@ -298,6 +298,7 @@ This directory contains Architectural Decision Records (ADRs) for the Listening 
 | [0290](0290-spotify-in-the-mac-app.md) | The Mac app plays Spotify in its own web view, with Chrome as the fallback | Accepted |
 | [0291](0291-a-commanded-track-must-be-heard.md) | A commanded track must be heard | Accepted |
 | [0292](0292-playback-controls-over-http.md) | Playback controls over HTTP | Accepted |
+| [0293](0293-sound-check-listens-to-real-players.md) | The sound check listens to real players | Accepted |
 
 ## Creating a New ADR
 

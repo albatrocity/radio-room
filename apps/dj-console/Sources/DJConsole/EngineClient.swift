@@ -215,6 +215,10 @@ struct EngineClient {
         try await call(path, method: "PUT", body: body)
     }
 
+    func playClip(_ player: String, file: URL) async throws {
+        let _: EngineStatus.Playing = try await call("/api/clips/\(player)", method: "POST", body: ["source": file.path])
+    }
+
     func stopClip(_ player: String) async throws {
         let _: EngineStatus.Playing = try await call("/api/clips/\(player)/stop", method: "POST")
     }
@@ -282,6 +286,13 @@ struct EngineClient {
             "host": station.host, "port": station.port, "password": password, "name": name,
             "force": force, "resume": resume,
         ], timeout: 30)
+    }
+
+    /// Tries the login without going on air.
+    func checkStation(_ station: StationAddress, password: String) async throws {
+        let _: EngineStatus = try await call("/api/broadcast/check", method: "POST", body: [
+            "host": station.host, "port": station.port, "password": password, "name": "",
+        ], timeout: 15)
     }
 
     func endBroadcast() async throws -> EngineStatus {

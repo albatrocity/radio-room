@@ -531,6 +531,11 @@ export class SpotifyDeviceHost {
     })
   }
 
+  /** Spotify was the last to be told to play, or is playing now. */
+  isActive(): boolean {
+    return this.spotifyExpectedActive
+  }
+
   /**
    * Another driver took over playback. Spotify's `getCurrentState()` goes null
    * for the whole stretch, which is expected rather than broken.

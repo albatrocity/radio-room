@@ -98,6 +98,12 @@ private final class FakeEngine: URLProtocol {
                 Self.state["broadcast"] = Self.broadcast(request.httpMethod == "POST" ? "live" : "off")
                 answer = Self.state
             }
+        } else if path == "/api/broadcast/check" {
+            Self.sent.append((path, (try? JSONSerialization.jsonObject(with: request.bodyData)) as? [String: Any] ?? [:]))
+            if Self.stationBusy || Self.refuses {
+                code = 409
+                answer = ["error": Self.refuses ? "wrong password" : "someone is on air", "canForce": !Self.refuses]
+            }
         } else if path.hasSuffix("/stop") {
             var clips = Self.state["clips"] as! [String: [String: Any]]
             clips[path.split(separator: "/")[2].description]!["state"] = "stopped"
@@ -495,6 +501,22 @@ final class MixerTests: XCTestCase {
         let lost = await item("reconnecting", NSNull(), ["Off air."])
         XCTAssertEqual(lost?.ok, false)
         XCTAssertEqual(lost?.detail, "Off air.")
+    }
+
+    func testCheckingTheStationDoesNotGoOnAir() async throws {
+        let mixer = await openMixer()
+        let station = StationAddress("radio.test:8010")!
+        try await mixer.checkStation(station, password: "secret")
+        XCTAssertEqual(FakeEngine.sent.map(\.path), ["/api/broadcast/check"])
+        XCTAssertEqual(FakeEngine.sent.first?.body["password"] as? String, "secret")
+        XCTAssertFalse(mixer.isOnAir)
+        FakeEngine.stationBusy = true
+        do {
+            try await mixer.checkStation(station, password: "secret")
+            XCTFail("a busy station passed")
+        } catch let busy as EngineClient.StationBusy {
+            XCTAssertEqual(busy.why, "someone is on air")
+        }
     }
 
     func testStationAddresses() {

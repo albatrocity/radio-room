@@ -91,6 +91,17 @@ impl Refusal {
     }
 }
 
+impl From<LoginError> for Refusal {
+    fn from(e: LoginError) -> Self {
+        Self::new(match e {
+            LoginError::Unreachable(why) => format!("the station did not answer: {why}"),
+            LoginError::Refused(why) => format!(
+                "the station refused the login (“{why}”). Check the password, and that nobody else is on air"
+            ),
+        })
+    }
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum State {
@@ -206,14 +217,7 @@ impl Broadcaster {
             if !request.force {
                 nobody_on_air(&air.station)?;
             }
-            stream = Some(air.station.log_in().map_err(|e| {
-                Refusal::new(match e {
-                    LoginError::Unreachable(why) => format!("the station did not answer: {why}"),
-                    LoginError::Refused(why) => format!(
-                        "the station refused the login (“{why}”). Check the password, and that nobody else is on air"
-                    ),
-                })
-            })?);
+            stream = Some(air.station.log_in()?);
         }
         let encoder = Encoder::start(air, ENGINE_RATE as f64)
             .map_err(|e| Refusal::new(format!("ffmpeg did not start: {e}")))?;
@@ -237,6 +241,24 @@ impl Broadcaster {
             spawn("send", Box::new(move || b.send(stream)))?,
             spawn("look-after", Box::new(move || c.look_after()))?,
         ])
+    }
+
+    /// Blocking. Whether Go Live would be let in, without going on air. It never logs in while someone
+    /// else is on, so it cannot interrupt them.
+    pub fn check(&self, request: BroadcastRequest) -> Result<(), Refusal> {
+        let session = self.session.lock().unwrap();
+        if session.is_some() {
+            return Err(Refusal::new("already on air"));
+        }
+        let station = Station::new(
+            &request.host,
+            request.port,
+            &request.password,
+            &request.name,
+        )
+        .map_err(Refusal::new)?;
+        nobody_on_air(&station)?;
+        Ok(station.check_login()?)
     }
 
     /// Blocking. Safe to call when off air.

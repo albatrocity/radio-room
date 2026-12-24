@@ -28,6 +28,11 @@ extension AppModel {
                 isPublic: newRoomPublic
             )
             try await attach(room: room)
+            // A new room is a new show, so hear everything once first.
+            if !mixer.isOnAir {
+                soundCheck.reset()
+                page = .checks
+            }
         } catch {
             errorMessage = error.localizedDescription
         }

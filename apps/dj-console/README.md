@@ -39,11 +39,12 @@ Commit and push first. This builds the universal app as version 0.3.0, signs it,
 
 ## First run
 
-Setup has three steps:
+Setup has four steps:
 
 1. **Account**: pick the server, then sign in with Google (passkeys work) or email.
 2. **Sources**: turn on what this Mac plays, connect Spotify and TIDAL, and choose the music folder.
-3. **Room**: create a Bridge radio room or use an existing one. The app then starts what is not running and links Bridge.
+3. **Audio**: choose your headphones and interface, add your mics, and enter the station. The station is needed only to broadcast.
+4. **Room**: create a Bridge radio room or use an existing one. The app then starts what is not running and links Bridge.
 
 ## Where things are
 
@@ -53,7 +54,7 @@ Setup has three steps:
 | Playback (bottom bar) | Play or pause (⇧⌘P), skip to the next queued track (⇧⌘→), and Auto-advance, as in the room's queue. They work with the room view off, and need a server with [ADR 0292](../../docs/adrs/0292-playback-controls-over-http.md) |
 | Mixer (⌘1) | A channel strip for each source, the ducker and maximizer, and audio setup |
 | Soundboard (⌘2) | Your own sounds, on pages of tiles |
-| Checks (⌘3) | Bridge, local library, audio, and accounts. The badge counts what needs fixing |
+| Checks (⌘3) | The sound check, then Bridge, local library, audio, and accounts. The badge counts what needs fixing |
 | Start Services (toolbar) | Appears while Bridge, the mixer, or Navidrome is not running |
 | Room menu (toolbar) | Lobby listing, open in browser, link Bridge again, switch or delete the room |
 | Room View (toolbar) | The room beside the current page. This Mac counts as a listener while it is open |
@@ -63,6 +64,7 @@ Segment themes are uploaded in the Scheduler and play through the mixer, with a 
 
 ## Services
 
+- **Sound Check** is at the top of Checks, which opens after you create a room. Play the test sound, play a song from each source, speak into each mic, and test the station login. Each line turns green once it is heard. Nothing goes on air, and you can go live without it ([ADR 0293](../../docs/adrs/0293-sound-check-listens-to-real-players.md)).
 - The app uses Bridge and Navidrome if they are already running. Otherwise it starts its own copies. A Bridge that another program started, such as `local-remote`, does not send speech and themes to the mixer. Checks says so.
 - If a service the app started crashes, the app restarts it, up to three times in five minutes. It leaves alone anything started another way.
 - Quitting the app stops the services it started, after asking. That stops playback from this Mac. Services started another way keep running.

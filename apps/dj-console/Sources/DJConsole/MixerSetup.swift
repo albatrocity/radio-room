@@ -5,17 +5,19 @@ struct MixerSetup: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject var mixer: MixerModel
 
+    static let deskNote = "Music and clips go out to the mixer. Only what comes back is broadcast and recorded. Mic strips are sidechain inputs only."
+
     var body: some View {
         VStack(spacing: 0) {
             Form {
                 if let status = mixer.status {
-                    Section { devices(status) } header: {
+                    Section { AudioDeviceFields(mixer: mixer, status: status) } header: {
                         Text("Audio Devices")
                     } footer: {
                         if mixer.routingIsFixed {
                             Footnote("The buffer and hardware mixer stay as they are while you are on air or recording.")
                         } else if mixer.usesDesk {
-                            Footnote("Music and clips go out to the mixer. Only what comes back is broadcast and recorded. Mic strips are sidechain inputs only.")
+                            Footnote(Self.deskNote)
                         }
                     }
                 }
@@ -29,11 +31,14 @@ struct MixerSetup: View {
         }
         .frame(width: 480, height: 400)
     }
+}
 
-    // MARK: Devices
+/// The devices, for the mixer's own sheet and for Setup.
+struct AudioDeviceFields: View {
+    @ObservedObject var mixer: MixerModel
+    let status: EngineStatus
 
-    @ViewBuilder
-    private func devices(_ status: EngineStatus) -> some View {
+    var body: some View {
         if status.desk != nil {
             Toggle("Use a hardware mixer", isOn: Binding(get: { mixer.usesDesk }, set: { mixer.setDesk($0) }))
                 .disabled(mixer.routingIsFixed)

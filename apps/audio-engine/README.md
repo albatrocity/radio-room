@@ -76,6 +76,7 @@ Every call needs `Authorization: Bearer <token>`.
 | `DELETE /api/recording` | Stop. Answers once the file is complete |
 | `POST /api/broadcast` | Go live, with `host`, `port`, `password`, and `name`. Answers once the station accepts. 409 with the reason if not; `canForce: true` means someone may be on air, and `force` tries anyway. `resume` keeps trying, for after a crash |
 | `DELETE /api/broadcast` | End the broadcast. The recording goes on |
+| `POST /api/broadcast/check` | Try the login without going on air. Takes the same body and refuses the same way. It does not log in while someone else is on air |
 
 A strip with an `input` but `present: false` has lost its mic. `monitorDevice` is null while the chosen monitor is missing.
 

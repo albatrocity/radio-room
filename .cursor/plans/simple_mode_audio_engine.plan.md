@@ -4,16 +4,17 @@ Replace Audio Hijack, Loopback, and Farrago with an audio engine inside the Mac 
 
 This plan covers phase 3 ("Simple mode") and its engine spikes from the [packaged DJ runtime plan](packaged_dj_runtime_5a5f3f20.plan.md). Where the two disagree about the engine, this one wins. [Changes from the parent plan](#changes-from-the-parent-plan) lists each difference.
 
-**Status:** Stages 1 to 5 are built, but not yet accepted: see what is left under [Stage 1](#stage-1-engine-and-mixer-not-on-air), [Stage 2](#stage-2-recording), [Stage 3](#stage-3-clips), and [Stage 4](#stage-4-going-live). In Stage 0, S2, S3, S4, S5, and S7 pass on this Mac, with the gaps listed in [Results so far](#results-so-far). S1 and S6 wait for the Scarlett, so the clock method can still change.
+**Status:** Stages 1 to 6 are built, but not yet accepted: see what is left under [Stage 1](#stage-1-engine-and-mixer-not-on-air), [Stage 2](#stage-2-recording), [Stage 3](#stage-3-clips), and [Stage 4](#stage-4-going-live). In Stage 0, S2, S3, S4, S5, and S7 pass on this Mac, with the gaps listed in [Results so far](#results-so-far). S1 and S6 wait for the Scarlett, so the clock method can still change.
 
-**Next:** [Stage 4b](#stage-4b-desk-mode-and-buffer-size) works on the DJ Mac in short tests: routing, mixing, ducking, desk mode, titles, and the broadcast. A full-length show there is still to do. The order of work from here, agreed on 23 December 2026:
+**Next:** the tests listed as left in each stage, then [Stage 7](#stage-7-rehearsal-then-a-real-show). [Stage 4b](#stage-4b-desk-mode-and-buffer-size) works on the DJ Mac in short tests: routing, mixing, ducking, desk mode, titles, and the broadcast. A full-length show there is still to do. The order of work from here, agreed on 23 December 2026:
 
 1. [Stage 4c](#stage-4c-ducking-controls): ducking controls. Built.
 2. [Stage 4d](#stage-4d-broadcast-loudness): a loudness mode in front of the limiter. Built.
 3. [Stage 4e](#stage-4e-players-without-chrome): a spike for Spotify without Chrome. Passed.
 4. [Stage 5](#stage-5-soundboard): soundboard. Built.
 5. Remove Advanced mode from the app, so this is how it always works ([ADR 0288](../../docs/adrs/0288-mac-app-without-advanced-mode.md)). Built.
-6. Move Spotify into the app.
+6. Move Spotify into the app. Built.
+7. [Stage 6](#stage-6-audio-in-setup): audio in setup, and a sound check. Built.
 
 **Advanced mode is gone from the app** since 23 December 2026. Stages below that mention it, or `AudioBackend`, describe how things were built. Audio Hijack shows run from `local-remote` without the app.
 
@@ -245,7 +246,7 @@ Each stage works on its own, and Advanced mode's tests pass at every stage.
 - The test above, with real Spotify through Bridge and a mic that is physically unplugged.
 - The Scarlett (S1 and S6).
 - Music level on the Scarlett. macOS mixes a tap down to stereo and makes it quieter when the players' output device has more than two channels: 9.5 dB quieter with 6 channels, 18 dB with 16, exact with 2. The Scarlett has 4 outputs, so measure it, then either correct the gain or keep the players on a stereo device.
-- Gain per source. Every player shares one tap and one gain for now.
+- Gain per source was dropped on 24 December 2026. One Music level is enough.
 - Compressor settings in the control API. The engine uses the DJ Mac's values.
 
 ### Stage 2: recording
@@ -459,13 +460,15 @@ The process ID and the visible-window setting use private WebKit calls. Both exi
 
 **Different from the design above:** the engine keeps the tile list and the page talks to it directly, not through `AudioBackend`. Mix into air and In monitor are for the whole board, not each tile.
 
-**Left:** try the grid, selecting several tiles, and dropping files on a square by hand, play tiles from a phone, then use it in a show. Not built: a key for each tile, and importing Farrago sets.
+**Left:** try the grid, selecting several tiles, and dropping files on a square by hand, play tiles from a phone, then use it in a show. A key for each tile was dropped on 24 December 2026. Not built: importing Farrago sets.
 
 ### Stage 6: audio in setup
 
-- Setup asks for a mic, headphones, and server login, and runs the pre-show check.
-- Time on air on the mixer page. The basic page was built in Stage 1 and clip levels in Stage 3.
+- Setup asks for a mic, headphones, and server login, and leads to the pre-show check. **Built:** an Audio step in Setup, and Sound Check on the Checks page. The check listens to real songs instead of playing a test sound through each source, which would pass with Spotify signed out ([ADR 0293](../../docs/adrs/0293-sound-check-listens-to-real-players.md)).
+- Time on air is on the toolbar. The basic page was built in Stage 1 and clip levels in Stage 3.
 - Mixer page as a console, for people who know DAWs. **Built:** channel strips (columns, or rows beside the room), the ducker and maximizer as inserts, and audio setup in its own sheet. Music can be muted. There is no solo, because it would change what listeners hear.
+
+**Tried on 24 December 2026:** Setup, a new room, and the sound check work on this Mac. **Left:** a first run by a co-host.
 
 **Done when** a co-host who has never seen the app gets to a recorded rehearsal using only the app.
 

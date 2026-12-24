@@ -277,7 +277,7 @@ struct ChannelStrips: View {
         ) {
             Menu {
                 Picker("Input", selection: Binding(get: { strip.input }, set: { mixer.setInput(id, $0) })) {
-                    ForEach(inputs(id, strip), id: \.self) { Text("Input \($0)").tag($0) }
+                    ForEach(mixer.inputs(for: id), id: \.self) { Text("Input \($0)").tag($0) }
                 }
                 .pickerStyle(.inline)
                 Divider()
@@ -308,12 +308,6 @@ struct ChannelStrips: View {
             Button("Reset to 0 dB") { mixer.setGain(id, 1) }
             Button("Remove Mic", role: .destructive) { mixer.removeMic(id) }
         }
-    }
-
-    /// Inputs this strip can move to. Its own stays listed even when the device is missing.
-    private func inputs(_ id: Int, _ strip: EngineStatus.Strip) -> [Int] {
-        let used = Set(mixer.mics.filter { $0.id != id }.map(\.strip.input)).union(mixer.returnInputs)
-        return Set(1...max(mixer.micChannels, 1)).subtracting(used).union([strip.input]).sorted()
     }
 
     private var addMic: some View {

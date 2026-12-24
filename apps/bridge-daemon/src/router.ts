@@ -152,6 +152,12 @@ export class Router {
     return this.spotifyDevice.prepare(trackId)
   }
 
+  /** Where the music comes from now. Spotify is not a driver, so the last one stays in `active`. */
+  playingSource(): string | null {
+    if (this.spotifyDevice?.isActive()) return "spotify"
+    return this.active?.source ?? null
+  }
+
   async pause(source?: string): Promise<void> {
     const d = source ? this.drivers.get(source) : this.active
     await d?.pause()

@@ -175,6 +175,7 @@ enum ConsolePage: String, CaseIterable, Identifiable {
 enum SetupStep: Int, CaseIterable, Identifiable {
     case account
     case sources
+    case audio
     case room
 
     var id: Int { rawValue }
@@ -183,6 +184,7 @@ enum SetupStep: Int, CaseIterable, Identifiable {
         switch self {
         case .account: return "Account"
         case .sources: return "Sources"
+        case .audio: return "Audio"
         case .room: return "Room"
         }
     }

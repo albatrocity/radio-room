@@ -32,6 +32,7 @@ type Session = {
   roomId: string
   presence: Presence
   rpc: RpcServer
+  router: Router
   drivers: Map<string, Driver>
   chrome: ChromeManager | null
   staticHost: StaticHost | null
@@ -78,6 +79,7 @@ function getStatus() {
     daemonId: activeConfig.daemonId ?? null,
     standby: !!standby,
     nowPlaying: session?.nowPlaying.current() ?? null,
+    playingSource: session?.router.playingSource() ?? null,
     playerProcesses: {
       chrome: session?.chrome?.pid() ?? null,
       spotify: session?.spotifyPlayer?.pid() ?? null,
@@ -279,6 +281,7 @@ async function connectNow(roomId: string, config: BridgeDaemonConfig) {
     roomId,
     presence,
     rpc,
+    router,
     drivers,
     chrome,
     staticHost,

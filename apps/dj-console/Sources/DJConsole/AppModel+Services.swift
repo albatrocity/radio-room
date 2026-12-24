@@ -17,6 +17,20 @@ extension AppModel {
         await refreshHealth()
     }
 
+    /// Setup needs only the mixer, before there is a room.
+    func startMixer() async {
+        guard !busy, mixer.status == nil else { return }
+        busy = true
+        errorMessage = ""
+        defer { busy = false }
+        do {
+            try await supervisor.ensureAudioEngine(config: config)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+        await mixer.refresh()
+    }
+
     /// The button that starts what is down, or nil when nothing is. Each service can be down by itself.
     static func serviceAction(bridge: BridgeLink, engineRuns: Bool, libraryDown: Bool) -> String? {
         if bridge == .stopped || !engineRuns || libraryDown { return "Start Services" }

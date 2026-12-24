@@ -52,6 +52,7 @@ extension AppModel {
     func saveStation(_ address: StationAddress, password: String) throws {
         if !password.isEmpty { try passwords.save(password, for: address) }
         config.stationAddress = address.label
+        soundCheck.login = .untried
         saveConfig()
     }
 

@@ -88,6 +88,18 @@ impl Station {
     }
 
     pub fn log_in(&self) -> Result<TcpStream, LoginError> {
+        let mut stream = self.enter()?;
+        self.describe(&mut stream)
+            .map_err(|e| LoginError::Unreachable(e.to_string()))?;
+        Ok(stream)
+    }
+
+    /// Whether the password is accepted. It hangs up before saying what it would send, so no show starts.
+    pub fn check_login(&self) -> Result<(), LoginError> {
+        self.enter().map(abandon)
+    }
+
+    fn enter(&self) -> Result<TcpStream, LoginError> {
         let unreachable = |e: &dyn std::fmt::Display| LoginError::Unreachable(e.to_string());
         let mut addr = self.address().map_err(|e| unreachable(&e))?;
         addr.set_port(self.port + 1);
@@ -98,7 +110,6 @@ impl Station {
             // A server that repeats what it was sent must not put the password in the log.
             return Err(LoginError::Refused(words.replace(&self.password, "…")));
         }
-        self.describe(&mut stream).map_err(|e| unreachable(&e))?;
         Ok(stream)
     }
 

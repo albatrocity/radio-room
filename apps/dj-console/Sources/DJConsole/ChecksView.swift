@@ -5,6 +5,7 @@ struct ChecksView: View {
 
     var body: some View {
         Form {
+            SoundCheckSection(mixer: model.mixer, check: model.soundCheck)
             Section("Listening Room") {
                 rows { !Self.audioIds.contains($0.id) }
                 Button("Start Services") { Task { await model.startServices() } }

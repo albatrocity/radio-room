@@ -43,7 +43,7 @@ extension MixerModel {
         }
 
         if status.micPermission == .denied {
-            add("Listening Room may not use the microphone.", .privacy("Privacy_Microphone"))
+            add("Listening Room may not use the microphone.", .privacy(PrivacyLink.microphone))
         } else if !usesDesk, !mics.isEmpty, status.running, status.micDevice == nil, status.micPermission == .allowed {
             add("The chosen mic is not connected.", .setup)
         } else if status.micDevice != nil {
@@ -58,7 +58,7 @@ extension MixerModel {
             ))
         }
         if status.programmeSilent {
-            add("A player is running but no sound arrives. Allow Listening Room under System Audio Recording.", .privacy("Privacy_ScreenCapture"))
+            add("A player is running but no sound arrives. Allow Listening Room under System Audio Recording.", .privacy(PrivacyLink.systemAudio))
         }
         for (player, name) in [("speech", "Speech"), ("ducked", "Voicemail and themes")] {
             if let problem = status.clips?[player]?.problem { add("\(name): \(problem)") }
@@ -82,7 +82,8 @@ extension MixerModel {
 struct ProblemList: View {
     @EnvironmentObject var model: AppModel
     let problems: [MixerProblem]
-    let openSetup: () -> Void
+    /// Nil where the devices are already on the page.
+    var openSetup: (() -> Void)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -91,12 +92,9 @@ struct ProblemList: View {
                     Warning(problem.text).fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
                     switch problem.fix {
-                    case .setup: Button("Setup…", action: openSetup)
+                    case .setup: if let openSetup { Button("Setup…", action: openSetup) }
                     case .recordingFolder: Button("Choose Folder…") { model.chooseRecordingFolder() }
-                    case .privacy(let pane):
-                        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)") {
-                            Link("Privacy Settings…", destination: url)
-                        }
+                    case .privacy(let pane): PrivacyLink(pane: pane)
                     case nil: EmptyView()
                     }
                 }
@@ -106,5 +104,18 @@ struct ProblemList: View {
         .controlSize(.small)
         .padding(8)
         .background(.orange.opacity(0.1), in: RoundedRectangle(cornerRadius: 6))
+    }
+}
+
+struct PrivacyLink: View {
+    static let microphone = "Privacy_Microphone"
+    static let systemAudio = "Privacy_ScreenCapture"
+
+    let pane: String
+
+    var body: some View {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)") {
+            Link("Privacy Settings…", destination: url)
+        }
     }
 }

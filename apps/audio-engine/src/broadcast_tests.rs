@@ -386,6 +386,40 @@ fn a_refused_login_is_explained_without_the_password() {
 }
 
 #[test]
+fn checking_the_login_puts_nothing_on_air() {
+    let show = Show::new("exec cat");
+    let check = || show.broadcaster.check(show.station.request());
+    let logins = || show.station.logins.load(Ordering::SeqCst);
+    check().unwrap();
+    assert_eq!((show.state(), logins()), (State::Off, 1));
+    assert!(!show.station.connected.load(Ordering::SeqCst));
+    assert!(show.station.audio.lock().unwrap().is_empty());
+
+    show.station.faults.refuse.store(true, Ordering::SeqCst);
+    let refusal = check().unwrap_err();
+    assert!(refusal.why.contains("Invalid password") && !refusal.why.contains(PASSWORD));
+    show.station.faults.refuse.store(false, Ordering::SeqCst);
+
+    // Someone else's show is not touched.
+    let before = logins();
+    show.station
+        .faults
+        .someone_else
+        .store(true, Ordering::SeqCst);
+    assert!(check().unwrap_err().why.contains("Their song"));
+    assert_eq!(logins(), before);
+    show.station
+        .faults
+        .someone_else
+        .store(false, Ordering::SeqCst);
+
+    // Checked, then live: the station is free again.
+    check().unwrap();
+    show.broadcaster.go_live(show.station.request()).unwrap();
+    assert_eq!(check().unwrap_err().why, "already on air");
+}
+
+#[test]
 fn a_resumed_broadcast_waits_for_the_station_to_let_go() {
     let show = Show::new("exec cat");
     show.station.faults.refuse.store(true, Ordering::SeqCst);

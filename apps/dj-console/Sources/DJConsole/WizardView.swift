@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Setup, one decision per step: who you are, what this Mac plays, and which room it plays for.
+/// Setup, one decision per step: who you are, what this Mac plays, what you hear and speak with, and the room.
 struct WizardView: View {
     @EnvironmentObject var model: AppModel
     @State private var roomChoice = RoomChoice.new
@@ -18,6 +18,7 @@ struct WizardView: View {
                 switch step {
                 case .account: accountStep
                 case .sources: sourcesStep
+                case .audio: AudioStep(mixer: model.mixer)
                 case .room: roomStep
                 }
             }
@@ -83,9 +84,9 @@ struct WizardView: View {
         return !model.sourceLocal || model.libraryLoginNeeded == nil || model.libraryLogin.isComplete
     }
 
-    /// Leaving Sources for Room checks the local library first, so its login can be asked for here.
+    /// Going on from Sources checks the local library first, so its login can be asked for here.
     private func move(to next: SetupStep) {
-        guard step == .sources, next == .room, model.sourceLocal else {
+        guard step == .sources, next.rawValue > step.rawValue, model.sourceLocal else {
             model.setupStep = next
             return
         }

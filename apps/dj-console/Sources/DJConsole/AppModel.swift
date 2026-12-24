@@ -65,6 +65,8 @@ final class AppModel: ObservableObject {
 
     @Published var goingLive = false
     @Published var playback: RoomPlayback?
+    /// Which source the music comes from, by its name in Bridge.
+    @Published var playingSource: String?
     @Published var controllingPlayback = false
     @Published var reconnectingSpotify = false
     @Published var editingStation = false
@@ -81,6 +83,7 @@ final class AppModel: ObservableObject {
     var restartLimits: [ManagedService: RestartLimit] = [:]
     let mixer: MixerModel
     let board: BoardModel
+    let soundCheck = SoundCheck()
 
     init() {
         let config = ConfigStore.load()
@@ -219,6 +222,7 @@ final class AppModel: ObservableObject {
         let bridgeConfig = status == nil ? nil : try? await bridgeConfig()
         assign(\.bridgeReachable, status != nil)
         assign(\.nowPlaying, NowPlayingStatus(bridge: status))
+        assign(\.playingSource, nowPlaying.title.isEmpty ? nil : status?["playingSource"] as? String)
         if let status {
             assign(\.bridge, BridgeStatus(
                 connected: status["connected"] as? Bool ?? false,

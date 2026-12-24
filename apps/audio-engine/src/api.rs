@@ -1,7 +1,7 @@
 //! Localhost control API. Every call needs the launch token.
 
 use crate::board::{BoardState, NewTile, SetChange, TileChange};
-use crate::broadcast::{BroadcastRequest, BroadcastStatus, Broadcaster, State as OnAir};
+use crate::broadcast::{BroadcastRequest, BroadcastStatus, Broadcaster, Refusal, State as OnAir};
 use crate::clips::{ClipState, Clips, PlayRequest, PlayState, PLAYERS};
 use crate::hal::list_devices;
 use crate::host::HostStatus;
@@ -66,6 +66,7 @@ pub fn router(state: ApiState) -> Router {
             "/api/broadcast",
             post(start_broadcast).delete(stop_broadcast),
         )
+        .route("/api/broadcast/check", post(check_broadcast))
         // Covers every path, so a new route cannot be added without the check.
         .layer(from_fn_with_state(state.clone(), require_token))
         .with_state(state)
@@ -607,12 +608,27 @@ async fn start_broadcast(
     let broadcaster = state.broadcaster.clone();
     match tokio::task::spawn_blocking(move || broadcaster.go_live(request)).await {
         Ok(Ok(())) => Json(status(&state)).into_response(),
-        Ok(Err(refusal)) => {
-            let body = serde_json::json!({ "error": refusal.why, "canForce": refusal.can_force });
-            (StatusCode::CONFLICT, Json(body)).into_response()
-        }
+        Ok(Err(refusal)) => refused(refusal),
         Err(e) => error(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
     }
+}
+
+/// Tries the login without going on air.
+async fn check_broadcast(
+    State(state): State<ApiState>,
+    Json(request): Json<BroadcastRequest>,
+) -> Response {
+    let broadcaster = state.broadcaster.clone();
+    match tokio::task::spawn_blocking(move || broadcaster.check(request)).await {
+        Ok(Ok(())) => Json(status(&state)).into_response(),
+        Ok(Err(refusal)) => refused(refusal),
+        Err(e) => error(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    }
+}
+
+fn refused(refusal: Refusal) -> Response {
+    let body = serde_json::json!({ "error": refusal.why, "canForce": refusal.can_force });
+    (StatusCode::CONFLICT, Json(body)).into_response()
 }
 
 async fn stop_broadcast(State(state): State<ApiState>) -> Json<StatusBody> {

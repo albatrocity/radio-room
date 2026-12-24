@@ -127,6 +127,14 @@ final class MixerModel: ObservableObject {
         }
     }
 
+    // MARK: Sound check
+
+    func playClip(_ player: String, file: URL) async throws { try await client.playClip(player, file: file) }
+
+    func checkStation(_ station: StationAddress, password: String) async throws {
+        try await client.checkStation(station, password: password)
+    }
+
     // MARK: Changes
 
     func setMonitor(_ uid: String) { change("/api/config", ["monitor": uid]) { $0.monitor = uid } }
@@ -293,6 +301,13 @@ final class MixerModel: ObservableObject {
     var nextInput: Int? {
         let used = Set(mics.map(\.strip.input)).union(returnInputs)
         return (1...max(micChannels, 1)).first { $0 <= micChannels && !used.contains($0) }
+    }
+
+    /// Inputs a strip can move to. Its own stays listed even when the device is missing.
+    func inputs(for id: Int) -> [Int] {
+        let used = Set(mics.filter { $0.id != id }.map(\.strip.input)).union(returnInputs)
+        let own = mics.filter { $0.id == id }.map(\.strip.input)
+        return Set(1...max(micChannels, 1)).subtracting(used).union(own).sorted()
     }
 
     var usesMacSpeakers: Bool {
