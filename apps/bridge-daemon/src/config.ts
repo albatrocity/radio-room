@@ -94,6 +94,11 @@ export const bridgeDaemonConfigSchema = z.object({
    * that something else starts must not send its clips to an engine that is not there.
    */
   audioEngine: z.object({ url: z.string(), tokenFile: z.string() }).optional(),
+  /**
+   * The Mac app's own Spotify player (ADR 0290). Spotify then needs no Chrome. Only the environment sets
+   * it, like `audioEngine`.
+   */
+  spotifyPlayer: z.string().optional(),
   nowPlayingPath: z.string().optional(),
   /** @deprecated File always uses Audio Hijack Title:/Artist:/Album: lines. */
   nowPlayingFormat: z.string().default("{title} | {artist} | {album}"),
@@ -137,7 +142,11 @@ export function resolveNowPlayingPath(
 
 /** Env overrides from the program that starts Bridge: the Mac app or local-remote. */
 export function applyEnvOverrides(config: BridgeDaemonConfig): BridgeDaemonConfig {
-  const next = { ...config, audioEngine: audioEngineFromEnv() }
+  const next = {
+    ...config,
+    audioEngine: audioEngineFromEnv(),
+    spotifyPlayer: process.env.BRIDGE_SPOTIFY_PLAYER?.trim() || undefined,
+  }
   const api = process.env.BRIDGE_API_BASE_URL?.trim()
   if (api) next.apiBaseUrl = api
   const secret = process.env.DEVICE_INGRESS_SECRET?.trim()
@@ -175,8 +184,12 @@ export function ensureDaemonId(config: BridgeDaemonConfig): BridgeDaemonConfig {
   return next
 }
 
-/** What the config file holds. The audio engine belongs to this run of Bridge, so it is left out. */
-export function serializeConfig({ audioEngine: _, ...saved }: BridgeDaemonConfig): string {
+/** What the config file holds. The Mac app's programs belong to this run of Bridge, so they are left out. */
+export function serializeConfig({
+  audioEngine: _engine,
+  spotifyPlayer: _player,
+  ...saved
+}: BridgeDaemonConfig): string {
   return JSON.stringify(saved, null, 2) + "\n"
 }
 

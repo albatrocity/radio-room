@@ -31,7 +31,7 @@ fn parse(body: &str) -> Result<Report> {
         .get("playerProcesses")
         .and_then(|v| v.as_object())
         .context("this Bridge does not report its players")?;
-    let mut roots: Vec<i32> = ["chrome", "mpv", "tidal"]
+    let mut roots: Vec<i32> = ["chrome", "mpv", "spotify", "tidal"]
         .iter()
         .filter_map(|name| players.get(*name)?.as_i64())
         .filter_map(|pid| i32::try_from(pid).ok())
@@ -64,9 +64,9 @@ mod tests {
 
     #[test]
     fn reads_the_players_bridge_started() {
-        let body = r#"{"drivers":["spotify","tidal"],"playerProcesses":{"chrome":90,"mpv":12,"tidal":null}}"#;
+        let body = r#"{"drivers":["spotify","tidal"],"playerProcesses":{"chrome":90,"mpv":12,"spotify":55,"tidal":null}}"#;
         let report = parse(body).unwrap();
-        assert_eq!(report.players.roots, vec![12, 90]);
+        assert_eq!(report.players.roots, vec![12, 55, 90]);
         assert!(report.players.tidal);
         assert_eq!(report.title, None);
     }

@@ -52,6 +52,10 @@ final class BridgeConfigTests: XCTestCase {
         XCTAssertEqual(environment["BRIDGE_AUDIO_ENGINE_URL"], "http://127.0.0.1:18767")
         XCTAssertEqual(environment["BRIDGE_AUDIO_ENGINE_TOKEN_FILE"], ConfigStore.engineTokenURL.path)
         XCTAssertNil(ProcessSupervisor.bridgeEnvironment(folder: "/x", runtime: nil)["BRIDGE_BUNDLED_BIN_DIR"])
+        XCTAssertNil(environment["BRIDGE_SPOTIFY_PLAYER"], "Bridge then uses Chrome")
+        XCTAssertEqual(
+            ProcessSupervisor.bridgeEnvironment(folder: "/x", spotifyPlayer: "/App/Player")["BRIDGE_SPOTIFY_PLAYER"], "/App/Player"
+        )
     }
 
     func testABridgeStartedByAnotherProgramFailsItsCheck() {

@@ -15,6 +15,8 @@ struct ConsoleConfig: Codable, Equatable {
     var recordingFolder: String
     /// Host and port of the Shoutcast station. Its password is in the Keychain.
     var stationAddress: String
+    /// Spotify plays in the app's own player otherwise (ADR 0290).
+    var spotifyInChrome = false
 
     static func `default`() -> ConsoleConfig {
         let home = FileManager.default.homeDirectoryForCurrentUser.path
@@ -42,7 +44,7 @@ struct ConsoleConfig: Codable, Equatable {
         case apiBaseURL, webBaseURL
         case navidromeBinary, navidromeDataFolder, navidromeURL, musicFolder
         case lastRoomId, lastRoomTitle, platformUserId, platformUserName
-        case showRoomView, recordingFolder, stationAddress
+        case showRoomView, recordingFolder, stationAddress, spotifyInChrome
     }
 
     init(
@@ -91,6 +93,7 @@ struct ConsoleConfig: Codable, Equatable {
         showRoomView = try container.decodeIfPresent(Bool.self, forKey: .showRoomView) ?? false
         recordingFolder = try container.decodeIfPresent(String.self, forKey: .recordingFolder) ?? defaults.recordingFolder
         stationAddress = try container.decodeIfPresent(String.self, forKey: .stationAddress) ?? defaults.stationAddress
+        spotifyInChrome = try container.decodeIfPresent(Bool.self, forKey: .spotifyInChrome) ?? false
     }
 }
 

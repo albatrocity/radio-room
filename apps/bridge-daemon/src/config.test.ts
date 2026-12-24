@@ -68,9 +68,12 @@ describe("audio engine", () => {
     expect(applyEnvOverrides(baseConfig({ audioEngine: engine })).audioEngine).toBeUndefined()
   })
 
-  it("is never saved", () => {
-    const saved = JSON.parse(serializeConfig(baseConfig({ audioEngine: engine, daemonId: "d1" })))
+  it("is never saved, and neither is the Spotify player", () => {
+    const saved = JSON.parse(
+      serializeConfig(baseConfig({ audioEngine: engine, spotifyPlayer: "/App/Player", daemonId: "d1" })),
+    )
     expect(saved).not.toHaveProperty("audioEngine")
+    expect(saved).not.toHaveProperty("spotifyPlayer")
     expect(saved.daemonId).toBe("d1")
   })
 })

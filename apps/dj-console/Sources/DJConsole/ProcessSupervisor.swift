@@ -74,7 +74,9 @@ final class ProcessSupervisor {
         let folder = URL(fileURLWithPath: bridge).deletingLastPathComponent().path
         try launch(
             .bridge, executable: node, arguments: [bridge, "serve"], cwd: folder,
-            environment: Self.bridgeEnvironment(folder: folder)
+            environment: Self.bridgeEnvironment(
+                folder: folder, spotifyPlayer: config.spotifyInChrome ? nil : ConfigStore.spotifyPlayer
+            )
         )
         try await waitUntilReachable(statusURL, service: .bridge)
     }
@@ -83,7 +85,8 @@ final class ProcessSupervisor {
     static func bridgeEnvironment(
         folder: String,
         path: String? = ProcessInfo.processInfo.environment["PATH"],
-        runtime: String? = ConfigStore.bundledRuntime?.path
+        runtime: String? = ConfigStore.bundledRuntime?.path,
+        spotifyPlayer: String? = nil
     ) -> [String: String] {
         var environment = [
             "BRIDGE_PACKAGE_ROOT": folder,
@@ -93,6 +96,7 @@ final class ProcessSupervisor {
             "BRIDGE_AUDIO_ENGINE_TOKEN_FILE": BridgeClips.engine["tokenFile"]!,
         ]
         environment["BRIDGE_BUNDLED_BIN_DIR"] = runtime
+        environment["BRIDGE_SPOTIFY_PLAYER"] = spotifyPlayer
         return environment
     }
 

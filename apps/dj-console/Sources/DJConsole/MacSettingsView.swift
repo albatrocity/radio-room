@@ -128,6 +128,11 @@ private struct AdvancedSettings: View {
                 SecureField("Ingress secret", text: $model.macSettings.deviceIngressSecret)
             }
             .disabled(!model.macSettings.loaded)
+            Section {
+                Toggle("Play Spotify in Chrome", isOn: $model.config.spotifyInChrome)
+            } footer: {
+                Footnote("Turn on if Spotify does not play in the app. Then choose Restart in the Bridge tab.")
+            }
             Section("Players") {
                 TextField("Chrome", text: $model.macSettings.chromeExecutablePath)
                 TextField("Chrome profile folder", text: $model.macSettings.chromeUserDataDir, prompt: Text("Optional"))

@@ -18,7 +18,7 @@ The app carries its own `audio-engine`, Bridge, Node, Navidrome, mpv, and ffmpeg
 - `WITH_NAVIDROME=0` leaves only Navidrome out.
 - `NODE_BIN` and `NAVIDROME_BIN` use local binaries instead of downloading.
 
-Chrome and TIDAL are not included. To use another mpv, set its path in Settings → Advanced. Quit the app before rebuilding.
+Chrome and TIDAL are not included. Chrome is needed only for YouTube, and as a fallback for Spotify. To use another mpv, set its path in Settings → Advanced. Quit the app before rebuilding.
 
 Run the tests with `swift test --package-path apps/dj-console`.
 
@@ -66,6 +66,7 @@ Segment themes are uploaded in the Scheduler and play through the mixer, with a 
 - Quitting the app stops the services it started, after asking. That stops playback from this Mac. Services started another way keep running.
 - If the app itself crashes, its services keep running and the app picks them up when it is reopened. After that it cannot tell a crash from a normal quit of those services, so it restarts that service either way.
 - Bridge keeps its settings in `~/.config/listening-room-bridge/config.json`, and serves a debug page at `:18766`.
+- Spotify plays in an invisible player inside the app ([ADR 0290](../../docs/adrs/0290-spotify-in-the-mac-app.md)). If it cannot play, Bridge opens Chrome and uses that. To always use Chrome, turn on **Play Spotify in Chrome** in Settings → Advanced and restart Bridge. Turn off the YouTube source if you do not want Chrome to open at all.
 - Logs are in `~/Library/Logs/ListeningRoomConsole/`.
 - On a new Navidrome library, the app creates the account and gives it to Bridge. If Navidrome already has an account, or refuses the saved one, Setup asks for the login in the Sources step. You can change it later in Settings → Library.
 

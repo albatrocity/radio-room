@@ -20,6 +20,7 @@ import { Router } from "./router"
 import { RpcServer } from "./rpcServer"
 import { StaticHost } from "./staticHost"
 import { SpotifyDeviceHost } from "./spotifyDevice"
+import { SpotifyPlayerApp } from "./spotifyPlayerApp"
 import { startConfigServer } from "./configServer"
 import { StandbyControl } from "./standbyControl"
 import { TtsService } from "./tts"
@@ -35,6 +36,7 @@ type Session = {
   chrome: ChromeManager | null
   staticHost: StaticHost | null
   spotifyDevice: SpotifyDeviceHost | null
+  spotifyPlayer: SpotifyPlayerApp | null
   localDriver: LocalDriver | null
   tidal: TidalDriver | null
   nowPlaying: NowPlayingPublisher
@@ -78,6 +80,7 @@ function getStatus() {
     nowPlaying: session?.nowPlaying.current() ?? null,
     playerProcesses: {
       chrome: session?.chrome?.pid() ?? null,
+      spotify: session?.spotifyPlayer?.pid() ?? null,
       mpv: session?.localDriver?.playerPid() ?? null,
       tidal: session?.tidal?.pid() ?? null,
     },
@@ -171,11 +174,13 @@ async function connectNow(roomId: string, config: BridgeDaemonConfig) {
   let localDriver: LocalDriver | null = null
   let tidalDriver: TidalDriver | null = null
   let spotifyDevice: SpotifyDeviceHost | null = null
+  let spotifyPlayer: SpotifyPlayerApp | null = null
 
   const needsChrome =
     activeConfig.services.includes("youtube") || activeConfig.services.includes("spotify")
 
   if (needsChrome) {
+    // Chrome opens with its first page, so Spotify in the app's own player does not open it.
     chrome = new ChromeManager(activeConfig.chrome)
     staticHost = new StaticHost()
     await staticHost.start()
@@ -233,8 +238,9 @@ async function connectNow(roomId: string, config: BridgeDaemonConfig) {
   // Spotify SDK device is opt-in via services; not a Driver / not in CAPABILITIES
   if (activeConfig.services.includes("spotify")) {
     if (!chrome || !staticHost) throw new Error("Chrome/StaticHost required for spotify")
+    if (activeConfig.spotifyPlayer) spotifyPlayer = new SpotifyPlayerApp(activeConfig.spotifyPlayer)
     spotifyDevice = new SpotifyDeviceHost(
-      chrome,
+      spotifyPlayer ?? chrome,
       staticHost,
       {
         requestAccessToken: () => device.requestAccessToken(),
@@ -243,6 +249,7 @@ async function connectNow(roomId: string, config: BridgeDaemonConfig) {
       roomId,
       presence,
       (track) => handStarted.observe(track),
+      spotifyPlayer ? chrome : null,
     )
   }
   const router = new Router(drivers, presence, nowPlaying, roomId, spotifyDevice)
@@ -276,6 +283,7 @@ async function connectNow(roomId: string, config: BridgeDaemonConfig) {
     chrome,
     staticHost,
     spotifyDevice,
+    spotifyPlayer,
     localDriver,
     tidal: tidalDriver,
     nowPlaying,
@@ -361,7 +369,11 @@ function startUiServer() {
     },
     disconnect: () => disconnect(),
     onConfigSaved: (cfg) => {
-      activeConfig = ensureDaemonId({ ...cfg, audioEngine: activeConfig.audioEngine })
+      activeConfig = ensureDaemonId({
+        ...cfg,
+        audioEngine: activeConfig.audioEngine,
+        spotifyPlayer: activeConfig.spotifyPlayer,
+      })
       console.log(`[config-ui] saved ${configPath()}`)
     },
     listAudioDevices: () => ttsService.listAudioDevices(),

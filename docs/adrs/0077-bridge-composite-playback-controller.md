@@ -1,7 +1,7 @@
 # 0077. Bridge Composite Playback Controller and Mac Daemon
 
 **Date:** 2026-07-20
-**Status:** Partially superseded by [0078](0078-spotify-web-playback-sdk-device.md) (Spotify Connect device: Spotify.app → optional Web Playback SDK in bridge Chrome)
+**Status:** Partially superseded by [0078](0078-spotify-web-playback-sdk-device.md) (Spotify Connect device: Spotify.app → optional Web Playback SDK in bridge Chrome) and [0290](0290-spotify-in-the-mac-app.md) (that SDK runs in the Mac app's own web view)
 
 ## Context
 

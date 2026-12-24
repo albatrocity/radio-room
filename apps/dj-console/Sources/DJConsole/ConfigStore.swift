@@ -42,6 +42,12 @@ enum ConfigStore {
     /// The audio engine, Bridge, and Navidrome inside the app, when it was packed with them.
     static let bundledRuntime = Bundle.main.resourceURL?.appendingPathComponent("dj-runtime", isDirectory: true)
 
+    /// The app that plays Spotify, or nil in a build without it.
+    static let spotifyPlayer: String? = {
+        let path = Bundle.main.bundlePath + "/Contents/Helpers/Listening Room Spotify.app/Contents/MacOS/SpotifyPlayer"
+        return FileManager.default.isExecutableFile(atPath: path) ? path : nil
+    }()
+
     static let navidromeLocations = ["/opt/homebrew/bin/navidrome", "/usr/local/bin/navidrome"]
 
     static let nodeLocations = ["/opt/homebrew/bin/node", "/usr/local/bin/node"]

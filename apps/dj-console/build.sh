@@ -41,15 +41,19 @@ if [[ "$ARCH" == universal && -n "${NODE_BIN:-}${NAVIDROME_BIN:-}" ]]; then
   exit 1
 fi
 
-swift_build() { # <arch> [options...]
-  local arch="$1"
-  shift
-  swift build -c release --arch "$arch" --package-path "$ROOT" --scratch-path "$SCRATCH" --product DJConsole "$@"
+swift_build() { # <arch> <product> [options...]
+  local arch="$1" product="$2"
+  shift 2
+  swift build -c release --arch "$arch" --package-path "$ROOT" --scratch-path "$SCRATCH" --product "$product" "$@"
 }
 BINS=()
+PLAYER_BINS=()
 for arch in "${ARCHS[@]}"; do
-  swift_build "$arch"
-  BINS+=("$(swift_build "$arch" --show-bin-path)/DJConsole")
+  swift_build "$arch" DJConsole
+  swift_build "$arch" SpotifyPlayer
+  BIN="$(swift_build "$arch" DJConsole --show-bin-path)"
+  BINS+=("${BIN}/DJConsole")
+  PLAYER_BINS+=("${BIN}/SpotifyPlayer")
 done
 
 # Add the programs of a second runtime to the first, so each holds both architectures.
@@ -79,9 +83,18 @@ mkdir -p "${NEXT}/Contents/MacOS" "${NEXT}/Contents/Resources"
 lipo -create "${BINS[@]}" -output "${NEXT}/Contents/MacOS/DJConsole"
 cp "${ROOT}/Info.plist" "${NEXT}/Contents/Info.plist"
 cp "${ROOT}/AppIcon.icns" "${NEXT}/Contents/Resources/AppIcon.icns"
+
+# Spotify plays in an app of its own (ADR 0290).
+PLAYER="${NEXT}/Contents/Helpers/Listening Room Spotify.app"
+mkdir -p "${PLAYER}/Contents/MacOS"
+lipo -create "${PLAYER_BINS[@]}" -output "${PLAYER}/Contents/MacOS/SpotifyPlayer"
+cp "${ROOT}/SpotifyPlayer-Info.plist" "${PLAYER}/Contents/Info.plist"
+
 if [[ -n "$VERSION" ]]; then
-  plutil -replace CFBundleShortVersionString -string "$VERSION" "${NEXT}/Contents/Info.plist"
-  plutil -replace CFBundleVersion -string "$VERSION" "${NEXT}/Contents/Info.plist"
+  for plist in "${NEXT}/Contents/Info.plist" "${PLAYER}/Contents/Info.plist"; do
+    plutil -replace CFBundleShortVersionString -string "$VERSION" "$plist"
+    plutil -replace CFBundleVersion -string "$VERSION" "$plist"
+  done
   plutil -insert SUFeedURL -string "$FEED_URL" "${NEXT}/Contents/Info.plist"
 fi
 
@@ -125,7 +138,7 @@ if [[ -d "${NEXT}/Contents/Resources/dj-runtime" ]]; then
     fi
   done < <(find "${NEXT}/Contents/Resources/dj-runtime" -type f \( -perm -u+x -o -name '*.node' -o -name '*.dylib' \) -print0)
 fi
-for part in "${SPARKLE}/Versions/B/Autoupdate" "${SPARKLE}/Versions/B/Updater.app" "$SPARKLE"; do
+for part in "${SPARKLE}/Versions/B/Autoupdate" "${SPARKLE}/Versions/B/Updater.app" "$SPARKLE" "$PLAYER"; do
   codesign --force --sign "$IDENTITY" "$part"
 done
 codesign --force --sign "$IDENTITY" "$NEXT"

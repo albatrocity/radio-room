@@ -6,6 +6,7 @@ let package = Package(
     platforms: [.macOS("14.2")],
     products: [
         .executable(name: "DJConsole", targets: ["DJConsole"]),
+        .executable(name: "SpotifyPlayer", targets: ["SpotifyPlayer"]),
     ],
     dependencies: [
         .package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.11.1"),
@@ -18,6 +19,7 @@ let package = Package(
             // build.sh puts Sparkle.framework in the app's Frameworks folder.
             linkerSettings: [.unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])]
         ),
+        .executableTarget(name: "SpotifyPlayer", path: "Sources/SpotifyPlayer"),
         .testTarget(
             name: "DJConsoleTests",
             dependencies: ["DJConsole"],

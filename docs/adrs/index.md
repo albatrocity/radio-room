@@ -82,8 +82,8 @@ This directory contains Architectural Decision Records (ADRs) for the Listening 
 | [0074](0074-quick-access-admin-panels.md) | Quick Access admin panels for plugin actions | Accepted |
 | [0075](0075-plugin-config-import-actions.md) | Schema-declared plugin config import actions (plugin-owned parsers) | Accepted |
 | [0076](0076-admin-ui-code-splitting-for-non-admins.md) | Role-gated admin UI code splitting so non-admins do not download settings/config form | Accepted |
-| [0077](0077-bridge-composite-playback-controller.md) | Bridge composite playback controller and Mac daemon | Partially superseded by [0078](0078-spotify-web-playback-sdk-device.md) |
-| [0078](0078-spotify-web-playback-sdk-device.md) | Spotify Web Playback SDK device in bridge Chrome | Accepted |
+| [0077](0077-bridge-composite-playback-controller.md) | Bridge composite playback controller and Mac daemon | Partially superseded by [0078](0078-spotify-web-playback-sdk-device.md) and [0290](0290-spotify-in-the-mac-app.md) |
+| [0078](0078-spotify-web-playback-sdk-device.md) | Spotify Web Playback SDK device in bridge Chrome | Amended by [0290](0290-spotify-in-the-mac-app.md) (plays in the Mac app; Chrome is the fallback) |
 | [0079](0079-bridge-daemon-local-control-ui.md) | Bridge daemon local control UI (room discovery + config) | Partially superseded by [0084](0084-dj-mac-single-zip-supervised-bridge.md), [0204](0204-device-trust-boundary.md), and [0275](0275-native-broadcast-console-runtime-modes.md) |
 | [0080](0080-now-playing-seek-and-volume-transport.md) | Now Playing seek and volume transport controls | Partially superseded by [0081](0081-volume-ui-via-volume-manager-plugin.md) |
 | [0081](0081-volume-ui-via-volume-manager-plugin.md) | Live volume UI via Volume Manager plugin | Accepted |
@@ -295,6 +295,7 @@ This directory contains Architectural Decision Records (ADRs) for the Listening 
 | [0287](0287-soundboard-remote-on-the-network.md) | Other devices on the network can play the built-in soundboard from a web page | Accepted |
 | [0288](0288-mac-app-without-advanced-mode.md) | The Mac app mixes every show itself and runs Bridge directly, without `local-remote` | Accepted |
 | [0289](0289-in-app-updates-with-sparkle.md) | In-app updates with Sparkle and GitHub releases | Accepted |
+| [0290](0290-spotify-in-the-mac-app.md) | The Mac app plays Spotify in its own web view, with Chrome as the fallback | Accepted |
 
 ## Creating a New ADR
 

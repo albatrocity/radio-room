@@ -4,8 +4,9 @@ import puppeteer, { type Browser, type Page } from "puppeteer-core"
 import type { BridgeDaemonConfig } from "./config"
 import { configDir } from "./config"
 import { runningPid } from "./playerProcesses"
+import type { SpotifyPage, SpotifyPages } from "./spotifyPlayerApp"
 
-export class ChromeManager {
+export class ChromeManager implements SpotifyPages {
   private browser: Browser | null = null
   private child: ChildProcess | null = null
   private pages = new Map<string, Page>()
@@ -110,6 +111,17 @@ export class ChromeManager {
     this.pages.set(key, page)
     if (url) await page.goto(url, { waitUntil: "domcontentloaded" })
     return page
+  }
+
+  async openSpotifyPage(): Promise<SpotifyPage> {
+    const page = await this.getOrCreatePage("spotify")
+    return {
+      goto: (url, options) => page.goto(url, options),
+      evaluate: page.evaluate.bind(page) as SpotifyPage["evaluate"],
+      exposeFunction: page.exposeFunction.bind(page),
+      isClosed: () => page.isClosed(),
+      chrome: page,
+    }
   }
 
   async close(): Promise<void> {

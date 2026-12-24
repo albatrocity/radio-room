@@ -187,7 +187,12 @@
 
         window.__bridgeSpotifyBoot = window.__bridgeSpotifyBoot || null
 
+        // Spotify's script and Bridge both call this. Starting twice leaves a second player with the same name.
+        var booting = false
         window.onSpotifyWebPlaybackSDKReady = function () {
+          if (booting) return
+          booting = true
+
           function run() {
             if (typeof window.__bridgeGetSpotifyToken !== "function") {
               setStatus("Waiting for bridge daemon…")
@@ -199,6 +204,7 @@
                   boot()
                 } else if (tries > 50) {
                   clearInterval(t)
+                  booting = false
                   setStatus("Bridge daemon did not attach (__bridgeGetSpotifyToken missing)")
                 }
               }, 200)
@@ -214,6 +220,7 @@
               .then(function (token) {
                 warmedToken = token || ""
                 if (!warmedToken) {
+                  booting = false
                   setStatus("Empty Spotify token from API")
                   return
                 }
@@ -221,6 +228,7 @@
                 window.__spotifyCreatePlayer()
               })
               .catch(function (err) {
+                booting = false
                 setStatus("Token error: " + (err && err.message ? err.message : err))
               })
           }

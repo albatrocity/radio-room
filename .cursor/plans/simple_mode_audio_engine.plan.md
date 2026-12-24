@@ -434,7 +434,9 @@ Spike, before any build:
 
 The process ID and the visible-window setting use private WebKit calls. Both exist on macOS 15.7.9, and a macOS update could remove them, so Chrome has to stay as the fallback.
 
-**Check while building:** the silence between songs against Chrome, recovery from a network drop, token renewal, and the DJ Mac.
+**Built** ([ADR 0290](../../docs/adrs/0290-spotify-in-the-mac-app.md)). It also fixed the Spotify page starting two players each time it loaded, which Chrome had too.
+
+**Still to check with real Spotify:** the silence between songs against Chrome, recovery from a network drop, token renewal, and the DJ Mac.
 
 **Done when** each has a result and there is a go or no-go for Spotify.
 

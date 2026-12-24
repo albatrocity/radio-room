@@ -1,10 +1,10 @@
-import type { CDPSession, Page } from "puppeteer-core"
+import type { CDPSession } from "puppeteer-core"
 import { isApproachingEnd, isNaturalFinish, isNearEnd, trackIdsEqual } from "@repo/adapter-bridge/playbackFinish"
 import { BRIDGE_SPOTIFY_DEVICE_NAME } from "@repo/adapter-bridge/protocol"
-import type { ChromeManager } from "./chrome"
 import type { DriverState } from "./drivers/Driver"
 import type { PlayingTrack } from "./nowPlaying"
 import type { Presence } from "./presence"
+import type { SpotifyPage, SpotifyPages } from "./spotifyPlayerApp"
 import type { StaticHost } from "./staticHost"
 
 const STATE_PULSE_MS = 1000
@@ -98,12 +98,16 @@ export function pickBridgeDevice<T extends { id: string | null; name: string; is
   )
 }
 
+/** Times the Mac app's own player may stop during a session before Chrome takes over. */
+const PLAYER_LOSS_MAX = 3
+
 /**
- * Hosts the Spotify Web Playback SDK in bridge Chrome and advertises the
+ * Hosts the Spotify Web Playback SDK, in the Mac app's own player or bridge Chrome, and advertises the
  * Connect device id on the device socket. Not a Driver — control stays on the Web API.
  */
 export class SpotifyDeviceHost {
-  private page: Page | null = null
+  private page: SpotifyPage | null = null
+  private playerLosses = 0
   private watchdog: NodeJS.Timeout | null = null
   private deviceId: string | null = null
   private bridgesExposed = false
@@ -140,34 +144,32 @@ export class SpotifyDeviceHost {
   private readyWaiters: Array<(deviceId: string) => void> = []
 
   constructor(
-    private readonly chrome: ChromeManager,
+    private pages: SpotifyPages,
     private readonly host: StaticHost,
     private readonly link: SpotifyDeviceLink,
     private readonly roomId: string,
     private readonly presence: Presence,
     /** Called every second with the playing track, or null when nothing plays. */
     private readonly onPlaying: (track: PlayingTrack | null) => void = () => {},
+    /** Where to play when `pages` cannot (ADR 0290). */
+    private fallback: SpotifyPages | null = null,
   ) {}
 
   async start(): Promise<void> {
     this.stopped = false
     const baseUrl = await this.host.start()
     const url = `${baseUrl}/spotify.html`
-    this.page = await this.chrome.getOrCreatePage("spotify")
-    await this.attachBridges()
-    await this.installTrackPlaybackCorsFix()
+    await this.openPage()
 
-    await this.page.bringToFront().catch(() => {})
-    await this.page.goto(url, { waitUntil: "domcontentloaded" })
-    await this.page.bringToFront().catch(() => {})
+    await this.page?.chrome?.bringToFront().catch(() => {})
+    await this.page?.goto(url, { waitUntil: "domcontentloaded" })
+    await this.page?.chrome?.bringToFront().catch(() => {})
     // Synthetic focus so autoplay / SDK client-token paths are less likely to stall.
-    await this.page
-      .click("body")
-      .catch(() => this.page?.mouse.click(8, 8).catch(() => {}))
+    await this.clickPage()
 
     // If SDK was already ready before expose, kick boot
     await this.page
-      .evaluate(() => {
+      ?.evaluate(() => {
         // @ts-expect-error page context
         if (window.Spotify && typeof window.__spotifyCreatePlayer === "function") {
           // @ts-expect-error page context
@@ -183,6 +185,36 @@ export class SpotifyDeviceHost {
       this.statePulse = setInterval(() => void this.tickStatePulse(), STATE_PULSE_MS)
     }
     console.log(`[spotify-device] host page loading ${url}`)
+  }
+
+  /** Open a fresh page and give it Bridge's functions. Chrome takes over if the first choice fails. */
+  private async openPage(): Promise<void> {
+    this.bridgesExposed = false
+    await this.teardownTrackPlaybackCorsFix()
+    try {
+      this.page = await this.pages.openSpotifyPage()
+    } catch (e) {
+      if (!this.fallback) throw e
+      await this.useFallback(e instanceof Error ? e.message : String(e))
+      this.page = await this.pages.openSpotifyPage()
+    }
+    await this.attachBridges()
+    await this.installTrackPlaybackCorsFix()
+  }
+
+  /** Play through the fallback for the rest of this session. The watchdog or caller opens its page. */
+  private async useFallback(reason: string): Promise<void> {
+    if (!this.fallback) return
+    console.warn(`[spotify-device] ${reason} — playing Spotify in Chrome instead`)
+    const failed = this.pages
+    this.pages = this.fallback
+    this.fallback = null
+    await failed.close().catch(() => {})
+  }
+
+  private async clickPage(): Promise<void> {
+    const chrome = this.page?.chrome
+    await chrome?.click("body").catch(() => chrome.mouse.click(8, 8).catch(() => {}))
   }
 
   async stop(): Promise<void> {
@@ -205,6 +237,8 @@ export class SpotifyDeviceHost {
         .catch(() => {})
     }
     this.page = null
+    // Chrome belongs to the session, which YouTube shares.
+    if (this.fallback) await this.pages.close().catch(() => {})
   }
 
   getDeviceId(): string | null {
@@ -344,9 +378,7 @@ export class SpotifyDeviceHost {
 
     // Synthetic gesture so activateElement / autoplay policy accepts the player.
     if (this.page && !this.page.isClosed()) {
-      await this.page
-        .click("body")
-        .catch(() => this.page?.mouse.click(8, 8).catch(() => {}))
+      await this.clickPage()
       await this.page
         .evaluate(() => {
           // @ts-expect-error page context
@@ -538,8 +570,8 @@ export class SpotifyDeviceHost {
    * iframe shares the page target (see ChromeManager flags).
    */
   private async installTrackPlaybackCorsFix(): Promise<void> {
-    if (!this.page || this.fetchSession) return
-    const client = await this.page.createCDPSession()
+    if (!this.page?.chrome || this.fetchSession) return
+    const client = await this.page.chrome.createCDPSession()
     this.fetchSession = client
 
     await client.send("Fetch.enable", {
@@ -681,12 +713,9 @@ export class SpotifyDeviceHost {
     try {
       if (!this.page || this.page.isClosed()) {
         console.warn("[spotify-device] page closed — recreating")
-        this.bridgesExposed = false
-        await this.teardownTrackPlaybackCorsFix()
-        this.page = await this.chrome.getOrCreatePage("spotify")
-        await this.attachBridges()
-        await this.installTrackPlaybackCorsFix()
-        await this.page.goto(url, { waitUntil: "domcontentloaded" })
+        if (++this.playerLosses >= PLAYER_LOSS_MAX) await this.useFallback("the player keeps stopping")
+        await this.openPage()
+        await this.page?.goto(url, { waitUntil: "domcontentloaded" })
         return
       }
 
@@ -863,6 +892,9 @@ export class SpotifyDeviceHost {
       "__bridgeSpotifyError",
       (kind: string, message: string) => {
         console.error(`[spotify-device] ${kind}: ${message}`)
+        if (kind === "initialization_error" && this.fallback) {
+          void this.useFallback("this web view cannot play Spotify").then(() => this.tickWatchdog(url))
+        }
         if (kind === "authentication_error") {
           console.error(
             "[spotify-device] Hint: room creator must re-link Spotify so the token includes the `streaming` scope (Premium required).",
