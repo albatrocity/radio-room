@@ -88,11 +88,12 @@ export function createBridgePlaybackApi(deps: {
    * times out, must not block the play — the Web API path still has its own
    * device fallbacks.
    */
-  async function prepareSpotifyDevice(): Promise<void> {
+  async function prepareSpotifyDevice(trackId?: string): Promise<void> {
     try {
       const result = (await rpc.call(
         "prepareSpotify",
-        {},
+        // The daemon plays this again if Spotify fails to start it (ADR 0291).
+        trackId ? { trackId } : {},
         { timeoutMs: PREPARE_SPOTIFY_TIMEOUT_MS },
       )) as { deviceId?: string | null; recreated?: boolean } | null
       if (result?.recreated) {
@@ -160,7 +161,7 @@ export function createBridgePlaybackApi(deps: {
         if (!delegate) throw new Error("Spotify delegate unavailable")
         // Renew before resolving the device: the daemon writes the new device id
         // to Redis on ready, which is what the delegate reads as preferred.
-        await prepareSpotifyDevice()
+        await prepareSpotifyDevice(trackId)
         await delegate.playTrack(trackId)
         if (lastVolume != null && delegate.setVolume) {
           await delegate.setVolume(lastVolume)

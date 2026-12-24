@@ -20,6 +20,8 @@ export type ConfigServerHandlers = {
   }
   connect: (roomId: string) => Promise<void>
   disconnect: () => Promise<void>
+  /** Load the Spotify page again. Rejects when Spotify is off or does not come back. */
+  reconnectSpotify: () => Promise<void>
   /** Reload in-memory config after a save (caller may restart session). */
   onConfigSaved: (config: BridgeDaemonConfig) => void
   /** mpv CoreAudio device list for TTS output picker (ADR 0178). */
@@ -172,6 +174,12 @@ async function handleRequest(
 
   if (method === "POST" && path === "/api/disconnect") {
     await handlers.disconnect()
+    sendJson(res, 200, { ok: true, ...handlers.getStatus() })
+    return
+  }
+
+  if (method === "POST" && path === "/api/spotify/reconnect") {
+    await handlers.reconnectSpotify()
     sendJson(res, 200, { ok: true, ...handlers.getStatus() })
     return
   }

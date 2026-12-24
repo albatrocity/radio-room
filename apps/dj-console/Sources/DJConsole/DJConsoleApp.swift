@@ -57,6 +57,9 @@ struct DJConsoleApp: App {
                     Task { await model.startServices() }
                 }
                 .keyboardShortcut("r", modifiers: .command)
+                Button("Reconnect Spotify") { Task { await model.reconnectSpotify() } }
+                    .keyboardShortcut("r", modifiers: [.command, .shift])
+                    .disabled(!model.canReconnectSpotify)
                 Button("Switch Room…") { model.openSetup(.room) }
                     .keyboardShortcut("o", modifiers: .command)
             }

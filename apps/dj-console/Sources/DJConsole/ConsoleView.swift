@@ -114,6 +114,8 @@ struct RoomMenuItems: View {
             Task { await model.startServices() }
         }
         .disabled(model.busy)
+        Button("Reconnect Spotify") { Task { await model.reconnectSpotify() } }
+            .disabled(!model.canReconnectSpotify)
         Divider()
         Button("Switch Room…") { model.openSetup(.room) }
         Button("Delete Room…", role: .destructive) {

@@ -296,6 +296,7 @@ This directory contains Architectural Decision Records (ADRs) for the Listening 
 | [0288](0288-mac-app-without-advanced-mode.md) | The Mac app mixes every show itself and runs Bridge directly, without `local-remote` | Accepted |
 | [0289](0289-in-app-updates-with-sparkle.md) | In-app updates with Sparkle and GitHub releases | Accepted |
 | [0290](0290-spotify-in-the-mac-app.md) | The Mac app plays Spotify in its own web view, with Chrome as the fallback | Accepted |
+| [0291](0291-a-commanded-track-must-be-heard.md) | A commanded track must be heard | Accepted |
 
 ## Creating a New ADR
 

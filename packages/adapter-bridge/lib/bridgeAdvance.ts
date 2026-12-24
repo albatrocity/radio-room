@@ -8,6 +8,7 @@ import type {
 import { lastEndedKey } from "./protocol"
 import type { BridgeCapabilityCache } from "./capability"
 import {
+  commandedTrackIsSilent,
   getPlayTrackStart,
   shouldCountStuckNoMedia,
   shouldHoldForUserPause,
@@ -21,6 +22,7 @@ import {
   isApproachingEnd,
   isNaturalFinish,
   lastStateShouldAdvance,
+  trackIdsEqual,
 } from "./playbackFinish"
 
 /** Consecutive no-media polls before treating as unplayable (backup if ENDED key missed). */
@@ -102,6 +104,7 @@ export function createBridgeAdvanceJob(params: {
   let lastAdvanceAt = 0
   let stuckNoMediaPolls = 0
   let unobservedPolls = 0
+  let heardStartAt: number | null = null
   let lastProbeAt = 0
   let probeIntervalMs = HEALTHY_PROBE_INTERVAL_MS
   let rpcFailureCount = 0
@@ -551,6 +554,17 @@ export function createBridgeAdvanceJob(params: {
           const queue = await getQueue({ context, roomId })
           const expectingPlayback = !!dispatched || queue.some((i) => !i.locked)
           const start = getPlayTrackStart(roomId)
+          if (
+            start &&
+            playback.state === "playing" &&
+            hasPlayableMedia(playback) &&
+            !trackIdsEqual(playbackTrackId, start.leftTrackId)
+          ) {
+            heardStartAt = start.at
+          }
+          const notStarting =
+            !hasPlayableMedia(playback) ||
+            commandedTrackIsSilent({ start, heardStartAt, state: playback.state })
           const mayCountStuck = shouldCountStuckNoMedia({
             userPause: userPauseHeld,
             start,
@@ -567,7 +581,7 @@ export function createBridgeAdvanceJob(params: {
                 `[bridge-advance] playback unobservable for ${unobservedPolls} polls in room ${roomId} — holding (not skipping)`,
               )
             }
-          } else if (expectingPlayback && !hasPlayableMedia(playback) && mayCountStuck) {
+          } else if (expectingPlayback && notStarting && mayCountStuck) {
             unobservedPolls = 0
             stuckNoMediaPolls += 1
             if (stuckNoMediaPolls >= STUCK_NO_MEDIA_POLLS) {
@@ -578,7 +592,7 @@ export function createBridgeAdvanceJob(params: {
               // one happened.
               if (dispatched) {
                 console.warn(
-                  `[bridge-advance] stuck no-media (${stuckNoMediaPolls} polls, state=${playback.state}) — skipping`,
+                  `[bridge-advance] track never started (${stuckNoMediaPolls} polls, state=${playback.state}) — skipping`,
                 )
                 await advanceToNext("stuck-stopped")
               } else if (!userPauseHeld) {
@@ -589,7 +603,7 @@ export function createBridgeAdvanceJob(params: {
               }
               return
             }
-          } else if (expectingPlayback && !hasPlayableMedia(playback) && !mayCountStuck) {
+          } else if (expectingPlayback && notStarting && !mayCountStuck) {
             // Startup grace after a commanded play — do not accumulate stuck polls yet.
             stuckNoMediaPolls = 0
             unobservedPolls = 0

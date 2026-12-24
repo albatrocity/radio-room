@@ -63,6 +63,7 @@ final class AppModel: ObservableObject {
     var oauthStartedLinked = false
 
     @Published var goingLive = false
+    @Published var reconnectingSpotify = false
     @Published var editingStation = false
     /// Why the station looks busy, while the co-host decides what to do about it.
     @Published var busyStation: String?
@@ -103,6 +104,11 @@ final class AppModel: ObservableObject {
         if sourceYoutube { sources.append("youtube") }
         if sourceLocal { sources.append("local") }
         return sources
+    }
+
+    /// Asks the setting, because `sources` leaves Spotify out while its player is missing.
+    var canReconnectSpotify: Bool {
+        macSettings.serviceSpotify && bridgeLink == .linked && !reconnectingSpotify
     }
 
     var roomURL: URL? {

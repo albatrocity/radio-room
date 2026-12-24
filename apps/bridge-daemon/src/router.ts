@@ -147,9 +147,9 @@ export class Router {
   }
 
   /** Renew the Spotify SDK lease before the API commands playback (ADR 0161). */
-  async prepareSpotify(): Promise<{ deviceId: string | null; recreated: boolean }> {
+  async prepareSpotify(trackId?: string): Promise<{ deviceId: string | null; recreated: boolean }> {
     if (!this.spotifyDevice) return { deviceId: null, recreated: false }
-    return this.spotifyDevice.prepare()
+    return this.spotifyDevice.prepare(trackId)
   }
 
   async pause(source?: string): Promise<void> {

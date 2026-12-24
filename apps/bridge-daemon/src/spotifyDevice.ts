@@ -1,5 +1,12 @@
 import type { CDPSession } from "puppeteer-core"
-import { isApproachingEnd, isNaturalFinish, isNearEnd, trackIdsEqual } from "@repo/adapter-bridge/playbackFinish"
+import {
+  canonicalTrackId,
+  isApproachingEnd,
+  isNaturalFinish,
+  isNearEnd,
+  PROGRESS_RESET_MAX_MS,
+  trackIdsEqual,
+} from "@repo/adapter-bridge/playbackFinish"
 import { BRIDGE_SPOTIFY_DEVICE_NAME } from "@repo/adapter-bridge/protocol"
 import type { DriverState } from "./drivers/Driver"
 import type { PlayingTrack } from "./nowPlaying"
@@ -34,6 +41,13 @@ const PLAYBACK_ERROR_WINDOW_MS = 120_000
  * Spotify track queued after a long local/YouTube stretch starts on first try.
  */
 const LEASE_MAX_AGE_MS = 5 * 60_000
+/**
+ * After a `playback_error`, how often to look for a moving track, and how often to ask Spotify for it
+ * again. All of it fits in the time the API waits before it skips the track (ADR 0291).
+ */
+const RECOVERY_POLL_MS = 1000
+const RECOVERY_POLLS = 3
+const RECOVERY_REPLAYS = 2
 /** Recreate + `ready` + Connect-list reconciliation, worst case. */
 const PREPARE_READY_TIMEOUT_MS = 12_000
 
@@ -131,6 +145,11 @@ export class SpotifyDeviceHost {
   private sdkReconnecting = false
   private sdkReconnectTimeout: NodeJS.Timeout | null = null
   private lastPlaybackErrorAt = 0
+  /** The track the API is about to play or is playing. Null once it ends, or with an API that does not say. */
+  private commandedTrackId: string | null = null
+  /** Changes with every new command or recovery, which ends the check of an older one. */
+  private recoveryRun = 0
+  private reconnectInFlight: Promise<string> | null = null
   /** Coalesce overlapping prepare() calls onto one renewal. */
   private prepareInFlight: Promise<{ deviceId: string | null; recreated: boolean }> | null = null
   /**
@@ -402,6 +421,7 @@ export class SpotifyDeviceHost {
     if (this.reattachPlaybackAfterReady) {
       this.reattachPlaybackAfterReady = false
       await this.reattachPlaybackToDevice(resolvedId)
+      await this.confirmRecovered(resolvedId)
     }
   }
 
@@ -419,7 +439,9 @@ export class SpotifyDeviceHost {
    * Spotify tracks pay nothing; only a device that has sat idle through a long
    * local/YouTube stretch is recreated (~1-3s) before the play command lands.
    */
-  async prepare(): Promise<{ deviceId: string | null; recreated: boolean }> {
+  async prepare(trackId?: string): Promise<{ deviceId: string | null; recreated: boolean }> {
+    this.recoveryRun += 1
+    if (trackId) this.commandedTrackId = canonicalTrackId(trackId)
     // Spotify is about to own playback again: blindness from here is a fault.
     this.spotifyExpectedActive = true
     this.sdkStateMissingSince = 0
@@ -858,6 +880,113 @@ export class SpotifyDeviceHost {
     }
   }
 
+  /**
+   * A transfer that succeeds can still leave the track loaded and paused, when it crosses the API's own
+   * retry. Nothing else plays it then, so wait until the track moves, and ask for it again if it does not.
+   */
+  private async confirmRecovered(deviceId: string): Promise<void> {
+    const run = ++this.recoveryRun
+    const current = () =>
+      run === this.recoveryRun && !this.stopped && !this.sdkReconnecting && this.spotifyExpectedActive
+
+    for (let replays = 0; ; replays++) {
+      let before: number | null = null
+      for (let poll = 0; poll < RECOVERY_POLLS; poll++) {
+        await new Promise((r) => setTimeout(r, RECOVERY_POLL_MS))
+        if (!current()) return
+        const now = await this.readSdkSnapshot().catch(() => null)
+        const moving = now && !now.paused && !trackIdsEqual(now.trackId, this.endedForTrackId)
+        if (moving && before != null && (now.position ?? 0) > before) return
+        before = moving ? now.position : null
+      }
+      if (!current()) return
+      if (replays >= RECOVERY_REPLAYS) break
+      const track = await this.trackToReplay()
+      // A new player was not enough, so load the page again, as a DJ would refresh the tab.
+      if (replays > 0) deviceId = (await this.refreshPage()) ?? deviceId
+      if (!current()) return
+      if (track) await this.replayTrack(deviceId, track)
+    }
+    console.warn("[spotify-device] still silent after playback_error — the API skips this track")
+  }
+
+  /** The track that should be playing and where it stopped, or null when there is none. */
+  private async trackToReplay(): Promise<{ id: string; position: number; paused: boolean } | null> {
+    const loaded = await this.readSdkSnapshot().catch(() => null)
+    // The loaded track may be the one that just ended, which must not play again.
+    const loadedId = trackIdsEqual(loaded?.trackId, this.endedForTrackId) ? null : loaded?.trackId
+    const id = this.commandedTrackId ?? loadedId
+    if (!id) return null
+    const same = trackIdsEqual(id, loadedId)
+    return { id, position: same ? (loaded?.position ?? 0) : 0, paused: same && !!loaded?.paused }
+  }
+
+  /** Load the Spotify page again, and resolve on the new device, or null when it does not come back. */
+  private async refreshPage(): Promise<string | null> {
+    console.log("[spotify-device] refreshing the Spotify page")
+    const ready = this.waitForReady(PREPARE_READY_TIMEOUT_MS)
+    this.sdkReconnecting = true
+    this.reattachPlaybackAfterReady = false
+    this.lastGoodPlayback = null
+    this.lastSnapshot = null
+    this.armSdkReconnectTimeout()
+    try {
+      const url = `${await this.host.start()}/spotify.html`
+      if (!this.page || this.page.isClosed()) await this.openPage()
+      await this.page?.goto(url, { waitUntil: "domcontentloaded" })
+    } catch (e) {
+      console.warn("[spotify-device] refresh failed:", e)
+      this.clearSdkReconnecting()
+      return null
+    }
+    const deviceId = await ready
+    if (!deviceId) this.clearSdkReconnecting()
+    return deviceId
+  }
+
+  /**
+   * The DJ asked for a new connection. A track that was playing, or never started, plays on after it.
+   * One that was paused partway stays paused.
+   */
+  reconnect(): Promise<string> {
+    this.reconnectInFlight ??= this.reconnectNow().finally(() => {
+      this.reconnectInFlight = null
+    })
+    return this.reconnectInFlight
+  }
+
+  private async reconnectNow(): Promise<string> {
+    const run = ++this.recoveryRun
+    this.playbackErrorAttempts = 0
+    const track = this.spotifyExpectedActive ? await this.trackToReplay() : null
+    const deviceId = await this.refreshPage()
+    if (!deviceId) throw new Error("Spotify did not connect again. Restart Bridge in Settings.")
+    const pausedPartway = track?.paused && track.position >= PROGRESS_RESET_MAX_MS
+    if (track && !pausedPartway && run === this.recoveryRun) {
+      await this.replayTrack(deviceId, track)
+      void this.confirmRecovered(deviceId)
+    }
+    return deviceId
+  }
+
+  private async replayTrack(deviceId: string, track: { id: string; position: number }): Promise<void> {
+    console.log(`[spotify-device] playing ${track.id} again from ${Math.round(track.position / 1000)}s`)
+    try {
+      const token = await this.fetchAccessToken()
+      const res = await fetch(
+        `https://api.spotify.com/v1/me/player/play?device_id=${encodeURIComponent(deviceId)}`,
+        {
+          method: "PUT",
+          headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ uris: [`spotify:track:${track.id}`], position_ms: track.position }),
+        },
+      )
+      if (!res.ok) console.warn(`[spotify-device] playing it again failed (${res.status})`)
+    } catch (e) {
+      console.warn("[spotify-device] playing it again failed:", e)
+    }
+  }
+
   private async recoverFromAuthError(url: string): Promise<void> {
     if (this.stopped || this.authRecoveryInFlight || !this.page || this.page.isClosed()) return
     this.authRecoveryInFlight = true
@@ -1058,6 +1187,7 @@ export class SpotifyDeviceHost {
   private emitEnded(trackId: string) {
     if (this.endedForTrackId === trackId) return
     this.endedForTrackId = trackId
+    if (trackIdsEqual(trackId, this.commandedTrackId)) this.commandedTrackId = null
     this.lastGoodPlayback = null
     console.log(`[spotify-device] ENDED trackId=${trackId}`)
     void this.presence.publish({

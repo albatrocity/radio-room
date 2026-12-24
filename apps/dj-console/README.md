@@ -67,6 +67,7 @@ Segment themes are uploaded in the Scheduler and play through the mixer, with a 
 - Quitting the app stops the services it started, after asking. That stops playback from this Mac. Services started another way keep running.
 - If the app itself crashes, its services keep running and the app picks them up when it is reopened. After that it cannot tell a crash from a normal quit of those services, so it restarts that service either way.
 - Spotify plays in an invisible player inside the app ([ADR 0290](../../docs/adrs/0290-spotify-in-the-mac-app.md)). If it cannot play, Bridge opens Chrome and uses that. To always use Chrome, turn on **Play Spotify in Chrome** in Settings → Advanced and restart Bridge. Turn off the YouTube source if you do not want Chrome to open at all.
+- If Spotify stops by itself, Bridge tries to start the song again, and refreshes the player if that does not help. To do it by hand, choose **Reconnect Spotify** (⇧⌘R) in the Show menu, the Room menu, or Checks. The song goes on from the same place ([ADR 0291](../../docs/adrs/0291-a-commanded-track-must-be-heard.md)).
 - Bridge keeps its settings in `~/.config/listening-room-bridge/config.json`, and serves a debug page at `:18766`.
 - Logs are in `~/Library/Logs/ListeningRoomConsole/`.
 - On a new Navidrome library, the app creates the account and gives it to Bridge. If Navidrome already has an account, or refuses the saved one, Setup asks for the login in the Sources step. You can change it later in Settings → Library.

@@ -13,6 +13,13 @@ final class ServiceTests: XCTestCase {
         XCTAssertEqual(action(.otherRoom, true, false), "Link Bridge")
     }
 
+    @MainActor
+    func testABridgeErrorIsShownAsItsSentence() {
+        let error = APIError.status(500, #"{"ok":false,"error":"Bridge is not linked to a room."}"#)
+        XCTAssertEqual(AppModel.bridgeError(error), "Bridge is not linked to a room.")
+        XCTAssertEqual(AppModel.bridgeError(APIError.message("Offline")), "Offline")
+    }
+
     func testANewMacPlaysSpotifyAndTheLibrary() {
         let services = MacSettings().bridgeBody(base: [:])["services"] as? [String]
         XCTAssertEqual(services, ["spotify", "local"])

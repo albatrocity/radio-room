@@ -361,6 +361,11 @@ function startUiServer() {
   const config = loadConfig()
   activeConfig = ensureDaemonId(config)
   return startConfigServer(config.httpListen, {
+    reconnectSpotify: async () => {
+      const device = session?.spotifyDevice
+      if (!device) throw new Error("Spotify is not one of Bridge's sources, or Bridge is not linked to a room.")
+      await device.reconnect()
+    },
     getStatus,
     connect: async (roomId) => {
       const cfg = loadConfig()

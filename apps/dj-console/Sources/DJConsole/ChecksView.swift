@@ -15,8 +15,11 @@ struct ChecksView: View {
                 rows { Self.audioIds.contains($0.id) }
             }
             Section("Accounts") {
-                if model.sources.contains("spotify") {
+                if model.macSettings.serviceSpotify {
                     CheckRow(item: account("Spotify", linked: model.spotifyLinked))
+                    Button("Reconnect Spotify") { Task { await model.reconnectSpotify() } }
+                        .disabled(!model.canReconnectSpotify)
+                        .help("Use this when Spotify stops by itself. The music pauses for a few seconds")
                 }
                 if model.sources.contains("tidal") {
                     CheckRow(item: account("TIDAL", linked: model.tidalLinked))

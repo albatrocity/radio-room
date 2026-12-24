@@ -199,6 +199,31 @@ extension AppModel {
         await mixer.record(folder: folder, name: RecordingSpace.fileName(title: config.lastRoomTitle))
     }
 
+    /// Loads Spotify's player again, for music that stopped by itself. The song goes on from the same place.
+    func reconnectSpotify() async {
+        guard !reconnectingSpotify else { return }
+        reconnectingSpotify = true
+        errorMessage = ""
+        statusMessage = "Reconnecting Spotify…"
+        defer { reconnectingSpotify = false }
+        do {
+            _ = try await LocalClient.sendJSON(Self.bridge("/api/spotify/reconnect"), method: "POST")
+            statusMessage = "Spotify reconnected"
+        } catch {
+            statusMessage = ""
+            errorMessage = "Spotify did not reconnect: \(Self.bridgeError(error))"
+        }
+    }
+
+    /// Bridge answers a failure with JSON that holds one sentence.
+    static func bridgeError(_ error: Error) -> String {
+        guard case APIError.status(_, let body) = error,
+              let answer = try? JSONSerialization.jsonObject(with: Data(body.utf8)) as? [String: Any],
+              let message = answer["error"] as? String
+        else { return error.localizedDescription }
+        return message
+    }
+
     /// Go Live and Record are on every page, so what went wrong with them is too.
     func showMixerError() {
         guard !mixer.error.isEmpty else { return }

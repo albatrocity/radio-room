@@ -128,7 +128,7 @@ export class RpcServer {
       case "getPlayback":
         return this.router.getPlayback(p.source != null ? String(p.source) : undefined)
       case "prepareSpotify":
-        return this.router.prepareSpotify()
+        return this.router.prepareSpotify(p.trackId != null ? String(p.trackId) : undefined)
       case "search": {
         if (String(p.source) !== "local" || !this.localDriver) return []
         return this.localDriver.search(
