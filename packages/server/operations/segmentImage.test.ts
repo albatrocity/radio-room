@@ -9,6 +9,7 @@ const m = vi.hoisted(() => ({
   prepareRoomImage: vi.fn(),
   getAssetBucket: vi.fn(() => "bucket"),
   getAssetCdnBaseUrl: vi.fn(() => "https://cdn.example"),
+  assertAssetStorageConfigured: vi.fn(),
 }))
 
 vi.mock("../services/SchedulingService", () => ({
@@ -26,6 +27,7 @@ vi.mock("./data/prepareRoomImage", () => ({
 vi.mock("../lib/assetEnv", () => ({
   getAssetBucket: m.getAssetBucket,
   getAssetCdnBaseUrl: m.getAssetCdnBaseUrl,
+  assertAssetStorageConfigured: m.assertAssetStorageConfigured,
 }))
 
 import { clearSegmentImage, SegmentImageError, uploadSegmentImage } from "./segmentImage"
@@ -65,7 +67,7 @@ describe("uploadSegmentImage", () => {
   })
 
   it("returns 503 when asset storage is not configured", async () => {
-    m.getAssetBucket.mockImplementationOnce(() => {
+    m.assertAssetStorageConfigured.mockImplementationOnce(() => {
       throw new Error("ASSET_S3_BUCKET is not configured")
     })
     const err = await uploadSegmentImage({ context, segmentId: "seg-1", file }).catch((e) => e)
