@@ -819,6 +819,98 @@ describe("handleRoomNowPlayingData — bridge/shoutcast same-play dedup", () => 
     expect(m.addTrackToRoomPlaylist.mock.calls[0][0].item.track.title).toBe("Other Song")
   })
 
+  describe("a song the device reports before the station does", () => {
+    const station = (title: string) => ({
+      trackId: `hash-${title}`,
+      sourceType: "shoutcast" as const,
+      title,
+      artist: "Queen",
+      album: "Innuendo",
+      stationMeta: { title: `${title} | Queen | Innuendo`, bitrate: "256" },
+    })
+    const device = (title: string) => ({
+      trackId: `Queen-${title}-Innuendo`,
+      sourceType: "rtmp" as const,
+      title,
+      artist: "Queen",
+      album: "Innuendo",
+    })
+    const played = () =>
+      m.addTrackToRoomPlaylist.mock.calls.map(([{ item }]) => item.track.title)
+
+    beforeEach(() => {
+      m.findRoom.mockResolvedValue(
+        baseRoom({ playbackControllerId: "bridge", playbackMode: "app-controlled" }),
+      )
+      let stored: Record<string, unknown> = {}
+      m.getRoomCurrent.mockImplementation(async () => stored)
+      m.setRoomCurrent.mockImplementation(async ({ meta }) => {
+        stored = meta
+      })
+      m.writeJsonToHset.mockImplementation(async ({ attributes }) => {
+        stored = { ...stored, stationMeta: JSON.parse(attributes.stationMeta) }
+      })
+    })
+
+    const report = async (...submissions: Array<ReturnType<typeof station | typeof device>>) => {
+      for (const submission of submissions) {
+        await handleRoomNowPlayingData({ context, roomId: "r1", submission })
+      }
+    }
+
+    it("does not go back to the old song while the station still names it", async () => {
+      await report(
+        station("Slightly Mad"),
+        device("Headlong"),
+        station("Slightly Mad"),
+        station("Headlong"),
+      )
+      expect(played()).toEqual(["Slightly Mad", "Headlong"])
+    })
+
+    it("holds for several songs in a row", async () => {
+      await report(
+        station("Slightly Mad"),
+        device("Headlong"),
+        station("Slightly Mad"),
+        station("Headlong"),
+        device("Delilah"),
+        station("Headlong"),
+        station("Delilah"),
+      )
+      expect(played()).toEqual(["Slightly Mad", "Headlong", "Delilah"])
+    })
+
+    it("records a song played from the queue once, with its DJ", async () => {
+      const addedBy = { userId: "u1", username: "dj" }
+      const track = { id: "sp1", title: "Headlong", artists: [{ id: "q", title: "Queen", urls: [] }] }
+      const clicked = {
+        title: "Headlong",
+        track,
+        mediaSource: { type: "spotify", trackId: "sp1" },
+        addedAt: 1,
+        addedBy,
+      }
+      await report(station("Slightly Mad"))
+      m.getDispatchedTrack.mockResolvedValueOnce(clicked)
+      await report(device("Headlong"), station("Slightly Mad"), station("Headlong"))
+      expect(played()).toEqual(["Slightly Mad", "Headlong"])
+      expect(m.addTrackToRoomPlaylist.mock.calls[1][0].item.addedBy).toEqual(addedBy)
+      // One "now playing" chat message per song
+      expect(emit.mock.calls.filter(([, event]) => event === "TRACK_CHANGED")).toHaveLength(2)
+    })
+
+    it("still follows the station back to a song it played before", async () => {
+      await report(
+        station("Slightly Mad"),
+        device("Headlong"),
+        station("Headlong"),
+        station("Slightly Mad"),
+      )
+      expect(played()).toEqual(["Slightly Mad", "Headlong", "Slightly Mad"])
+    })
+  })
+
   it("does not add another row when the device post gains an album", async () => {
     m.findRoom.mockResolvedValue(baseRoom({ fetchMeta: true, type: "live" }))
     m.getRoomCurrent.mockResolvedValue({

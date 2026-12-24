@@ -7,6 +7,7 @@ import {
   AppContext,
   QueueItem,
   Room,
+  Station,
   MediaSourceSubmission,
   MetadataSourceTrack,
   MetadataSourceTrackData,
@@ -144,18 +145,16 @@ async function persistRoomNowPlaying({
     console.log(
       `[handleRoomNowPlayingData] Same track detected, skipping processing for room ${roomId}`,
     )
+    // The station has caught up with a song the device reported first
+    if (submission.stationMeta && submission.stationMeta.title !== current?.stationMeta?.title) {
+      await saveStationMeta(context, roomId, submission.stationMeta)
+    }
     return null
   }
 
   // Store station meta if provided
   if (submission.stationMeta) {
-    await writeJsonToHset({
-      context,
-      setKey: `room:${roomId}:current`,
-      attributes: {
-        stationMeta: JSON.stringify(submission.stationMeta),
-      },
-    })
+    await saveStationMeta(context, roomId, submission.stationMeta)
   }
 
   // In streaming mode, skip all track processing. For non-live rooms
@@ -256,7 +255,9 @@ async function persistRoomNowPlaying({
     track: track.title,
     artwork: (room?.artworkStreamingOnly ? undefined : room?.artwork) || track.album?.images?.[0]?.url,
     lastUpdatedAt: Date.now().toString(),
-    stationMeta: submission.stationMeta,
+    // A device reports a song before the station does. Keep the station's last title, so a poll
+    // that still reads it is not taken for a new play.
+    stationMeta: submission.stationMeta ?? current?.stationMeta,
     release: nowPlaying,
   }
 
@@ -336,6 +337,14 @@ async function persistRoomNowPlaying({
   }
 }
 
+async function saveStationMeta(context: AppContext, roomId: string, stationMeta: Station) {
+  await writeJsonToHset({
+    context,
+    setKey: `room:${roomId}:current`,
+    attributes: { stationMeta: JSON.stringify(stationMeta) },
+  })
+}
+
 const STREAM_MEDIA_SOURCE_TYPES = new Set(["shoutcast", "rtmp"])
 const CATALOG_MEDIA_SOURCE_TYPES = new Set(["spotify", "tidal", "youtube", "local"])
 
@@ -403,7 +412,10 @@ function isSameTrack(
     const currentStation = current.stationMeta?.title
     const nextStation = submission.stationMeta?.title
     if (currentStation && nextStation) {
-      return sameStationPlay(currentStation, nextStation)
+      const unchanged = sameStationPlay(currentStation, nextStation)
+      // The kept title names the current song only if the station reported that song. After a
+      // device report it is the station's last title: unchanged means the station is behind.
+      if (unchanged || current.nowPlaying.mediaSource.type === "shoutcast") return unchanged
     }
     return sameTitleAndArtist(
       current.nowPlaying.track?.title,
