@@ -145,6 +145,12 @@
         font-size: 2.5rem;
         line-height: 1.15;
       }
+      /* Side by side in one of six columns, and as tall as one, so the names line up. */
+      .tile .emoji.two {
+        font-size: min(2.5rem, 4.1vw);
+        line-height: 2.875rem;
+        white-space: nowrap;
+      }
       .tile .mark {
         position: absolute;
         right: 4px;
@@ -176,6 +182,9 @@
         .tile .emoji {
           font-size: 1.9rem;
         }
+        .tile .emoji.two {
+          line-height: 2.185rem;
+        }
       }
     </style>
   </head>
@@ -194,6 +203,7 @@
       const COLUMNS = 6;
       const $ = (id) => document.getElementById(id);
       const buttons = new Map();
+      const isTwo = (emoji) => !!Intl.Segmenter && [...new Intl.Segmenter().segment(emoji)].length > 1;
       let socket = null;
       let retry = 500;
       let retrying = 0;
@@ -308,7 +318,7 @@
             button.dataset.look = look;
             const mark = tile.problem ? "⚠︎" : { loop: "↻", hold: "✋︎" }[tile.mode];
             button.replaceChildren(tile.name);
-            if (tile.emoji) button.prepend(part("emoji", tile.emoji));
+            if (tile.emoji) button.prepend(part(isTwo(tile.emoji) ? "emoji two" : "emoji", tile.emoji));
             if (mark) button.append(part("mark", mark));
           }
         }

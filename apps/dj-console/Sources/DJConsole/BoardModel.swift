@@ -126,13 +126,14 @@ final class BoardModel: ObservableObject {
     /// They keep their squares there if those are empty.
     func move(_ files: Set<String>, toSet set: Int) { change(files, ["set": set]) { $0.set = set } }
 
-    /// The last emoji in some text, because a new one is typed after the old one.
+    /// The last two emoji in some text, because a new one is typed after the old ones. Nil when there are none.
     static func emoji(in text: String) -> String? {
-        text.last { character in
+        let found = text.filter { character in
             guard let first = character.unicodeScalars.first?.properties, first.isEmoji else { return false }
             // Digits count as emoji too, unless something after them makes them one.
             return first.isEmojiPresentation || character.unicodeScalars.count > 1
-        }.map(String.init)
+        }
+        return found.isEmpty ? nil : String(found.suffix(2))
     }
 
     // MARK: Sets

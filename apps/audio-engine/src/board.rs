@@ -23,8 +23,8 @@ const MAX_SETS: usize = 50;
 /// Far more squares than fit on a screen.
 const MAX_CELL: usize = 2_000;
 const MAX_NAME: usize = 100;
-/// The longest ones, such as families, take 25 to 35 bytes.
-const MAX_EMOJI_BYTES: usize = 48;
+/// Room for two. The longest ones, such as families, take 25 to 35 bytes.
+const MAX_EMOJI_BYTES: usize = 96;
 /// How many can sound at once.
 const VOICES: usize = 16;
 /// Longer tiles are decoded when they are pressed.
@@ -1114,7 +1114,7 @@ mod tests {
         board.add_set(" Late show ").unwrap();
         let change = TileChange {
             set: Some(2),
-            emoji: Some("👨‍👩‍👧‍👦".into()),
+            emoji: Some("👩🏻‍❤️‍💋‍👨🏿👨‍👩‍👧‍👦".into()),
             ..TileChange::default()
         };
         set(&board, "y", change);
@@ -1123,7 +1123,7 @@ mod tests {
         assert_eq!(again.sets[1].name, "Late show");
         let y = &again.tiles[2].settings;
         assert_eq!((y.file.as_str(), y.set, y.cell), ("y", 2, Some(1)));
-        assert_eq!(y.emoji, "👨‍👩‍👧‍👦");
+        assert_eq!(y.emoji, "👩🏻‍❤️‍💋‍👨🏿👨‍👩‍👧‍👦");
         let lost = br#"{"sets":[{"id":7,"name":"A"}],"tiles":[{"file":"x","set":9}]}"#;
         fs::write(folder.join(LIST), lost).unwrap();
         assert_eq!(open().state().tiles[0].settings.set, 7);

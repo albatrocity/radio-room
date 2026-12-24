@@ -447,7 +447,10 @@ private struct BoardTile: View {
         // Between the symbols and the time, and as large as fits under two lines of name.
         .overlay(alignment: .bottom) {
             if !tile.emoji.isEmpty {
-                Text(tile.emoji).font(.system(size: isCompact ? 24 : 42)).fixedSize().frame(height: isCompact ? 28 : 48)
+                Text(tile.emoji).font(.system(size: isCompact ? 24 : 42))
+                    // Two do not fit side by side in a narrow tile.
+                    .lineLimit(1).minimumScaleFactor(0.4)
+                    .frame(height: isCompact ? 28 : 48)
                     .padding(.bottom, isCompact ? 16 : 0).accessibilityHidden(true)
             }
         }
@@ -651,7 +654,7 @@ private struct TileEditor: View {
     }
 }
 
-/// Holds one emoji. Typing or picking another replaces it.
+/// Holds up to two emoji. Typing or picking a third drops the first.
 private struct EmojiField: View {
     /// Nil when the tiles differ.
     let emoji: String?
@@ -666,7 +669,7 @@ private struct EmojiField: View {
                 .labelsHidden()
                 .font(.title2)
                 .multilineTextAlignment(.center)
-                .frame(width: 52)
+                .frame(width: 64)
                 .focused($isFocused)
             Button("Choose an Emoji", systemImage: "face.smiling") {
                 // The Mac's own picker types into the field that has the keyboard.
@@ -675,7 +678,7 @@ private struct EmojiField: View {
             }
             .labelStyle(.iconOnly)
             .buttonStyle(.borderless)
-            .help("Choose an emoji")
+            .help("Choose up to two emoji")
         }
         .onChange(of: files, initial: true) { _, _ in text = emoji ?? "" }
         .onChange(of: emoji) { _, next in text = next ?? "" }

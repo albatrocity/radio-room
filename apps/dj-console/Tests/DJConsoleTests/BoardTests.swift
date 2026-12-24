@@ -226,9 +226,9 @@ final class BoardTests: XCTestCase {
         XCTAssertEqual(FakeBoard.sent.suffix(3).map(\.call), ["DELETE tiles/a.wav", "DELETE tiles/b.wav", "DELETE sets/2"])
     }
 
-    func testOneEmojiIsTakenFromWhatIsTyped() {
+    func testUpToTwoEmojiAreTakenFromWhatIsTyped() {
         let cases: [(String, String?)] = [
-            ("🥁", "🥁"), ("🥁🎺", "🎺"), ("🎺x", "🎺"), ("👨‍👩‍👧‍👦", "👨‍👩‍👧‍👦"), ("👍🏽", "👍🏽"), ("🇨🇦", "🇨🇦"), ("❤️", "❤️"), ("1️⃣", "1️⃣"),
+            ("🥁", "🥁"), ("🥁🎺", "🥁🎺"), ("🥁🎺🎸", "🎺🎸"), ("🥁 🎺x", "🥁🎺"), ("🥁🥁", "🥁🥁"), ("👨‍👩‍👧‍👦👍🏽🇨🇦", "👍🏽🇨🇦"), ("🎺x", "🎺"), ("👨‍👩‍👧‍👦", "👨‍👩‍👧‍👦"), ("👍🏽", "👍🏽"), ("🇨🇦", "🇨🇦"), ("❤️", "❤️"), ("1️⃣", "1️⃣"),
             ("1", nil), ("#", nil), ("horn", nil), ("é", nil), ("", nil),
         ]
         for (text, emoji) in cases { XCTAssertEqual(BoardModel.emoji(in: text), emoji, text) }
@@ -246,11 +246,11 @@ final class BoardTests: XCTestCase {
             XCTAssertEqual(grid.nearest(CGPoint(x: 9999, y: 0)), 5)
             XCTAssertGreaterThanOrEqual(grid.tile.width, BoardGeometry.minimumWidth)
         }
-        // The narrowest pane is 420 points, with 28 of padding.
-        for width in stride(from: 392.0, through: 1500, by: 7) {
+        // The narrowest pane is 350 points, with 28 of padding.
+        for width in stride(from: 322.0, through: 1500, by: 7) {
             XCTAssertLessThanOrEqual(BoardGeometry(width: width).size(rows: 1).width, width, "all six columns fit")
         }
-        XCTAssertTrue(BoardGeometry(width: 392).isCompact)
+        XCTAssertTrue(BoardGeometry(width: 322).isCompact)
         XCTAssertFalse(BoardGeometry(width: 800).isCompact)
     }
 

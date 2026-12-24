@@ -61,7 +61,7 @@ Every call needs `Authorization: Bearer <token>`.
 | `GET /api/clips/{player}` | `state`, `progressMs`, `durationMs`, `observed`, `problem`, and `ready` |
 | `GET /api/soundboard` | `folder`, `sets` (`id` and `name`), and `tiles`, in order of set and `cell`, with `playing`, `positionSeconds`, and `problem` |
 | `POST /api/soundboard/tiles` | Add `file`, already copied into `folder`, with a `name`, `color`, and `set`. The file name is the tile's ID. It goes on the first empty square from `cell` on, or after the last tile |
-| `PUT /api/soundboard/tiles/{file}` | `name`, `color`, `emoji`, `set`, `gain`, `duckAudio`, `mode` (`once`, `loop`, `hold`) |
+| `PUT /api/soundboard/tiles/{file}` | `name`, `color`, `emoji` (up to 96 bytes, room for two), `set`, `gain`, `duckAudio`, `mode` (`once`, `loop`, `hold`) |
 | `PUT /api/soundboard/cells` | Move tiles: the new square of each one, by file. Squares count from 0 in rows of 6. Refused if two tiles would share one |
 | `POST /api/soundboard/sets` | Add a set by `name` |
 | `PUT /api/soundboard/sets/{id}` | `name`, `index` |

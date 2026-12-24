@@ -37,7 +37,7 @@ enum BoardLayout {
 /// Turns squares into points and back.
 struct BoardGeometry: Equatable {
     /// Below this the board scrolls sideways. All six columns fit in the narrowest pane.
-    static let minimumWidth = 54.0
+    static let minimumWidth = 48.0
     /// Below this, tiles are smaller all round.
     static let fullWidth = 112.0
 
