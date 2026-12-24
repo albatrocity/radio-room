@@ -44,12 +44,13 @@ function makeApi(opts: { prepareResult?: unknown | Error } = {}) {
 
 describe("bridge Spotify lease preparation", () => {
   it("renews the SDK lease before commanding a Spotify track", async () => {
-    const { api, calls } = makeApi()
+    const { api, rpc, calls } = makeApi()
 
     await api.playTrack("spotify:track:abc")
 
     // getPlayback runs first so the start hold can record the track we left.
     expect(calls).toEqual(["getPlayback", "prepareSpotify", "delegate.playTrack"])
+    expect(rpc.call).toHaveBeenCalledWith("prepareSpotify", { trackId: "spotify:track:abc" }, expect.anything())
   })
 
   it("renews before resuming, which hits the same stale lease", async () => {

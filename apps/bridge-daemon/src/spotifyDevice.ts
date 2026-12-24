@@ -1,9 +1,17 @@
-import type { CDPSession, Page } from "puppeteer-core"
-import { isApproachingEnd, isNaturalFinish, isNearEnd, trackIdsEqual } from "@repo/adapter-bridge/playbackFinish"
+import type { CDPSession } from "puppeteer-core"
+import {
+  canonicalTrackId,
+  isApproachingEnd,
+  isNaturalFinish,
+  isNearEnd,
+  PROGRESS_RESET_MAX_MS,
+  trackIdsEqual,
+} from "@repo/adapter-bridge/playbackFinish"
 import { BRIDGE_SPOTIFY_DEVICE_NAME } from "@repo/adapter-bridge/protocol"
-import type { ChromeManager } from "./chrome"
 import type { DriverState } from "./drivers/Driver"
+import type { PlayingTrack } from "./nowPlaying"
 import type { Presence } from "./presence"
+import type { SpotifyPage, SpotifyPages } from "./spotifyPlayerApp"
 import type { StaticHost } from "./staticHost"
 
 const STATE_PULSE_MS = 1000
@@ -33,6 +41,13 @@ const PLAYBACK_ERROR_WINDOW_MS = 120_000
  * Spotify track queued after a long local/YouTube stretch starts on first try.
  */
 const LEASE_MAX_AGE_MS = 5 * 60_000
+/**
+ * After a `playback_error`, how often to look for a moving track, and how often to ask Spotify for it
+ * again. All of it fits in the time the API waits before it skips the track (ADR 0291).
+ */
+const RECOVERY_POLL_MS = 1000
+const RECOVERY_POLLS = 3
+const RECOVERY_REPLAYS = 2
 /** Recreate + `ready` + Connect-list reconciliation, worst case. */
 const PREPARE_READY_TIMEOUT_MS = 12_000
 
@@ -97,12 +112,16 @@ export function pickBridgeDevice<T extends { id: string | null; name: string; is
   )
 }
 
+/** Times the Mac app's own player may stop during a session before Chrome takes over. */
+const PLAYER_LOSS_MAX = 3
+
 /**
- * Hosts the Spotify Web Playback SDK in bridge Chrome and advertises the
+ * Hosts the Spotify Web Playback SDK, in the Mac app's own player or bridge Chrome, and advertises the
  * Connect device id on the device socket. Not a Driver — control stays on the Web API.
  */
 export class SpotifyDeviceHost {
-  private page: Page | null = null
+  private page: SpotifyPage | null = null
+  private playerLosses = 0
   private watchdog: NodeJS.Timeout | null = null
   private deviceId: string | null = null
   private bridgesExposed = false
@@ -126,6 +145,11 @@ export class SpotifyDeviceHost {
   private sdkReconnecting = false
   private sdkReconnectTimeout: NodeJS.Timeout | null = null
   private lastPlaybackErrorAt = 0
+  /** The track the API is about to play or is playing. Null once it ends, or with an API that does not say. */
+  private commandedTrackId: string | null = null
+  /** Changes with every new command or recovery, which ends the check of an older one. */
+  private recoveryRun = 0
+  private reconnectInFlight: Promise<string> | null = null
   /** Coalesce overlapping prepare() calls onto one renewal. */
   private prepareInFlight: Promise<{ deviceId: string | null; recreated: boolean }> | null = null
   /**
@@ -139,32 +163,32 @@ export class SpotifyDeviceHost {
   private readyWaiters: Array<(deviceId: string) => void> = []
 
   constructor(
-    private readonly chrome: ChromeManager,
+    private pages: SpotifyPages,
     private readonly host: StaticHost,
     private readonly link: SpotifyDeviceLink,
     private readonly roomId: string,
     private readonly presence: Presence,
+    /** Called every second with the playing track, or null when nothing plays. */
+    private readonly onPlaying: (track: PlayingTrack | null) => void = () => {},
+    /** Where to play when `pages` cannot (ADR 0290). */
+    private fallback: SpotifyPages | null = null,
   ) {}
 
   async start(): Promise<void> {
     this.stopped = false
     const baseUrl = await this.host.start()
     const url = `${baseUrl}/spotify.html`
-    this.page = await this.chrome.getOrCreatePage("spotify")
-    await this.attachBridges()
-    await this.installTrackPlaybackCorsFix()
+    await this.openPage()
 
-    await this.page.bringToFront().catch(() => {})
-    await this.page.goto(url, { waitUntil: "domcontentloaded" })
-    await this.page.bringToFront().catch(() => {})
+    await this.page?.chrome?.bringToFront().catch(() => {})
+    await this.page?.goto(url, { waitUntil: "domcontentloaded" })
+    await this.page?.chrome?.bringToFront().catch(() => {})
     // Synthetic focus so autoplay / SDK client-token paths are less likely to stall.
-    await this.page
-      .click("body")
-      .catch(() => this.page?.mouse.click(8, 8).catch(() => {}))
+    await this.clickPage()
 
     // If SDK was already ready before expose, kick boot
     await this.page
-      .evaluate(() => {
+      ?.evaluate(() => {
         // @ts-expect-error page context
         if (window.Spotify && typeof window.__spotifyCreatePlayer === "function") {
           // @ts-expect-error page context
@@ -180,6 +204,36 @@ export class SpotifyDeviceHost {
       this.statePulse = setInterval(() => void this.tickStatePulse(), STATE_PULSE_MS)
     }
     console.log(`[spotify-device] host page loading ${url}`)
+  }
+
+  /** Open a fresh page and give it Bridge's functions. Chrome takes over if the first choice fails. */
+  private async openPage(): Promise<void> {
+    this.bridgesExposed = false
+    await this.teardownTrackPlaybackCorsFix()
+    try {
+      this.page = await this.pages.openSpotifyPage()
+    } catch (e) {
+      if (!this.fallback) throw e
+      await this.useFallback(e instanceof Error ? e.message : String(e))
+      this.page = await this.pages.openSpotifyPage()
+    }
+    await this.attachBridges()
+    await this.installTrackPlaybackCorsFix()
+  }
+
+  /** Play through the fallback for the rest of this session. The watchdog or caller opens its page. */
+  private async useFallback(reason: string): Promise<void> {
+    if (!this.fallback) return
+    console.warn(`[spotify-device] ${reason} — playing Spotify in Chrome instead`)
+    const failed = this.pages
+    this.pages = this.fallback
+    this.fallback = null
+    await failed.close().catch(() => {})
+  }
+
+  private async clickPage(): Promise<void> {
+    const chrome = this.page?.chrome
+    await chrome?.click("body").catch(() => chrome.mouse.click(8, 8).catch(() => {}))
   }
 
   async stop(): Promise<void> {
@@ -202,6 +256,8 @@ export class SpotifyDeviceHost {
         .catch(() => {})
     }
     this.page = null
+    // Chrome belongs to the session, which YouTube shares.
+    if (this.fallback) await this.pages.close().catch(() => {})
   }
 
   getDeviceId(): string | null {
@@ -266,6 +322,9 @@ export class SpotifyDeviceHost {
     duration: number | null
     trackId: string | null
     volumePercent: number | null
+    title: string
+    artist: string
+    album: string
   } | null> {
     if (!this.page || this.page.isClosed()) return null
     const snapshot = await this.readSdkSnapshotFromPage()
@@ -283,6 +342,9 @@ export class SpotifyDeviceHost {
     duration: number | null
     trackId: string | null
     volumePercent: number | null
+    title: string
+    artist: string
+    album: string
   } | null> {
     if (!this.page || this.page.isClosed()) return null
     return this.page.evaluate(async () => {
@@ -317,6 +379,12 @@ export class SpotifyDeviceHost {
         // Prefer linked_from so relinked playable ids still match the queued URI.
         trackId: linkedFrom || track?.id || null,
         volumePercent,
+        title: String(track?.name ?? ""),
+        artist: ((track?.artists ?? []) as { name?: string }[])
+          .map((a) => a.name)
+          .filter(Boolean)
+          .join(", "),
+        album: String(track?.album?.name ?? ""),
       }
     })
   }
@@ -329,9 +397,7 @@ export class SpotifyDeviceHost {
 
     // Synthetic gesture so activateElement / autoplay policy accepts the player.
     if (this.page && !this.page.isClosed()) {
-      await this.page
-        .click("body")
-        .catch(() => this.page?.mouse.click(8, 8).catch(() => {}))
+      await this.clickPage()
       await this.page
         .evaluate(() => {
           // @ts-expect-error page context
@@ -355,6 +421,7 @@ export class SpotifyDeviceHost {
     if (this.reattachPlaybackAfterReady) {
       this.reattachPlaybackAfterReady = false
       await this.reattachPlaybackToDevice(resolvedId)
+      await this.confirmRecovered(resolvedId)
     }
   }
 
@@ -372,7 +439,9 @@ export class SpotifyDeviceHost {
    * Spotify tracks pay nothing; only a device that has sat idle through a long
    * local/YouTube stretch is recreated (~1-3s) before the play command lands.
    */
-  async prepare(): Promise<{ deviceId: string | null; recreated: boolean }> {
+  async prepare(trackId?: string): Promise<{ deviceId: string | null; recreated: boolean }> {
+    this.recoveryRun += 1
+    if (trackId) this.commandedTrackId = canonicalTrackId(trackId)
     // Spotify is about to own playback again: blindness from here is a fault.
     this.spotifyExpectedActive = true
     this.sdkStateMissingSince = 0
@@ -462,6 +531,11 @@ export class SpotifyDeviceHost {
     })
   }
 
+  /** Spotify was the last to be told to play, or is playing now. */
+  isActive(): boolean {
+    return this.spotifyExpectedActive
+  }
+
   /**
    * Another driver took over playback. Spotify's `getCurrentState()` goes null
    * for the whole stretch, which is expected rather than broken.
@@ -523,8 +597,8 @@ export class SpotifyDeviceHost {
    * iframe shares the page target (see ChromeManager flags).
    */
   private async installTrackPlaybackCorsFix(): Promise<void> {
-    if (!this.page || this.fetchSession) return
-    const client = await this.page.createCDPSession()
+    if (!this.page?.chrome || this.fetchSession) return
+    const client = await this.page.chrome.createCDPSession()
     this.fetchSession = client
 
     await client.send("Fetch.enable", {
@@ -666,12 +740,9 @@ export class SpotifyDeviceHost {
     try {
       if (!this.page || this.page.isClosed()) {
         console.warn("[spotify-device] page closed — recreating")
-        this.bridgesExposed = false
-        await this.teardownTrackPlaybackCorsFix()
-        this.page = await this.chrome.getOrCreatePage("spotify")
-        await this.attachBridges()
-        await this.installTrackPlaybackCorsFix()
-        await this.page.goto(url, { waitUntil: "domcontentloaded" })
+        if (++this.playerLosses >= PLAYER_LOSS_MAX) await this.useFallback("the player keeps stopping")
+        await this.openPage()
+        await this.page?.goto(url, { waitUntil: "domcontentloaded" })
         return
       }
 
@@ -814,6 +885,113 @@ export class SpotifyDeviceHost {
     }
   }
 
+  /**
+   * A transfer that succeeds can still leave the track loaded and paused, when it crosses the API's own
+   * retry. Nothing else plays it then, so wait until the track moves, and ask for it again if it does not.
+   */
+  private async confirmRecovered(deviceId: string): Promise<void> {
+    const run = ++this.recoveryRun
+    const current = () =>
+      run === this.recoveryRun && !this.stopped && !this.sdkReconnecting && this.spotifyExpectedActive
+
+    for (let replays = 0; ; replays++) {
+      let before: number | null = null
+      for (let poll = 0; poll < RECOVERY_POLLS; poll++) {
+        await new Promise((r) => setTimeout(r, RECOVERY_POLL_MS))
+        if (!current()) return
+        const now = await this.readSdkSnapshot().catch(() => null)
+        const moving = now && !now.paused && !trackIdsEqual(now.trackId, this.endedForTrackId)
+        if (moving && before != null && (now.position ?? 0) > before) return
+        before = moving ? now.position : null
+      }
+      if (!current()) return
+      if (replays >= RECOVERY_REPLAYS) break
+      const track = await this.trackToReplay()
+      // A new player was not enough, so load the page again, as a DJ would refresh the tab.
+      if (replays > 0) deviceId = (await this.refreshPage()) ?? deviceId
+      if (!current()) return
+      if (track) await this.replayTrack(deviceId, track)
+    }
+    console.warn("[spotify-device] still silent after playback_error — the API skips this track")
+  }
+
+  /** The track that should be playing and where it stopped, or null when there is none. */
+  private async trackToReplay(): Promise<{ id: string; position: number; paused: boolean } | null> {
+    const loaded = await this.readSdkSnapshot().catch(() => null)
+    // The loaded track may be the one that just ended, which must not play again.
+    const loadedId = trackIdsEqual(loaded?.trackId, this.endedForTrackId) ? null : loaded?.trackId
+    const id = this.commandedTrackId ?? loadedId
+    if (!id) return null
+    const same = trackIdsEqual(id, loadedId)
+    return { id, position: same ? (loaded?.position ?? 0) : 0, paused: same && !!loaded?.paused }
+  }
+
+  /** Load the Spotify page again, and resolve on the new device, or null when it does not come back. */
+  private async refreshPage(): Promise<string | null> {
+    console.log("[spotify-device] refreshing the Spotify page")
+    const ready = this.waitForReady(PREPARE_READY_TIMEOUT_MS)
+    this.sdkReconnecting = true
+    this.reattachPlaybackAfterReady = false
+    this.lastGoodPlayback = null
+    this.lastSnapshot = null
+    this.armSdkReconnectTimeout()
+    try {
+      const url = `${await this.host.start()}/spotify.html`
+      if (!this.page || this.page.isClosed()) await this.openPage()
+      await this.page?.goto(url, { waitUntil: "domcontentloaded" })
+    } catch (e) {
+      console.warn("[spotify-device] refresh failed:", e)
+      this.clearSdkReconnecting()
+      return null
+    }
+    const deviceId = await ready
+    if (!deviceId) this.clearSdkReconnecting()
+    return deviceId
+  }
+
+  /**
+   * The DJ asked for a new connection. A track that was playing, or never started, plays on after it.
+   * One that was paused partway stays paused.
+   */
+  reconnect(): Promise<string> {
+    this.reconnectInFlight ??= this.reconnectNow().finally(() => {
+      this.reconnectInFlight = null
+    })
+    return this.reconnectInFlight
+  }
+
+  private async reconnectNow(): Promise<string> {
+    const run = ++this.recoveryRun
+    this.playbackErrorAttempts = 0
+    const track = this.spotifyExpectedActive ? await this.trackToReplay() : null
+    const deviceId = await this.refreshPage()
+    if (!deviceId) throw new Error("Spotify did not connect again. Restart Bridge in Settings.")
+    const pausedPartway = track?.paused && track.position >= PROGRESS_RESET_MAX_MS
+    if (track && !pausedPartway && run === this.recoveryRun) {
+      await this.replayTrack(deviceId, track)
+      void this.confirmRecovered(deviceId)
+    }
+    return deviceId
+  }
+
+  private async replayTrack(deviceId: string, track: { id: string; position: number }): Promise<void> {
+    console.log(`[spotify-device] playing ${track.id} again from ${Math.round(track.position / 1000)}s`)
+    try {
+      const token = await this.fetchAccessToken()
+      const res = await fetch(
+        `https://api.spotify.com/v1/me/player/play?device_id=${encodeURIComponent(deviceId)}`,
+        {
+          method: "PUT",
+          headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ uris: [`spotify:track:${track.id}`], position_ms: track.position }),
+        },
+      )
+      if (!res.ok) console.warn(`[spotify-device] playing it again failed (${res.status})`)
+    } catch (e) {
+      console.warn("[spotify-device] playing it again failed:", e)
+    }
+  }
+
   private async recoverFromAuthError(url: string): Promise<void> {
     if (this.stopped || this.authRecoveryInFlight || !this.page || this.page.isClosed()) return
     this.authRecoveryInFlight = true
@@ -848,6 +1026,9 @@ export class SpotifyDeviceHost {
       "__bridgeSpotifyError",
       (kind: string, message: string) => {
         console.error(`[spotify-device] ${kind}: ${message}`)
+        if (kind === "initialization_error" && this.fallback) {
+          void this.useFallback("this web view cannot play Spotify").then(() => this.tickWatchdog(url))
+        }
         if (kind === "authentication_error") {
           console.error(
             "[spotify-device] Hint: room creator must re-link Spotify so the token includes the `streaming` scope (Premium required).",
@@ -893,6 +1074,12 @@ export class SpotifyDeviceHost {
     try {
       const snapshot = await this.readSdkSnapshot()
       this.handleTransportSnapshot(snapshot, { publishState: true })
+      const { trackId, title, artist, album } = snapshot ?? {}
+      this.onPlaying(
+        !snapshot?.paused && trackId && title
+          ? { trackId, title, artist: artist ?? "", album: album ?? "" }
+          : null,
+      )
     } catch {
       /* ignore */
     }
@@ -1005,6 +1192,7 @@ export class SpotifyDeviceHost {
   private emitEnded(trackId: string) {
     if (this.endedForTrackId === trackId) return
     this.endedForTrackId = trackId
+    if (trackIdsEqual(trackId, this.commandedTrackId)) this.commandedTrackId = null
     this.lastGoodPlayback = null
     console.log(`[spotify-device] ENDED trackId=${trackId}`)
     void this.presence.publish({

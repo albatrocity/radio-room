@@ -1,0 +1,13 @@
+{
+  "name": "audio-engine",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Simple mode audio engine: taps, mixer, ducking, monitor",
+  "scripts": {
+    "build": "cargo build --manifest-path Cargo.toml --release --target-dir target && mkdir -p dist && cp target/release/audio-engine dist/audio-engine",
+    "test": "cargo test --manifest-path Cargo.toml --target-dir target",
+    "lint": "cargo clippy --manifest-path Cargo.toml --target-dir target -- -D warnings",
+    "check-types": "cargo check --manifest-path Cargo.toml --target-dir target"
+  },
+  "license": "ISC"
+}

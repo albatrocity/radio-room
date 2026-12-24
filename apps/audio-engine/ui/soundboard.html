@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Soundboard · Listening Room</title>
+    <style>
+      :root {
+        color-scheme: dark light;
+        font-family: system-ui, sans-serif;
+        line-height: 1.3;
+      }
+      body {
+        max-width: 64rem;
+        margin: 0 auto;
+        padding: max(0.75rem, env(safe-area-inset-top)) max(0.75rem, env(safe-area-inset-right))
+          max(0.75rem, env(safe-area-inset-bottom)) max(0.75rem, env(safe-area-inset-left));
+        -webkit-tap-highlight-color: transparent;
+      }
+      header {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+        margin-bottom: 0.75rem;
+      }
+      h1 {
+        font-size: 1.25rem;
+        margin: 0;
+        flex: 1;
+      }
+      header button {
+        font: inherit;
+        padding: 0.5rem 0.9rem;
+        border-radius: 8px;
+        border: 1px solid #8886;
+        background: #8882;
+        cursor: pointer;
+      }
+      header button:disabled {
+        opacity: 0.4;
+        cursor: default;
+      }
+      #sets {
+        display: flex;
+        gap: 0.4rem;
+        overflow-x: auto;
+        margin-bottom: 0.6rem;
+        scrollbar-width: none;
+      }
+      #sets:empty {
+        display: none;
+      }
+      #sets button {
+        flex: none;
+        font: inherit;
+        padding: 0.5rem 0.9rem;
+        border-radius: 8px;
+        border: 1px solid #8886;
+        background: #8882;
+        color: inherit;
+        cursor: pointer;
+      }
+      #sets button[aria-pressed="true"] {
+        background: #2563eb;
+        border-color: #2563eb;
+        color: #fff;
+      }
+      #sets button.sounding::after {
+        content: "";
+        display: inline-block;
+        width: 0.5rem;
+        height: 0.5rem;
+        margin-left: 0.4rem;
+        border-radius: 50%;
+        background: #22c55e;
+      }
+      #playing {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.4rem;
+        min-height: 2.25rem;
+        margin-bottom: 0.6rem;
+      }
+      #playing button {
+        font: 600 0.85rem system-ui, sans-serif;
+        color: #fff;
+        padding: 0.4rem 0.75rem;
+        border: 0;
+        border-radius: 20px;
+        cursor: pointer;
+      }
+      #playing button::after {
+        content: "  ■";
+        white-space: pre;
+        opacity: 0.8;
+      }
+      #search {
+        display: none;
+        width: 100%;
+        box-sizing: border-box;
+        padding: 0.45rem 0.65rem;
+        margin-bottom: 0.6rem;
+        border-radius: 8px;
+        border: 1px solid #8886;
+        background: #8881;
+        font: inherit;
+      }
+      #search.open {
+        display: block;
+      }
+      #grid {
+        display: grid;
+        gap: 0.5rem;
+      }
+      #grid.away {
+        opacity: 0.4;
+        pointer-events: none;
+      }
+      .tile {
+        position: relative;
+        min-width: 0;
+        min-height: 5.25rem;
+        padding: 0.4rem;
+        border: 2px solid transparent;
+        border-radius: 10px;
+        color: #fff;
+        font: 600 0.85rem system-ui, sans-serif;
+        overflow: hidden;
+        overflow-wrap: anywhere;
+        cursor: pointer;
+        touch-action: manipulation;
+        user-select: none;
+        -webkit-user-select: none;
+        -webkit-touch-callout: none;
+      }
+      /* A finger that slides a little must keep holding, not scroll the page. */
+      .tile.hold {
+        touch-action: none;
+      }
+      .tile:active {
+        filter: brightness(1.2);
+      }
+      .tile .emoji {
+        display: block;
+        font-size: 2.5rem;
+        line-height: 1.15;
+      }
+      /* Side by side in one of six columns, and as tall as one, so the names line up. */
+      .tile .emoji.two {
+        font-size: min(2.5rem, 4.1vw);
+        line-height: 2.875rem;
+        white-space: nowrap;
+      }
+      .tile .mark {
+        position: absolute;
+        right: 4px;
+        top: 2px;
+        font-size: 0.8rem;
+        opacity: 0.85;
+      }
+      .tile.playing {
+        border-color: #fff;
+        box-shadow: 0 0 0 2px #22c55e, 0 0 14px 3px #22c55e;
+      }
+      .tile.hidden {
+        visibility: hidden;
+      }
+      #note {
+        margin: 0.75rem 0;
+        min-height: 1.3em;
+      }
+      @media (max-width: 40rem) {
+        #grid {
+          gap: 0.3rem;
+        }
+        .tile {
+          min-height: 4.5rem;
+          padding: 0.2rem;
+          font-size: 0.7rem;
+          hyphens: auto;
+        }
+        .tile .emoji {
+          font-size: 1.9rem;
+        }
+        .tile .emoji.two {
+          line-height: 2.185rem;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>Soundboard</h1>
+      <button type="button" id="stopAll" disabled>Stop All</button>
+    </header>
+    <div id="playing" aria-label="Playing now"></div>
+    <div id="sets" role="group" aria-label="Sets"></div>
+    <input type="text" id="search" placeholder="Search sounds…" aria-label="Search sounds" autocomplete="off" />
+    <div id="grid" class="away"></div>
+    <p id="note" role="status">Connecting…</p>
+
+    <script>
+      const COLUMNS = 6;
+      const $ = (id) => document.getElementById(id);
+      const buttons = new Map();
+      const isTwo = (emoji) => !!Intl.Segmenter && [...new Intl.Segmenter().segment(emoji)].length > 1;
+      let socket = null;
+      let retry = 500;
+      let retrying = 0;
+      let state = { ready: false, sets: [], tiles: [] };
+      // Each device looks at the set it likes.
+      let chosen = Number(localStorage.getItem("set"));
+      let failure = "";
+      let clearing = 0;
+
+      function send(command) {
+        if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(command));
+      }
+
+      function tileOf(file) {
+        return state.tiles.find((tile) => tile.file === file);
+      }
+
+      function makeButton(file) {
+        const button = document.createElement("button");
+        button.type = "button";
+        let held = false;
+        // Whether the press has been sent, so the click that follows does not send it again.
+        let done = false;
+        button.onpointerdown = (e) => {
+          done = false;
+          if (e.button !== 0) return;
+          const holds = tileOf(file)?.mode === "hold";
+          // A finger may be about to scroll, so other sounds wait for the tap to finish.
+          if (!holds && e.pointerType !== "mouse") return;
+          done = true;
+          held = holds;
+          if (holds) button.setPointerCapture(e.pointerId);
+          send({ press: file });
+        };
+        button.letGo = button.onpointerup = button.onpointercancel = button.onlostpointercapture = () => {
+          if (held) send({ stop: file });
+          held = false;
+        };
+        button.onclick = (e) => {
+          // Keys have no pointer, and cannot hold.
+          if (e.detail === 0) {
+            const tile = tileOf(file);
+            send(tile?.mode === "hold" && tile.playing ? { stop: file } : { press: file });
+          } else if (!done) send({ press: file });
+        };
+        button.oncontextmenu = (e) => e.preventDefault();
+        return button;
+      }
+
+      function choose(id) {
+        chosen = id;
+        localStorage.setItem("set", id);
+        draw();
+      }
+
+      function drawSets(set) {
+        const look = JSON.stringify([
+          set,
+          state.sets.map((s) => [s.id, s.name, state.tiles.some((tile) => tile.playing && tile.set === s.id)]),
+        ]);
+        if ($("sets").dataset.look === look) return;
+        $("sets").dataset.look = look;
+        $("sets").replaceChildren(
+          ...(state.sets.length < 2 ? [] : state.sets).map((s) => {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.textContent = s.name;
+            button.setAttribute("aria-pressed", s.id === set);
+            button.classList.toggle("sounding", state.tiles.some((tile) => tile.playing && tile.set === s.id));
+            button.onclick = () => choose(s.id);
+            return button;
+          }),
+        );
+      }
+
+      function draw() {
+        const grid = $("grid");
+        const set = (state.sets.find((s) => s.id === chosen) || state.sets[0])?.id;
+        const tiles = state.tiles.filter((tile) => tile.set === set);
+        drawSets(set);
+        const cells = tiles.map((tile) => tile.cell);
+        // Only as many columns as are used, so tiles are as big as they can be on a phone.
+        const columns = Math.max(1, ...cells.map((cell) => (cell % COLUMNS) + 1));
+        grid.style.gridTemplateColumns = `repeat(${columns}, minmax(0, 1fr))`;
+        const first = Math.min(...cells.map((cell) => Math.floor(cell / COLUMNS)));
+        const last = Math.max(...cells.map((cell) => Math.floor(cell / COLUMNS)));
+        grid.style.gridTemplateRows = cells.length ? `repeat(${last - first + 1}, auto)` : "";
+        grid.style.gridAutoRows = "auto";
+        const query = $("search").value.trim().toLowerCase();
+        for (const [file, button] of buttons) {
+          if (tileOf(file)?.set !== set) {
+            // A button that is taken away never hears that the finger was lifted.
+            button.letGo();
+            button.remove();
+            buttons.delete(file);
+          }
+        }
+        for (const tile of tiles) {
+          let button = buttons.get(tile.file);
+          if (!button) buttons.set(tile.file, (button = makeButton(tile.file)));
+          // Only moved when needed. Moving a button lets go of it.
+          if (button.parentNode !== grid) grid.append(button);
+          button.style.gridColumn = (tile.cell % COLUMNS) + 1;
+          button.style.gridRow = Math.floor(tile.cell / COLUMNS) - first + 1;
+          button.style.background = tile.color;
+          button.className =
+            `tile ${tile.mode}` + (tile.playing ? " playing" : "") + (tile.name.toLowerCase().includes(query) ? "" : " hidden");
+          button.setAttribute("aria-pressed", tile.playing);
+          button.title = tile.problem ? `${tile.name}: ${tile.problem}` : tile.name;
+          const look = JSON.stringify([tile.name, tile.emoji, tile.mode, tile.problem]);
+          if (button.dataset.look !== look) {
+            button.dataset.look = look;
+            const mark = tile.problem ? "⚠︎" : { loop: "↻", hold: "✋︎" }[tile.mode];
+            button.replaceChildren(tile.name);
+            if (tile.emoji) button.prepend(part(isTwo(tile.emoji) ? "emoji two" : "emoji", tile.emoji));
+            if (mark) button.append(part("mark", mark));
+          }
+        }
+        const playing = state.tiles.filter((tile) => tile.playing);
+        $("stopAll").disabled = !playing.length;
+        const key = JSON.stringify(playing.map((tile) => [tile.file, tile.name, tile.emoji, tile.color]));
+        if ($("playing").dataset.key !== key) {
+          $("playing").dataset.key = key;
+          $("playing").replaceChildren(
+            ...playing.map((tile) => {
+              const pill = document.createElement("button");
+              pill.type = "button";
+              pill.textContent = `${tile.emoji} ${tile.name}`.trim();
+              pill.style.background = tile.color;
+              pill.setAttribute("aria-label", `Stop ${tile.name}`);
+              pill.onclick = () => send({ stop: tile.file });
+              return pill;
+            }),
+          );
+        }
+        const isOpen = socket?.readyState === WebSocket.OPEN;
+        grid.classList.toggle("away", !isOpen || !state.ready);
+        $("note").textContent = !isOpen
+          ? "Not connected. Trying again…"
+          : !state.ready
+            ? "The mixer has no audio device."
+            : failure || (tiles.length ? "" : "No sounds here yet. Add them in Listening Room on the DJ's Mac.");
+      }
+
+      function part(name, text) {
+        const span = document.createElement("span");
+        span.className = name;
+        span.textContent = text;
+        span.setAttribute("aria-hidden", "true");
+        return span;
+      }
+
+      function connect() {
+        clearTimeout(retrying);
+        const mine = (socket = new WebSocket(`ws://${location.host}/api/soundboard/ws`));
+        mine.onmessage = (e) => {
+          retry = 500;
+          const next = JSON.parse(e.data);
+          if (next.error) {
+            failure = next.error;
+            clearTimeout(clearing);
+            clearing = setTimeout(() => {
+              failure = "";
+              draw();
+            }, 5000);
+          } else state = next;
+          draw();
+        };
+        mine.onclose = () => {
+          if (mine !== socket) return;
+          draw();
+          retrying = setTimeout(connect, retry);
+          retry = Math.min(retry * 1.5, 5000);
+        };
+      }
+
+      // A phone that was locked should not make anyone wait.
+      document.addEventListener("visibilitychange", () => {
+        if (!document.hidden && socket.readyState > WebSocket.OPEN) connect();
+      });
+
+      $("stopAll").onclick = () => send("stopAll");
+
+      function closeSearch() {
+        $("search").value = "";
+        $("search").classList.remove("open");
+        $("search").blur();
+        draw();
+      }
+      $("search").oninput = draw;
+      $("search").onblur = () => {
+        if (!$("search").value) closeSearch();
+      };
+      // Type anywhere to search.
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") closeSearch();
+        else if (e.target !== $("search") && e.key.length === 1 && e.key !== " " && !e.ctrlKey && !e.metaKey && !e.altKey) {
+          $("search").classList.add("open");
+          $("search").focus();
+        }
+      });
+
+      connect();
+    </script>
+  </body>
+</html>

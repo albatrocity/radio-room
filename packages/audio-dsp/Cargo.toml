@@ -1,0 +1,8 @@
+[package]
+name = "audio-dsp"
+version = "0.1.0"
+edition = "2021"
+description = "Shared sidechain compressor and limiter for Listening Room Mac audio"
+publish = false
+
+[dependencies]

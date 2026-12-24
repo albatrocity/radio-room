@@ -1,7 +1,7 @@
 # 0078. Spotify Web Playback SDK Device in Bridge Chrome
 
 **Date:** 2026-07-20
-**Status:** Accepted
+**Status:** Amended by [0290](0290-spotify-in-the-mac-app.md) (the Mac app plays Spotify in its own web view; Chrome is the fallback)
 
 ## Context
 

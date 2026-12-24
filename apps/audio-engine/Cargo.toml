@@ -1,0 +1,26 @@
+[package]
+name = "audio-engine"
+version = "0.1.0"
+edition = "2021"
+description = "Mac app mixer: taps, voice strips, ducking, limiter, monitor"
+publish = false
+
+[[bin]]
+name = "audio-engine"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+arc-swap = "1"
+audio-dsp = { path = "../../packages/audio-dsp" }
+axum = { version = "0.8", features = ["ws"] }
+libc = "0.2"
+rtrb = "0.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[build-dependencies]
+cc = "1"

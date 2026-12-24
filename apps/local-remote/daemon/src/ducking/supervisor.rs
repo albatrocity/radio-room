@@ -1,7 +1,6 @@
 //! Tokio supervisor: start/stop/restart the ducking audio engine from config.
 
 use crate::config::{Config, DuckingFeature, DuckingStreamKey};
-use crate::ducking::dsp::DuckingParams;
 use crate::ducking::engine::{start_engine, EngineHandle};
 use crate::state::SharedState;
 use serde::Serialize;
@@ -91,7 +90,7 @@ impl DuckingSupervisor {
     pub async fn apply_config(&self, feature: &DuckingFeature) {
         if let Some(eng) = self.engine.lock().await.as_ref() {
             eng.params
-                .store(Arc::new(DuckingParams::from_feature(feature)));
+                .store(Arc::new(crate::ducking::dsp::params_from_feature(feature)));
         }
     }
 
@@ -156,9 +155,11 @@ impl DuckingSupervisor {
     }
 }
 
+const FIRST_RETRY: Duration = Duration::from_secs(2);
+
 /// Background loop: react to config apply + retry when enabled but not running.
 pub async fn run_ducking_supervisor(state: SharedState) {
-    let mut backoff = Duration::from_secs(2);
+    let mut backoff = FIRST_RETRY;
     loop {
         tokio::select! {
             _ = state.ducking_apply.notified() => {
@@ -167,7 +168,7 @@ pub async fn run_ducking_supervisor(state: SharedState) {
                     Err(_) => continue,
                 };
                 state.ducking_supervisor.apply_or_restart(&cfg.features.ducking).await;
-                backoff = Duration::from_secs(2);
+                backoff = FIRST_RETRY;
             }
             _ = tokio::time::sleep(backoff) => {
                 let cfg = match state.config.read() {
@@ -180,15 +181,14 @@ pub async fn run_ducking_supervisor(state: SharedState) {
                 }
                 if state.ducking_supervisor.engine_is_live().await {
                     state.ducking_supervisor.apply_config(dk).await;
+                    backoff = FIRST_RETRY;
                     continue;
                 }
                 // Retry start after failure / missing device.
                 state.ducking_supervisor.start_from_feature(dk).await;
-                if state.ducking_supervisor.running.load(Ordering::SeqCst) {
-                    backoff = Duration::from_secs(2);
-                } else {
-                    backoff = (backoff * 2).min(Duration::from_secs(30));
-                }
+                // An engine without its device can start and then stop. Only one that is still live at
+                // the next check counts as working.
+                backoff = (backoff * 2).min(Duration::from_secs(30));
             }
         }
     }

@@ -121,7 +121,7 @@ Emits **selected** events to the lobby channel with simplified payloads. Used by
 
 #### DeviceSegmentBroadcaster
 
-Pushes `SEGMENT_ACTIVATED` to `/device` sockets watching that room (local-remote Farrago cues). It implements `Broadcaster` and emits through the in-memory device socket map in `@repo/adapter-bridge`, not a Socket.IO room. Listener clients do not receive this event from this broadcaster. See [ADR 0204](adrs/0204-device-trust-boundary.md).
+Pushes `SEGMENT_ACTIVATED` to `/device` sockets watching that room (DJ Mac packs from before ADR 0279; current local-remote does not listen). It implements `Broadcaster` and emits through the in-memory device socket map in `@repo/adapter-bridge`, not a Socket.IO room. Listener clients do not receive this event from this broadcaster. See [ADR 0204](adrs/0204-device-trust-boundary.md).
 
 ### Creating a New Broadcaster
 

@@ -45,6 +45,7 @@ import {
   getPluginComponentStates,
   getPluginComponentState,
 } from "./controllers/pluginsController"
+import { controlPlayback, getPlaybackControls } from "./controllers/playbackControlController"
 import { exportRoom } from "./controllers/exportController"
 import { streamHealth } from "./controllers/streamHealthController"
 import { deviceActiveSegment, deviceNowPlaying, deviceRooms } from "./controllers/deviceIngressController"
@@ -240,6 +241,8 @@ export class RadioRoomServer {
       .get("/rooms/:id", findRoom)
       .post("/rooms", requireAdmin ?? noopMiddleware, create)
       .delete("/rooms/:id", requireAdmin ?? noopMiddleware, deleteRoom)
+      .get("/rooms/:id/playback", requireAdmin ?? noopMiddleware, getPlaybackControls)
+      .post("/rooms/:id/playback", requireAdmin ?? noopMiddleware, controlPlayback)
       .post("/logout", logout)
       .get("/debug/jobs", (req, res) => {
         const status = this.jobService.getJobStatus()

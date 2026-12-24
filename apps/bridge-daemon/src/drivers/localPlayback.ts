@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, unlinkSync } from "node:fs"
 import { join } from "node:path"
 import type { BridgeDaemonConfig } from "../config"
 import { configDir } from "../config"
+import { runningPid, stopWithBridge } from "../playerProcesses"
 import { resolveMacBinary } from "../resolveMacBinary"
 import type { DriverState } from "./Driver"
 
@@ -65,7 +66,7 @@ export class MpvPlayback {
     const mpvPath = resolveMacBinary("mpv", this.mpvConfig.path)
 
     let stderr = ""
-    this.mpv = spawn(
+    const mpv = spawn(
       mpvPath,
       [
         `--input-ipc-server=${this.socketPath}`,
@@ -80,6 +81,7 @@ export class MpvPlayback {
       ],
       { stdio: ["ignore", "ignore", "pipe"] },
     )
+    this.mpv = stopWithBridge(mpv)
     this.mpv.stderr?.on("data", (chunk: Buffer) => {
       stderr += chunk.toString("utf8")
     })
@@ -242,6 +244,10 @@ export class MpvPlayback {
 
   async healthy(): Promise<boolean> {
     return !!this.socket && !this.socket.destroyed
+  }
+
+  pid(): number | null {
+    return runningPid(this.mpv)
   }
 
   async load(trackId: string, streamUrl: string, navidromeUrl: string): Promise<void> {

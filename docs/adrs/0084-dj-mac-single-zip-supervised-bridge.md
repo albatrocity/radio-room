@@ -1,7 +1,7 @@
 # 0084. DJ Mac single-zip distribution with supervised Media Bridge
 
 **Date:** 2026-07-24
-**Status:** Partially superseded by [0204](0204-device-trust-boundary.md) (`BRIDGE_REDIS_URL` injection only; the zip and two-process supervision stay)
+**Status:** Partially superseded by [0204](0204-device-trust-boundary.md) (`BRIDGE_REDIS_URL` injection) and [0275](0275-native-broadcast-console-runtime-modes.md) (native app is the operator entrypoint; the zip remains a fallback pack). [0288](0288-mac-app-without-advanced-mode.md) keeps the zip as the way to run a show with Audio Hijack
 
 ## Context
 

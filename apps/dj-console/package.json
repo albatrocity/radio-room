@@ -1,0 +1,7 @@
+{
+  "name": "dj-console",
+  "private": true,
+  "scripts": {
+    "build": "./build.sh"
+  }
+}

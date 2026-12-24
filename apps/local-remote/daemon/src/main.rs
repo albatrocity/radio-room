@@ -2,14 +2,11 @@ mod api;
 mod bridge_supervisor;
 mod config;
 mod ducking;
-mod events;
 mod farrago;
-mod logic;
 mod now_playing;
 mod osc_listener;
 mod osc_send;
 mod play_monitor;
-mod segment_socket;
 mod state;
 
 use crate::config::load_or_create_default;
@@ -37,11 +34,6 @@ async fn main() -> anyhow::Result<()> {
     let listen = cfg.http_listen.clone();
 
     let state = Arc::new(AppState::new(cfg));
-    let redis_state = state.clone();
-    tokio::spawn(async move {
-        segment_socket::run_segment_socket(redis_state).await;
-    });
-
     let osc_in_state = state.clone();
     tokio::spawn(async move {
         osc_listener::run_osc_listener(osc_in_state).await;

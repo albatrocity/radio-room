@@ -82,14 +82,14 @@ This directory contains Architectural Decision Records (ADRs) for the Listening 
 | [0074](0074-quick-access-admin-panels.md) | Quick Access admin panels for plugin actions | Accepted |
 | [0075](0075-plugin-config-import-actions.md) | Schema-declared plugin config import actions (plugin-owned parsers) | Accepted |
 | [0076](0076-admin-ui-code-splitting-for-non-admins.md) | Role-gated admin UI code splitting so non-admins do not download settings/config form | Accepted |
-| [0077](0077-bridge-composite-playback-controller.md) | Bridge composite playback controller and Mac daemon | Partially superseded by [0078](0078-spotify-web-playback-sdk-device.md) |
-| [0078](0078-spotify-web-playback-sdk-device.md) | Spotify Web Playback SDK device in bridge Chrome | Accepted |
-| [0079](0079-bridge-daemon-local-control-ui.md) | Bridge daemon local control UI (room discovery + config) | Partially superseded by [0084](0084-dj-mac-single-zip-supervised-bridge.md) and [0204](0204-device-trust-boundary.md) |
+| [0077](0077-bridge-composite-playback-controller.md) | Bridge composite playback controller and Mac daemon | Partially superseded by [0078](0078-spotify-web-playback-sdk-device.md) and [0290](0290-spotify-in-the-mac-app.md) |
+| [0078](0078-spotify-web-playback-sdk-device.md) | Spotify Web Playback SDK device in bridge Chrome | Amended by [0290](0290-spotify-in-the-mac-app.md) (plays in the Mac app; Chrome is the fallback) |
+| [0079](0079-bridge-daemon-local-control-ui.md) | Bridge daemon local control UI (room discovery + config) | Partially superseded by [0084](0084-dj-mac-single-zip-supervised-bridge.md), [0204](0204-device-trust-boundary.md), and [0275](0275-native-broadcast-console-runtime-modes.md) |
 | [0080](0080-now-playing-seek-and-volume-transport.md) | Now Playing seek and volume transport controls | Partially superseded by [0081](0081-volume-ui-via-volume-manager-plugin.md) |
 | [0081](0081-volume-ui-via-volume-manager-plugin.md) | Live volume UI via Volume Manager plugin | Accepted |
 | [0082](0082-media-bridge-link-via-redis-pubsub.md) | Media Bridge link via Redis Pub/Sub | Partially superseded by [0204](0204-device-trust-boundary.md) |
 | [0083](0083-media-bridge-connection-status-to-clients.md) | Media Bridge connection status to clients | Accepted |
-| [0084](0084-dj-mac-single-zip-supervised-bridge.md) | DJ Mac single-zip distribution with supervised Media Bridge | Partially superseded by [0204](0204-device-trust-boundary.md) (Redis URL injection) |
+| [0084](0084-dj-mac-single-zip-supervised-bridge.md) | DJ Mac single-zip distribution with supervised Media Bridge | Partially superseded by [0204](0204-device-trust-boundary.md) (Redis URL injection) and [0275](0275-native-broadcast-console-runtime-modes.md) (native app entrypoint) |
 | [0085](0085-multi-source-search-relevance-ranking.md) | Multi-source DJ search relevance ranking | Accepted |
 | [0086](0086-metadata-search-result-cache.md) | Metadata search result cache (SimpleCache + YouTube first) | Accepted |
 | [0087](0087-room-bridge-media-source-policy.md) | Room-level Media Bridge source policy (metadataSourceIds toggles) | Accepted |
@@ -114,7 +114,7 @@ This directory contains Architectural Decision Records (ADRs) for the Listening 
 | [0106](0106-game-state-nav-machine.md) | Game State nav stack in a machine (tab + detail frames, preview teardown) | Partially superseded by [0130](0130-game-state-overlay-lifecycle-in-machines.md) |
 | [0107](0107-game-sessions-independent-of-segment-plugin-activation.md) | Game sessions independent of segment plugin activation | Accepted |
 | [0108](0108-local-catalog-browse-result-cache.md) | Local CatalogBrowse result cache (album/playlist tracks in Redis) | Accepted |
-| [0109](0109-local-remote-loopback-sidechain-ducking.md) | local-remote: Loopback sidechain ducking engine (Ableton replacement) | Accepted |
+| [0109](0109-local-remote-loopback-sidechain-ducking.md) | local-remote: Loopback sidechain ducking engine (Ableton replacement) | Partially superseded by [0281](0281-simple-mode-audio-engine-process.md) (the Mac app ducks in its engine; `local-remote` with Audio Hijack still uses Loopback) |
 | [0110](0110-catalog-mode-physical-media.md) | Catalog-mode Physical Media (albums + prefixed playlist toggles) | Partially superseded by [0111](0111-physical-media-rarity-signals.md) (rarity) and [0113](0113-cd-era-album-cd-lp-split.md) (CD-era format) |
 | [0111](0111-physical-media-rarity-signals.md) | Physical Media rarity from ratings and title tags | Accepted |
 | [0112](0112-observed-transport-state.md) | Playback snapshots distinguish "unobservable" from "stopped" | Accepted |
@@ -183,7 +183,7 @@ This directory contains Architectural Decision Records (ADRs) for the Listening 
 | [0175](0175-item-shop-themes-and-assignment-rarity.md) | Item shop themes and assignment rarity | Accepted |
 | [0176](0176-room-shop-assignment-rarity-overrides.md) | Room shop assignment rarity overrides (admin UI) | Accepted |
 | [0177](0177-listener-whats-new-from-bundled-markdown.md) | Listener What’s new from bundled markdown | Accepted |
-| [0178](0178-media-bridge-tts-say-output.md) | Media Bridge TTS (`say`) to a dedicated CoreAudio output | Partially superseded by [0201](0201-plugin-capability-interfaces.md) (speech host) |
+| [0178](0178-media-bridge-tts-say-output.md) | Media Bridge TTS (`say`) to a dedicated CoreAudio output | Partially superseded by [0201](0201-plugin-capability-interfaces.md) (speech host) and [0282](0282-clips-through-the-audio-engine.md) (Simple mode plays speech in the engine) |
 | [0179](0179-reusable-multi-slot-password-stashes.md) | Reusable, multi-slot password stashes (`contents[]`, deposit/withdraw, container return) | Partially superseded by [0181](0181-empty-stash-container-return.md) (points 4 and 8) |
 | [0180](0180-tour-laminate-punch-accrual.md) | Tour Laminate: per-copy punch accrual | Accepted |
 | [0181](0181-empty-stash-container-return.md) | Empty stashes persist; container return is best-effort | Accepted |
@@ -214,10 +214,10 @@ This directory contains Architectural Decision Records (ADRs) for the Listening 
 | [0206](0206-skipper-persona-plugin.md) | Skipper persona plugin (delegated skip with a waiting track) | Partially superseded by [0210](0210-skipper-own-track-skip.md) (own-track skip) |
 | [0207](0207-single-adapter-bridge-module-instance.md) | One `@repo/adapter-bridge` module instance in the API (static imports only) | Accepted |
 | [0208](0208-round-robin-roster-opt-out-and-reset.md) | Round Robin roster opt-out and reset rounds | Accepted |
-| [0209](0209-segment-cue-delivery.md) | Segment cues fan out on the local device sockets and across API processes | Accepted |
+| [0209](0209-segment-cue-delivery.md) | Segment cues fan out on the local device sockets and across API processes | Partially superseded by [0279](0279-remove-segment-farrago-cues.md) |
 | [0210](0210-skipper-own-track-skip.md) | Skipper own-track skip (`skipOwnTracks` without persona) | Accepted |
 | [0211](0211-user-pause-and-play-start-hold.md) | User pause and play-start hold for app-controlled advance | Accepted |
-| [0212](0212-show-voicemail.md) | Show voicemail (anonymous recorder, segment role, bridge URL sidechain) | Accepted |
+| [0212](0212-show-voicemail.md) | Show voicemail (anonymous recorder, segment role, bridge URL sidechain) | Partially superseded by [0282](0282-clips-through-the-audio-engine.md) (Simple mode plays it in the engine) |
 | [0213](0213-road-trips-v1.md) | Road trips v1: ledger of legs, trip mode as a loaded map, sites as timed stops, van parts and incidents (+ `schedulesIgnoreEnabled`, store-aware tab `showWhen`, Quick Access live status, plugin detail frame) | Partially superseded by [0220](0220-site-narrative-chat.md) (decision 9), [0228](0228-trip-events.md) (decision 12's closed incident catalog), and [0268](0268-status-bar-plugin-area.md) (strip area); the rest stands |
 | [0214](0214-declared-plugin-capabilities.md) | Declared plugin capabilities (`requestCapability`); Item Shops `shopAccess` with custom offers | Accepted (composed-offer amendment 2026-10-16). Partially superseded by [0222](0222-physical-media-carry.md) (`shopIds` removed) |
 | [0215](0215-trip-maps-portable-json.md) | Trip Maps as portable JSON (`@repo/road-trip-map`, `parseTripMap`, Game Studio editor) | Accepted (composed site shops amendment 2026-10-16). Partially superseded by [0222](0222-physical-media-carry.md) (catalog shop picker and per-shop presets removed) and [0228](0228-trip-events.md) (`scriptedEvents` replaced by `events`) |
@@ -247,7 +247,7 @@ This directory contains Architectural Decision Records (ADRs) for the Listening 
 | [0239](0239-trip-conditions-and-key-items.md) | Trip conditions (`when` on outcomes, narrative cases, and shop offers; snapshot semantics; `ConditionFacts`) and trip key items (`map.keyItems`, `road-trip:key-{id}`, held by the van; `give-key`, `take-key`, `give-item` outcomes) | Partially superseded by [0245](0245-story-beats.md) (decision 11, first-match cases) |
 | [0240](0240-narrative-sound-effects.md) | Narrative sound effects (`narrativeSounds` on sites and the trip map; Game Studio CDN upload for mp3/wav/ogg) | Accepted |
 | [0241](0241-scheduler-voicemail-inbox.md) | Scheduler voicemail inbox (platform-admin REST list/hide, shared `@repo/voicemail-inbox`) | Accepted |
-| [0242](0242-segment-theme-audio.md) | Segment theme audio (public CDN `themeAudioUrl`, activation hook via bridge `playUrl` ducked sidechain) | Accepted |
+| [0242](0242-segment-theme-audio.md) | Segment theme audio (public CDN `themeAudioUrl`, activation hook via bridge `playUrl` ducked sidechain) | Partially superseded by [0279](0279-remove-segment-farrago-cues.md) and [0282](0282-clips-through-the-audio-engine.md) (Simple mode plays it in the engine) |
 | [0243](0243-studio-navidrome-login.md) | Game Studio saves one Navidrome login in `studio-library.json`, edited from a header popover; env and daemon config remain the fallback (partially supersedes [0230](0230-studio-navidrome-snapshot.md)) | Accepted |
 | [0244](0244-trip-sim-rewind-and-auto-pace.md) | Trip simulator checkpoint rewind (`capture`/`restore`) and timed auto-play pace (`1x`–`8x`) on the sim page (amends [0221](0221-game-studio-trip-simulator.md)) | Accepted |
 | [0245](0245-story-beats.md) | Unified story beats (`beats`) on sites and events: arrival, elapsed minutes, and departure with `when`, `narrative`, and `outcomes` (partially supersedes [0228](0228-trip-events.md), [0232](0232-site-departure-outcomes.md), [0235](0235-site-departure-narrative.md), [0239](0239-trip-conditions-and-key-items.md)) | Accepted |
@@ -280,6 +280,25 @@ This directory contains Architectural Decision Records (ADRs) for the Listening 
 | [0272](0272-trip-summary-speech-quotes.md) | Trip summary spoken lines are blockquotes a page can render as portrait bubbles (amends [0219](0219-trip-timeline-room-export.md)) | Accepted |
 | [0273](0273-trip-summary-beat-timestamps.md) | Trip summary story-beat lines carry the fire clock (`at` on the line; amends [0256](0256-trip-history-dialogue.md) / [0272](0272-trip-summary-speech-quotes.md)) | Accepted |
 | [0274](0274-stop-challenges-and-queued-tracks.md) | Stop challenges and queued tracks (`challenge` / `enqueue` outcomes, `{ solved }` condition, challenge hold, chat solve in `transformChatMessage`; amends 0245, 0252, 0253) | Accepted |
+| [0275](0275-native-broadcast-console-runtime-modes.md) | Native broadcast console with Advanced and Simple runtime modes | Partially superseded by [0278](0278-optional-console-room-web-view.md) (room web view is optional), [0280](0280-bundled-audio-only-mpv-and-ffmpeg.md) (mpv is bundled), [0281](0281-simple-mode-audio-engine-process.md) (Simple mode engine process), and [0288](0288-mac-app-without-advanced-mode.md) (no runtime modes; the app runs Bridge itself) |
+| [0276](0276-self-signed-console-signing-identity.md) | Self-signed signing identity for the broadcast console | Accepted |
+| [0277](0277-console-google-signin-system-session.md) | Console Google sign-in uses the system authentication session and a one-time cookie handoff | Accepted |
+| [0278](0278-optional-console-room-web-view.md) | Console room web view is optional so the DJ Mac need not join as a listener | Accepted |
+| [0279](0279-remove-segment-farrago-cues.md) | local-remote no longer fires Farrago tiles from segments | Accepted |
+| [0280](0280-bundled-audio-only-mpv-and-ffmpeg.md) | The Mac app ships its own audio-only mpv and ffmpeg | Accepted |
+| [0281](0281-simple-mode-audio-engine-process.md) | Simple mode audio engine as its own process, with shared DSP, process taps, and an aggregate clock | Partially superseded by [0284](0284-hardware-mixer-mode-and-tap-device.md) (the taps have a device of their own), [0287](0287-soundboard-remote-on-the-network.md) (the soundboard page is on the network), and [0288](0288-mac-app-without-advanced-mode.md) (the app has no other mode) |
+| [0282](0282-clips-through-the-audio-engine.md) | Speech, voicemail, and themes play through the audio engine in Simple mode | Partially superseded by [0288](0288-mac-app-without-advanced-mode.md) (the environment chooses the player) |
+| [0283](0283-going-live-from-the-audio-engine.md) | The audio engine broadcasts to the station itself in Simple mode | Accepted |
+| [0284](0284-hardware-mixer-mode-and-tap-device.md) | Simple mode can use a hardware mixer, and the process tap has its own device | Accepted |
+| [0285](0285-built-in-maximizer-instead-of-plug-ins.md) | Simple mode has a built-in maximizer and loudness meter instead of hosting plug-ins | Accepted |
+| [0286](0286-built-in-soundboard.md) | Simple mode has a built-in soundboard, kept and played by the audio engine | Partially superseded by [0288](0288-mac-app-without-advanced-mode.md) (the app has no Farrago page) |
+| [0287](0287-soundboard-remote-on-the-network.md) | Other devices on the network can play the built-in soundboard from a web page | Accepted |
+| [0288](0288-mac-app-without-advanced-mode.md) | The Mac app mixes every show itself and runs Bridge directly, without `local-remote` | Accepted |
+| [0289](0289-in-app-updates-with-sparkle.md) | In-app updates with Sparkle and GitHub releases | Accepted |
+| [0290](0290-spotify-in-the-mac-app.md) | The Mac app plays Spotify in its own web view, with Chrome as the fallback | Accepted |
+| [0291](0291-a-commanded-track-must-be-heard.md) | A commanded track must be heard | Accepted |
+| [0292](0292-playback-controls-over-http.md) | Playback controls over HTTP | Accepted |
+| [0293](0293-sound-check-listens-to-real-players.md) | The sound check listens to real players | Accepted |
 
 ## Creating a New ADR
 

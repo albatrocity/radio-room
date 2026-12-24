@@ -1,3 +1,4 @@
+import { createSerialQueue } from "./serialQueue"
 import { Command } from "commander"
 import {
   loadConfig,
@@ -12,13 +13,14 @@ import { YoutubeDriver } from "./drivers/youtube"
 import { LocalDriver } from "./drivers/local"
 import { TidalDriver } from "./drivers/tidal"
 import type { Driver } from "./drivers/Driver"
-import { NowPlayingPublisher, postNowPlaying } from "./nowPlaying"
+import { HandStartedTracks, NowPlayingPublisher, postNowPlaying } from "./nowPlaying"
 import { DeviceClient } from "./deviceClient"
 import { Presence } from "./presence"
 import { Router } from "./router"
 import { RpcServer } from "./rpcServer"
 import { StaticHost } from "./staticHost"
 import { SpotifyDeviceHost } from "./spotifyDevice"
+import { SpotifyPlayerApp } from "./spotifyPlayerApp"
 import { startConfigServer } from "./configServer"
 import { StandbyControl } from "./standbyControl"
 import { TtsService } from "./tts"
@@ -30,10 +32,15 @@ type Session = {
   roomId: string
   presence: Presence
   rpc: RpcServer
+  router: Router
   drivers: Map<string, Driver>
   chrome: ChromeManager | null
   staticHost: StaticHost | null
   spotifyDevice: SpotifyDeviceHost | null
+  spotifyPlayer: SpotifyPlayerApp | null
+  localDriver: LocalDriver | null
+  tidal: TidalDriver | null
+  nowPlaying: NowPlayingPublisher
 }
 
 let session: Session | null = null
@@ -44,6 +51,7 @@ let standby: StandbyControl | null = null
 const ttsService = new TtsService(() => ({
   audioDevice: activeConfig.tts?.audioDevice,
   mpvPath: activeConfig.mpv?.path,
+  engine: activeConfig.audioEngine,
 }))
 
 /**
@@ -53,11 +61,13 @@ const ttsService = new TtsService(() => ({
  *
  * Reuses the ADR 0178 TTS device as the ducked destination. When
  * `tts.audioDevice` is unset, the ducked player rejects RPCs and the admin
- * deck falls back to `<audio>`.
+ * deck falls back to `<audio>`. The Mac app's audio engine plays both
+ * instead when there is one (ADR 0282).
  */
 const urlSidechain = new UrlSidechain({
   getMpvPath: () => resolveMacBinary("mpv", activeConfig.mpv?.path ?? "mpv"),
   getDuckedAudioDevice: () => normalizeTtsAudioDevice(activeConfig.tts?.audioDevice),
+  getEngine: () => activeConfig.audioEngine,
 })
 
 function getStatus() {
@@ -68,6 +78,14 @@ function getStatus() {
     spotifyDeviceId: session?.spotifyDevice?.getDeviceId() ?? null,
     daemonId: activeConfig.daemonId ?? null,
     standby: !!standby,
+    nowPlaying: session?.nowPlaying.current() ?? null,
+    playingSource: session?.router.playingSource() ?? null,
+    playerProcesses: {
+      chrome: session?.chrome?.pid() ?? null,
+      spotify: session?.spotifyPlayer?.pid() ?? null,
+      mpv: session?.localDriver?.playerPid() ?? null,
+      tidal: session?.tidal?.pid() ?? null,
+    },
   }
 }
 
@@ -122,7 +140,22 @@ function stopDevice() {
   standby = null
 }
 
-async function connect(roomId: string, config: BridgeDaemonConfig = activeConfig) {
+/**
+ * Connects and disconnects run one at a time. On startup the default room and local-remote's
+ * auto-connect both ask to connect; running together, the first one's drivers (and their mpv
+ * and Chrome processes) were never stopped.
+ */
+const runSessionChange = createSerialQueue()
+
+function connect(roomId: string, config: BridgeDaemonConfig = activeConfig) {
+  return runSessionChange(() => connectNow(roomId, config))
+}
+
+function disconnect() {
+  return runSessionChange(disconnectNow)
+}
+
+async function connectNow(roomId: string, config: BridgeDaemonConfig) {
   if (session?.roomId === roomId) {
     console.log(`Already connected to room ${roomId}; nothing to do`)
     ensureDevice(config).join(roomId)
@@ -131,7 +164,7 @@ async function connect(roomId: string, config: BridgeDaemonConfig = activeConfig
 
   if (session) {
     console.log(`Already connected to room ${session.roomId}; disconnecting first…`)
-    await disconnect()
+    await disconnectNow()
   }
 
   activeConfig = ensureDaemonId(config)
@@ -141,12 +174,15 @@ async function connect(roomId: string, config: BridgeDaemonConfig = activeConfig
   let chrome: ChromeManager | null = null
   let staticHost: StaticHost | null = null
   let localDriver: LocalDriver | null = null
+  let tidalDriver: TidalDriver | null = null
   let spotifyDevice: SpotifyDeviceHost | null = null
+  let spotifyPlayer: SpotifyPlayerApp | null = null
 
   const needsChrome =
     activeConfig.services.includes("youtube") || activeConfig.services.includes("spotify")
 
   if (needsChrome) {
+    // Chrome opens with its first page, so Spotify in the app's own player does not open it.
     chrome = new ChromeManager(activeConfig.chrome)
     staticHost = new StaticHost()
     await staticHost.start()
@@ -175,6 +211,7 @@ async function connect(roomId: string, config: BridgeDaemonConfig = activeConfig
     try {
       await tidal.start()
       drivers.set("tidal", tidal)
+      tidalDriver = tidal
     } catch (e) {
       console.warn("[tidal] start failed — Tidal unavailable:", e)
     }
@@ -193,13 +230,19 @@ async function connect(roomId: string, config: BridgeDaemonConfig = activeConfig
     activeConfig.nowPlayingFormat,
   )
   const nowPlayingPath = nowPlaying.resolvedPath()
+  const handStarted = new HandStartedTracks(nowPlaying, ({ trackId, ...meta }) => {
+    nowPlaying
+      .publish(roomId, { ...meta, mediaSource: { type: "spotify", trackId } })
+      .catch((e) => console.warn("[now-playing] publish failed:", e))
+  })
   const presence = new Presence((event) => device.emitEvent(event), roomId)
 
   // Spotify SDK device is opt-in via services; not a Driver / not in CAPABILITIES
   if (activeConfig.services.includes("spotify")) {
     if (!chrome || !staticHost) throw new Error("Chrome/StaticHost required for spotify")
+    if (activeConfig.spotifyPlayer) spotifyPlayer = new SpotifyPlayerApp(activeConfig.spotifyPlayer)
     spotifyDevice = new SpotifyDeviceHost(
-      chrome,
+      spotifyPlayer ?? chrome,
       staticHost,
       {
         requestAccessToken: () => device.requestAccessToken(),
@@ -207,6 +250,8 @@ async function connect(roomId: string, config: BridgeDaemonConfig = activeConfig
       },
       roomId,
       presence,
+      (track) => handStarted.observe(track),
+      spotifyPlayer ? chrome : null,
     )
   }
   const router = new Router(drivers, presence, nowPlaying, roomId, spotifyDevice)
@@ -236,10 +281,15 @@ async function connect(roomId: string, config: BridgeDaemonConfig = activeConfig
     roomId,
     presence,
     rpc,
+    router,
     drivers,
     chrome,
     staticHost,
     spotifyDevice,
+    spotifyPlayer,
+    localDriver,
+    tidal: tidalDriver,
+    nowPlaying,
   }
 
   if (roomId !== activeConfig.defaultRoomId) {
@@ -257,7 +307,7 @@ async function connect(roomId: string, config: BridgeDaemonConfig = activeConfig
   console.log(`  Config: ${configPath()}`)
 }
 
-async function disconnect() {
+async function disconnectNow() {
   if (!session) {
     console.log("Not connected")
     return
@@ -293,7 +343,14 @@ async function status() {
 }
 
 function installSignalHandlers() {
+  let stopping = false
   const shutdown = () => {
+    if (stopping) return
+    stopping = true
+    // Still connecting: there is no room to leave, and players stop with the process.
+    if (!session) process.exit(0)
+    // local-remote kills Bridge after 6 seconds and the Mac app after 10, which would leave mpv running.
+    setTimeout(() => process.exit(0), 5000)
     void disconnect()
       .then(() => stopDevice())
       .then(() => urlSidechain.shutdown().catch(() => {}))
@@ -307,6 +364,11 @@ function startUiServer() {
   const config = loadConfig()
   activeConfig = ensureDaemonId(config)
   return startConfigServer(config.httpListen, {
+    reconnectSpotify: async () => {
+      const device = session?.spotifyDevice
+      if (!device) throw new Error("Spotify is not one of Bridge's sources, or Bridge is not linked to a room.")
+      await device.reconnect()
+    },
     getStatus,
     connect: async (roomId) => {
       const cfg = loadConfig()
@@ -315,7 +377,11 @@ function startUiServer() {
     },
     disconnect: () => disconnect(),
     onConfigSaved: (cfg) => {
-      activeConfig = ensureDaemonId(cfg)
+      activeConfig = ensureDaemonId({
+        ...cfg,
+        audioEngine: activeConfig.audioEngine,
+        spotifyPlayer: activeConfig.spotifyPlayer,
+      })
       console.log(`[config-ui] saved ${configPath()}`)
     },
     listAudioDevices: () => ttsService.listAudioDevices(),
@@ -331,8 +397,10 @@ program
   .option("-r, --room <roomId>", "Room id to connect on startup")
   .option("--no-open", "Do not print the UI URL prominently")
   .action(async (opts: { room?: string }) => {
+    // First, because connecting takes seconds and whoever started Bridge may stop or restart it before it ends.
+    installSignalHandlers()
     activeConfig = ensureDaemonId(loadConfig())
-    // Bind HTTP first so local-remote health checks succeed even if the API is slow.
+    // Bind HTTP first so health checks succeed even if the API is slow.
     startUiServer()
     try {
       ensureDevice(activeConfig)
@@ -352,7 +420,6 @@ program
     } else if (!roomId) {
       console.log("No default room — pick one in the UI or use Link to Media Bridge from the web app")
     }
-    installSignalHandlers()
   })
 
 program
@@ -360,6 +427,7 @@ program
   .option("-r, --room <roomId>", "Room id to connect to")
   .option("--ui", "Also start the local config UI + device socket standby")
   .action(async (opts: { room?: string; ui?: boolean }) => {
+    installSignalHandlers()
     activeConfig = ensureDaemonId(loadConfig())
     const roomId = opts.room ?? activeConfig.defaultRoomId
     if (!roomId) {
@@ -373,7 +441,6 @@ program
       ensureDevice(activeConfig)
     }
     await connect(roomId, activeConfig)
-    installSignalHandlers()
   })
 
 program.command("disconnect").action(async () => {

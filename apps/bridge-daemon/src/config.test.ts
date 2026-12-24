@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest"
-import { applyEnvOverrides, type BridgeDaemonConfig } from "./config"
+import { applyEnvOverrides, serializeConfig, type BridgeDaemonConfig } from "./config"
 
 function baseConfig(overrides: Partial<BridgeDaemonConfig> = {}): BridgeDaemonConfig {
   return {
@@ -46,5 +46,34 @@ describe("applyEnvOverrides now playing path", () => {
     process.env.BRIDGE_NOW_PLAYING_PATH = "~/Now Playing.txt"
     const next = applyEnvOverrides(baseConfig({ nowPlayingPath: "/tmp/custom.txt" }))
     expect(next.nowPlayingPath).toBe("/tmp/custom.txt")
+  })
+})
+
+describe("audio engine", () => {
+  const engine = { url: "http://127.0.0.1:18767", tokenFile: "/tmp/engine.token" }
+
+  afterEach(() => {
+    delete process.env.BRIDGE_AUDIO_ENGINE_URL
+    delete process.env.BRIDGE_AUDIO_ENGINE_TOKEN_FILE
+  })
+
+  it("is used only when the environment names it", () => {
+    process.env.BRIDGE_AUDIO_ENGINE_URL = engine.url
+    expect(applyEnvOverrides(baseConfig()).audioEngine).toBeUndefined()
+    process.env.BRIDGE_AUDIO_ENGINE_TOKEN_FILE = engine.tokenFile
+    expect(applyEnvOverrides(baseConfig()).audioEngine).toEqual(engine)
+  })
+
+  it("is ignored when an earlier version saved it", () => {
+    expect(applyEnvOverrides(baseConfig({ audioEngine: engine })).audioEngine).toBeUndefined()
+  })
+
+  it("is never saved, and neither is the Spotify player", () => {
+    const saved = JSON.parse(
+      serializeConfig(baseConfig({ audioEngine: engine, spotifyPlayer: "/App/Player", daemonId: "d1" })),
+    )
+    expect(saved).not.toHaveProperty("audioEngine")
+    expect(saved).not.toHaveProperty("spotifyPlayer")
+    expect(saved.daemonId).toBe("d1")
   })
 })

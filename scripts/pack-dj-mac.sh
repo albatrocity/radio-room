@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Build a single AirDrop-friendly zip for the Intel DJ Mac:
+# Build a single AirDrop-friendly zip for running a show with Audio Hijack on the Intel DJ Mac.
+# Listening Room.app does not need it (ADR 0288).
 #   local-remote (x86_64) + bundled Node + bridge-daemon (daemon.cjs + puppeteer-core)
 #
 # Usage (from monorepo root):
@@ -12,93 +13,18 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-NODE_VERSION="${NODE_VERSION:-22.16.0}"
 ARTIFACT_NAME="listening-room-dj-mac"
 ZIP_NAME="${ARTIFACT_NAME}-darwin-x64.zip"
 OUT_DIR="${ROOT}/dist/${ARTIFACT_NAME}"
-CACHE_DIR="${ROOT}/dist/.cache"
-NODE_TARBALL="node-v${NODE_VERSION}-darwin-x64.tar.gz"
-NODE_URL="https://nodejs.org/dist/v${NODE_VERSION}/${NODE_TARBALL}"
-SHASUMS_URL="https://nodejs.org/dist/v${NODE_VERSION}/SHASUMS256.txt"
 
-echo "==> pack-dj-mac: Node ${NODE_VERSION}, artifact ${ZIP_NAME}"
-
-# --- 1. x86_64 local-remote ---
-echo "==> Building local-remote (x86_64-apple-darwin)"
-rustup target add x86_64-apple-darwin >/dev/null 2>&1 || true
-npm run build:intel -w local-remote
-LR_BIN="${ROOT}/apps/local-remote/daemon/target/x86_64-apple-darwin/release/local-remote"
-if [[ ! -x "$LR_BIN" ]]; then
-  echo "error: expected binary at ${LR_BIN}" >&2
-  exit 1
-fi
-
-# --- 2. Bundle bridge-daemon ---
-echo "==> Bundling bridge-daemon"
-npm run bundle -w bridge-daemon
-BUNDLE_DIR="${ROOT}/apps/bridge-daemon/dist-bundle"
-if [[ ! -f "${BUNDLE_DIR}/daemon.cjs" ]]; then
-  echo "error: missing ${BUNDLE_DIR}/daemon.cjs" >&2
-  exit 1
-fi
-echo "==> Installing puppeteer-core into bundle"
-(cd "$BUNDLE_DIR" && npm install --omit=dev --no-fund --no-audit)
-
-# --- 3. Download pinned Node darwin-x64 ---
-mkdir -p "$CACHE_DIR"
-TARBALL_PATH="${CACHE_DIR}/${NODE_TARBALL}"
-SHASUMS_PATH="${CACHE_DIR}/SHASUMS256-v${NODE_VERSION}.txt"
-
-if [[ ! -f "$TARBALL_PATH" ]]; then
-  echo "==> Downloading ${NODE_URL}"
-  curl -fsSL -o "$TARBALL_PATH" "$NODE_URL"
-fi
-echo "==> Verifying Node tarball checksum"
-curl -fsSL -o "$SHASUMS_PATH" "$SHASUMS_URL"
-EXPECTED="$(awk -v f="$NODE_TARBALL" '$2 == f { print $1; exit }' "$SHASUMS_PATH")"
-if [[ -z "$EXPECTED" ]]; then
-  echo "error: could not find checksum for ${NODE_TARBALL} in SHASUMS256.txt" >&2
-  exit 1
-fi
-ACTUAL="$(shasum -a 256 "$TARBALL_PATH" | awk '{ print $1 }')"
-if [[ "$ACTUAL" != "$EXPECTED" ]]; then
-  echo "error: checksum mismatch for ${NODE_TARBALL}" >&2
-  echo "  expected: ${EXPECTED}" >&2
-  echo "  actual:   ${ACTUAL}" >&2
-  rm -f "$TARBALL_PATH"
-  exit 1
-fi
-
-NODE_EXTRACT="${CACHE_DIR}/node-v${NODE_VERSION}-darwin-x64"
-rm -rf "$NODE_EXTRACT"
-tar -xzf "$TARBALL_PATH" -C "$CACHE_DIR"
-NODE_BIN="${NODE_EXTRACT}/bin/node"
-if [[ ! -x "$NODE_BIN" ]]; then
-  echo "error: node binary missing after extract" >&2
-  exit 1
-fi
-
-# --- 4. Assemble folder ---
-echo "==> Assembling ${OUT_DIR}"
+echo "==> pack-dj-mac: ${ZIP_NAME}"
 rm -rf "$OUT_DIR"
-mkdir -p "${OUT_DIR}/runtime" "${OUT_DIR}/bridge-daemon"
-
-cp "$LR_BIN" "${OUT_DIR}/local-remote"
-chmod +x "${OUT_DIR}/local-remote"
+WITH_LOCAL_REMOTE=1 "${ROOT}/scripts/stage-dj-runtime.sh" "$OUT_DIR" x64
 
 mkdir -p "${OUT_DIR}/audiohijack"
 cp "${ROOT}/scripts/audiohijack/start-local-remote.js" \
    "${ROOT}/scripts/audiohijack/quit-local-remote.js" \
    "${OUT_DIR}/audiohijack/"
-
-cp "$NODE_BIN" "${OUT_DIR}/runtime/node"
-chmod +x "${OUT_DIR}/runtime/node"
-
-# Copy bundle contents (daemon.cjs, static/, ui/, package.json, node_modules)
-rsync -a --delete \
-  --exclude '.npm' \
-  "${BUNDLE_DIR}/" \
-  "${OUT_DIR}/bridge-daemon/"
 
 cat > "${OUT_DIR}/README.txt" <<'EOF'
 Listening Room — DJ Mac pack (Intel x86_64)
@@ -221,7 +147,7 @@ Optional — other services
   TIDAL.app — /Applications/TIDAL.app
     (Only if you enable the tidal service; CDP port defaults to 9223.)
   Farrago — /Applications/Farrago.app
-    (Only for OSC soundboard / segment triggers via local-remote.)
+    (Only for OSC soundboard via local-remote.)
 
 
 4. Wire Audio Hijack to this pack
@@ -258,10 +184,8 @@ Optional — other services
 2. Install Chrome (+ mpv/Navidrome/etc. as needed) — section 3.
 3. Start local-remote (Terminal smoke-test or Audio Hijack).
 4. Open http://127.0.0.1:9876/
-5. Set Redis URL (same Redis as the Listening Room platform).
-   Production TLS with a self-signed / private CA often needs:
-     rediss://:PASSWORD@HOST:PORT/#insecure
-   (same /#insecure flag local-remote already documents).
+5. Set the Platform API URL and the device ingress secret
+   (DEVICE_INGRESS_SECRET on the API).
 6. Enable Media Bridge → Save & apply (spawns bundled Node child).
 7. Fill Chrome / services / Navidrome / mpv / Now Playing path.
 8. Connect to a bridge room here, or use Admin → Link to Media Bridge
@@ -285,7 +209,7 @@ if Gatekeeper blocks → restart AH / local-remote.
 Config files above are left alone.
 EOF
 
-# --- 5. Zip ---
+# --- Zip ---
 mkdir -p "${ROOT}/dist"
 ZIP_PATH="${ROOT}/dist/${ZIP_NAME}"
 rm -f "$ZIP_PATH"

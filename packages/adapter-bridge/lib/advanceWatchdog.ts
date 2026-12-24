@@ -80,6 +80,20 @@ export function shouldCountStuckNoMedia(params: {
   return params.now - start.at >= grace
 }
 
+/**
+ * A commanded track that is loaded but was never heard, and is not playing. Spotify reports a position
+ * and duration for it, so it does not look like missing media (ADR 0291).
+ */
+export function commandedTrackIsSilent(params: {
+  start: PlayStartCommand | null
+  /** `at` of the last command whose track was seen playing. */
+  heardStartAt: number | null
+  state: string
+}): boolean {
+  const { start, heardStartAt, state } = params
+  return start != null && start.at !== heardStartAt && state !== "playing"
+}
+
 export type PendingNowPlaying = {
   trackId: string
   title?: string

@@ -1,7 +1,7 @@
 # 0209. Segment cue delivery
 
 **Date:** 2026-11-18
-**Status:** Accepted
+**Status:** Partially superseded by [0279](0279-remove-segment-farrago-cues.md) (local-remote no longer listens; API delivery stays for installed packs)
 
 ## Context
 
@@ -31,4 +31,3 @@ The API runs more than one process ([ADR 0003](0003-redis-for-ephemeral-room-dat
 - [0204](0204-device-trust-boundary.md)
 - [0003](0003-redis-for-ephemeral-room-data.md)
 - `packages/server/lib/deviceSegmentFanout.ts`
-- `apps/local-remote/daemon/src/segment_socket.rs`

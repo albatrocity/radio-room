@@ -1,7 +1,7 @@
 # 0109. local-remote: Loopback sidechain ducking engine
 
 **Date:** 2026-08-21
-**Status:** Accepted
+**Status:** Partially superseded by [0281](0281-simple-mode-audio-engine-process.md) (the Mac app ducks in its engine; `local-remote` with Audio Hijack still uses Loopback)
 
 ## Context
 

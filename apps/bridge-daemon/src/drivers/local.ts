@@ -217,6 +217,10 @@ export class LocalDriver implements Driver {
     return this.playback.healthy()
   }
 
+  playerPid(): number | null {
+    return this.playback.pid()
+  }
+
   private authParams(): string {
     const { username, password } = this.navidrome
     const salt = Math.random().toString(36).slice(2)
