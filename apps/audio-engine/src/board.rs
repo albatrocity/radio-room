@@ -376,6 +376,8 @@ impl Board {
             color: new.color.unwrap_or_default(),
             set,
             cell: Some(inner.free_cell(set, new.cell)),
+            // Not the general default, which would change saved tiles that do not say.
+            duck_audio: true,
             ..TileSettings::default()
         };
         settings.sanitize();
@@ -1070,6 +1072,10 @@ mod tests {
             assert!(board.add(new(file)).is_err(), "{file}");
         }
         board.add(new("1.wav")).unwrap();
+        assert!(
+            board.state().tiles[0].settings.duck_audio,
+            "new tiles duck the music"
+        );
         assert!(board.add(new("1.wav")).is_err(), "twice");
         set(
             &board,
