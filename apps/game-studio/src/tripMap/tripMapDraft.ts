@@ -484,6 +484,29 @@ function normalizeRoute(route: string | undefined): string | undefined {
   return route && route !== MAIN_ROUTE_ID ? route : undefined
 }
 
+/** Add a site copied from another map (ADR 0296), in the widest gap or at `placement`. */
+export function addSiteCopy(
+  draft: TripMapInput,
+  copy: Omit<TripSiteDraft, "kind" | "id" | "mile" | "route" | "layer">,
+  placement?: InsertPlacement,
+): { draft: TripMapInput; siteId: string } {
+  const route = normalizeRoute(placement?.route)
+  const end = routeLengthOf(draft, route)
+  const id = uniqueStopId(draft, copy.name)
+  const site: TripSiteDraft = {
+    ...structuredClone(copy),
+    kind: "site",
+    id,
+    mile:
+      placement?.mile !== undefined
+        ? roundMile(Math.min(Math.max(0, placement.mile), end))
+        : mileInWidestGap(draft),
+    ...(route ? { route } : {}),
+    ...layerOf(placement),
+  }
+  return { draft: { ...draft, stops: [...draft.stops, site] }, siteId: id }
+}
+
 /** Add a library preset: destinations go at the end, other sites in the widest gap (or at `placement`). */
 export function addSiteFromPreset(
   draft: TripMapInput,

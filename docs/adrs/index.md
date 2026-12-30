@@ -220,7 +220,7 @@ This directory contains Architectural Decision Records (ADRs) for the Listening 
 | [0212](0212-show-voicemail.md) | Show voicemail (anonymous recorder, segment role, bridge URL sidechain) | Partially superseded by [0282](0282-clips-through-the-audio-engine.md) (Simple mode plays it in the engine) |
 | [0213](0213-road-trips-v1.md) | Road trips v1: ledger of legs, trip mode as a loaded map, sites as timed stops, van parts and incidents (+ `schedulesIgnoreEnabled`, store-aware tab `showWhen`, Quick Access live status, plugin detail frame) | Partially superseded by [0220](0220-site-narrative-chat.md) (decision 9), [0228](0228-trip-events.md) (decision 12's closed incident catalog), and [0268](0268-status-bar-plugin-area.md) (strip area); the rest stands |
 | [0214](0214-declared-plugin-capabilities.md) | Declared plugin capabilities (`requestCapability`); Item Shops `shopAccess` with custom offers | Accepted (composed-offer amendment 2026-10-16). Partially superseded by [0222](0222-physical-media-carry.md) (`shopIds` removed) |
-| [0215](0215-trip-maps-portable-json.md) | Trip Maps as portable JSON (`@repo/road-trip-map`, `parseTripMap`, Game Studio editor) | Accepted (composed site shops amendment 2026-10-16). Partially superseded by [0222](0222-physical-media-carry.md) (catalog shop picker and per-shop presets removed) and [0228](0228-trip-events.md) (`scriptedEvents` replaced by `events`). Amended by [0295](0295-one-stop-list-and-event-challenges.md) (`stops`, version 2) |
+| [0215](0215-trip-maps-portable-json.md) | Trip Maps as portable JSON (`@repo/road-trip-map`, `parseTripMap`, Game Studio editor) | Accepted (composed site shops amendment 2026-10-16). Partially superseded by [0222](0222-physical-media-carry.md) (catalog shop picker and per-shop presets removed) and [0228](0228-trip-events.md) (`scriptedEvents` replaced by `events`). Amended by [0295](0295-one-stop-list-and-event-challenges.md) (`stops`, version 2) and [0296](0296-reuse-from-saved-trip-maps.md) (copying from saved maps) |
 | [0216](0216-presentation-themes.md) | Presentation themes for system messages and plugin-authored polls | Accepted |
 | [0217](0217-trip-funds-escrow-pool-and-levy.md) | Trip funds: shared `EscrowPoolHelper` and proportional levy in plugin-base, `pool-card`, short funds still served, fuel on the ledger (amends [0188](0188-kickstarter-campaigns-coin-escrow.md)) | Accepted |
 | [0218](0218-shared-model-viewer-and-studio-site-assets.md) | Shared `@repo/model-viewer` (sole `three` importer) for items and sites; Game Studio publishes content-addressed site art to the CDN with designer credentials (extends 0199, amends 0215) | Accepted |
@@ -268,7 +268,7 @@ This directory contains Architectural Decision Records (ADRs) for the Listening 
 | [0260](0260-story-beat-van-parts.md) | Install and remove van parts from story beats (`install-part` / `remove-part`; lasting `TripState.parts`, Van-tab Mods credit; Deluxe Tires rename) | Accepted |
 | [0261](0261-beat-condition-moment.md) | When an elapsed beat's condition is checked (`whenAt`: arrival snapshot vs live keys at the minute; amends [0245](0245-story-beats.md)) | Accepted |
 | [0262](0262-story-beat-shop-price.md) | Adjust shop prices from a story beat (`adjust-price`: stay-scoped round scale; mark up, mark down, or free) | Accepted |
-| [0263](0263-hosted-trip-maps.md) | Hosted trip maps at maps.listeningroom.club (S3 + CloudFront, admin auth like scheduler, Postgres studio copies, API art publish) | Accepted |
+| [0263](0263-hosted-trip-maps.md) | Hosted trip maps at maps.listeningroom.club (S3 + CloudFront, admin auth like scheduler, Postgres studio copies, API art publish) | Accepted. Amended by [0296](0296-reuse-from-saved-trip-maps.md) (saved maps are the reuse library) |
 | [0264](0264-browser-navidrome-sqlite.md) | Hosted maps open a designer-picked navidrome.db in-browser via sql.js; shared `@repo/navidrome-db` queries (amends 0230 / 0263) | Accepted |
 | [0265](0265-trip-character-cap.md) | Trip character roster cap is 24 (`TRIP_CHARACTERS_MAX`; amends [0254](0254-site-dialogue.md) decision 1) | Accepted |
 | [0266](0266-show-segment-trip-map.md) | Show-segment hosted Trip Map attachment (`trip_map_id` on placement; activation calls `loadMap`; amends [0263](0263-hosted-trip-maps.md) paste-only handoff) | Accepted |
@@ -301,6 +301,7 @@ This directory contains Architectural Decision Records (ADRs) for the Listening 
 | [0293](0293-sound-check-listens-to-real-players.md) | The sound check listens to real players | Accepted |
 | [0294](0294-final-mix-to-a-virtual-device.md) | The final mix can go to a virtual device | Accepted |
 | [0295](0295-one-stop-list-and-event-challenges.md) | One stop list (`map.stops` of sites and events, `schemaVersion` 2) and challenges on events (gear, `pace`, `onExpire`, step outcomes; supersedes 0228, amends 0215, 0231, 0245, 0248, 0251, 0252, 0274) | Accepted |
+| [0296](0296-reuse-from-saved-trip-maps.md) | Reuse sites and characters from saved trip maps (`libraryFromMap`, copies without story; amends 0215, 0263) | Accepted |
 
 ## Creating a New ADR
 

@@ -28,7 +28,13 @@ export function tripMapFilesPlugin(mapsDir: string): Plugin {
                 .map((f) => f.slice(0, -5))
                 .sort()
               res.setHeader("Content-Type", "application/json")
-              res.end(JSON.stringify({ ids }))
+              const maps = await Promise.all(
+                ids.map(async (mapId) => {
+                  const { mtime } = await fs.stat(path.join(mapsDir, `${mapId}.json`))
+                  return { id: mapId, updatedAt: mtime.toISOString() }
+                }),
+              )
+              res.end(JSON.stringify({ ids, maps }))
               return
             }
             if (!MAP_ID.test(id)) {

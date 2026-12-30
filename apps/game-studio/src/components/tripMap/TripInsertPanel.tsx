@@ -8,8 +8,8 @@ import {
 } from "../../tripMap/tripMapDraft"
 
 /**
- * What can be added at a mile: a blank site (named here), a site preset, an
- * event starter, and (from the timeline) a branch. Shared by
+ * What can be added at a mile: a blank site (named here), a site from a saved
+ * map, a site preset, an event starter, and (from the timeline) a branch. Shared by
  * the board's gap "+ Insert" popover and the timeline diagram's click menu.
  */
 export type TripInsertActions = {
@@ -19,6 +19,8 @@ export type TripInsertActions = {
     placement: InsertPlacement,
   ) => string | null
   onInsertSitePreset: (preset: SitePreset, placement: InsertPlacement) => void
+  /** Opens the saved-map picker (ADR 0296); the site is added from there. */
+  onInsertSavedSite: (placement: InsertPlacement) => void
   onInsertEvent: (starterId: string, placement: InsertPlacement) => void
   /** Only where a fork can start here (the timeline). */
   onInsertBranch?: (placement: InsertPlacement) => void
@@ -137,6 +139,17 @@ export function TripInsertPanel({
               onClick={() => setShowBlankForm(true)}
             >
               + Blank site
+            </Button>
+            <Button
+              size="2xs"
+              variant="outline"
+              disabled={!canInsertSite}
+              onClick={() => {
+                actions.onInsertSavedSite(placement)
+                onDone()
+              }}
+            >
+              📚 From a saved map…
             </Button>
             {NON_DEST_SITE_PRESETS.map((preset) => (
               <Button

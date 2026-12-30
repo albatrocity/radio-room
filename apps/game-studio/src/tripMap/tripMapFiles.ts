@@ -27,6 +27,22 @@ export async function listSavedTripMaps(): Promise<string[]> {
   }
 }
 
+export type SavedTripMapInfo = { id: string; updatedAt: string }
+
+/** Saved maps with when each last changed. Null when the list can't be read. */
+export async function listSavedTripMapInfo(): Promise<SavedTripMapInfo[] | null> {
+  try {
+    const res = isMapsMode()
+      ? await fetch(mapsBase(), { credentials: "include" })
+      : await fetch(LOCAL_BASE)
+    if (!res.ok) return null
+    const body = (await res.json()) as { maps?: SavedTripMapInfo[] }
+    return body.maps ?? []
+  } catch {
+    return null
+  }
+}
+
 export async function loadSavedTripMap(id: string): Promise<string | null> {
   try {
     if (isMapsMode()) {
