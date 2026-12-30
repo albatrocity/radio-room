@@ -1,0 +1,95 @@
+# Shared by deploy-web.yml and deploy-scheduler.yml (ADR 0297).
+# Each site has a GitHub environment of the same name holding DEPLOY_ROLE_ARN,
+# S3_BUCKET and CLOUDFRONT_DISTRIBUTION_ID (infra/sites output deploy_variables).
+name: Deploy static site
+
+on:
+  workflow_call:
+    inputs:
+      site:
+        description: GitHub environment, npm workspace and apps/ folder name
+        required: true
+        type: string
+      publish_item_models:
+        description: Also publish item GLBs to the asset CDN (ADR 0199)
+        type: boolean
+        default: false
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: ${{ inputs.site }}
+    concurrency:
+      group: deploy-${{ inputs.site }}
+      cancel-in-progress: false
+    env:
+      DIST: apps/${{ inputs.site }}/dist
+      BUCKET: ${{ vars.S3_BUCKET }}
+      VITE_API_URL: https://api.listeningroom.club
+      VITE_ASSET_CDN_BASE_URL: https://cdn.listeningroom.club
+      VITE_AUTH_COOKIE_DOMAIN: .listeningroom.club
+      VITE_CONTACT_EMAIL: contact@listeningroom.com
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install
+        run: npm ci --include=optional
+
+      - name: Build
+        run: npm run build -w "${{ inputs.site }}"
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.DEPLOY_ROLE_ARN }}
+          aws-region: us-east-1
+
+      # Hashed files first and HTML last, so live HTML never points at a missing file.
+      # No --delete: tabs opened before this deploy still lazy-load the old chunks.
+      - name: Upload hashed files (long cache)
+        run: |
+          aws s3 sync "$DIST/assets" "s3://$BUCKET/assets" --no-progress \
+            --cache-control "public,max-age=31536000,immutable"
+
+      - name: Upload other files (revalidate)
+        run: |
+          aws s3 sync "$DIST" "s3://$BUCKET" --no-progress \
+            --exclude "assets/*" --exclude "*.html" --exclude "*.webmanifest" --exclude ".DS_Store" \
+            --cache-control "public,max-age=0,must-revalidate"
+          if [ -f "$DIST/manifest.webmanifest" ]; then
+            aws s3 cp "$DIST/manifest.webmanifest" "s3://$BUCKET/manifest.webmanifest" --no-progress \
+              --content-type "application/manifest+json" \
+              --cache-control "public,max-age=0,must-revalidate"
+          fi
+
+      - name: Upload HTML (revalidate)
+        run: |
+          aws s3 sync "$DIST" "s3://$BUCKET" --no-progress \
+            --exclude "*" --include "*.html" \
+            --content-type "text/html; charset=utf-8" \
+            --cache-control "public,max-age=0,must-revalidate"
+
+      - name: Invalidate CloudFront
+        run: |
+          aws cloudfront create-invalidation \
+            --distribution-id "${{ vars.CLOUDFRONT_DISTRIBUTION_ID }}" --paths "/*"
+
+      - name: Publish item models
+        if: inputs.publish_item_models
+        env:
+          ASSET_S3_BUCKET: ${{ vars.ASSET_S3_BUCKET }}
+          ASSET_CDN_DISTRIBUTION_ID: ${{ vars.ASSET_CDN_DISTRIBUTION_ID }}
+        run: bash apps/web/scripts/syncItemModels.sh

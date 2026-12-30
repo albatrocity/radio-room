@@ -1,0 +1,25 @@
+name: Deploy web site
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apps/web/**"
+      - "packages/**"
+      - "patches/**"
+      - "package-lock.json"
+      - ".nvmrc"
+      - ".github/workflows/deploy-static-site.yml"
+      - ".github/workflows/deploy-web.yml"
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  deploy:
+    uses: ./.github/workflows/deploy-static-site.yml
+    with:
+      site: web
+      publish_item_models: true

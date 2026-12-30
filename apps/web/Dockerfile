@@ -1,5 +1,5 @@
 # Simple Vite development Dockerfile
-# Production builds are handled by Netlify
+# Production builds are handled by .github/workflows/deploy-web.yml (ADR 0297)
 # Use Debian slim (glibc) instead of Alpine (musl) to avoid npm optional-deps bug
 # where @rollup/rollup-linux-arm64-musl is not installed (see npm/cli#4828)
 FROM node:22-bookworm-slim

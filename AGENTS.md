@@ -74,7 +74,8 @@ listening-room/
 │
 ├── infra/
 │   ├── cdn/               # Asset CDN (S3 + CloudFront); CORS includes maps.listeningroom.club
-│   └── maps/              # Hosted trip maps static site (S3 + CloudFront + Netlify DNS)
+│   ├── maps/              # Hosted trip maps static site (S3 + CloudFront + Netlify DNS)
+│   └── sites/             # Web, scheduler and archive static sites (S3 + CloudFront + Netlify DNS, ADR 0297)
 │
 └── docs/             # Detailed documentation
 ```

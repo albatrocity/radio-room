@@ -24,7 +24,7 @@ export default defineConfig(({ mode }) => ({
   envPrefix: "VITE_",
   build: {
     outDir: "dist",
-    // Avoid Rollup/Chakra issues with dependency sourcemaps on CI (Netlify) and
+    // Avoid Rollup/Chakra issues with dependency sourcemaps on CI and
     // keep deploy artifacts smaller; use `vite build --sourcemap` locally if needed.
     sourcemap: mode !== "production",
   },
