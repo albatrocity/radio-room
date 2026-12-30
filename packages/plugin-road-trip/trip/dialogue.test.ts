@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import {
+  mapSites,
   SAMPLE_TRIP_MAP,
   type StoryBeat,
   type TripCharacter,
@@ -104,14 +105,15 @@ describe("beat dialogue (ADR 0254)", () => {
   it("posts spoken event-departure lines as dialogue and leaves narrator copy on the sign", () => {
     const map: TripMapInput = structuredClone(SAMPLE_TRIP_MAP)
     map.characters = [CLERK]
-    map.events = [
+    map.stops = [
+      ...mapSites(map),
       {
+        kind: "event",
         id: "shoulder-wave",
         name: "Shoulder wave",
         icon: "👋",
         mile: 0,
-        effect: { kind: "stop" },
-        resolution: [{ kind: "wait", minutes: 1, label: "Waiting" }],
+        parkMinutes: 1,
         beats: [
           { at: "departure", narrative: "Wave from the shoulder.", speaker: "clerk" },
           { at: "departure", narrative: "Traffic opens up." },

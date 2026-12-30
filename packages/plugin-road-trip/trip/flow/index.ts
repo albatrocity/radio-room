@@ -1,4 +1,4 @@
-import { choiceDecidedHandler } from "../incidents"
+import { eventStepHandler } from "../incidents"
 import { registerFlow } from "./dispatch"
 import { routeEndHandler } from "./entities/anchor"
 import { junctionEntity } from "./entities/junction"
@@ -7,6 +7,7 @@ import { siteEntity } from "./entities/site"
 import { tripEntity } from "./entities/trip"
 import {
   challengeAbandonedHandler,
+  challengeExpiredHandler,
   challengeOpenHandler,
   challengeSolvedHandler,
   enqueueTrackHandler,
@@ -49,10 +50,11 @@ registerFlow(() => ({
     STORY_POLL_DECIDED: storyPollDecidedHandler,
     CHALLENGE_OPEN: challengeOpenHandler,
     CHALLENGE_SOLVED: challengeSolvedHandler,
+    CHALLENGE_EXPIRED: challengeExpiredHandler,
     CHALLENGE_ABANDONED: challengeAbandonedHandler,
     ENQUEUE_TRACK: enqueueTrackHandler,
     ROUTE_END: routeEndHandler,
-    CHOICE_DECIDED: choiceDecidedHandler,
+    EVENT_STEP: eventStepHandler,
   },
 }))
 
@@ -62,7 +64,6 @@ export type { KeyItemSource, OutcomeSource, TripFlowEvent, VoteTally, VoteTarget
 export { sameTarget } from "./events"
 export { flowView, pathFor, refresh } from "./view"
 export {
-  choiceFor,
   decide,
   findVoteByPoll,
   openVoteTargets,

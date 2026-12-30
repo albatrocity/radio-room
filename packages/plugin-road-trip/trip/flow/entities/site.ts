@@ -1,13 +1,11 @@
 import type { TripSite, TripStoreNarrativeLine } from "@repo/road-trip-map"
-import { isDestination, resolveSiteSettings } from "@repo/road-trip-map"
+import { isDestination, mapSites, resolveSiteSettings } from "@repo/road-trip-map"
 import {
   ARRIVAL_MILE_EPSILON,
-  armedElapsedBeatIndexes,
   beatNarrate,
   findSite,
   postedNarrative,
   matchingBeats,
-  waitingElapsedBeatIndexes,
   milesLabel,
   narrativeSounds,
   pullOffHold,
@@ -18,10 +16,13 @@ import {
 import {
   beatRunConditionFacts,
   conditionFacts,
+  findRun,
+  isTowing,
   type SiteRuntime,
   type SkipVotes,
   type TripState,
 } from "../../state"
+import { closePollEvents, dropRun, newRun, withRun } from "../../stay"
 import { parkAt } from "../../stops"
 import type { FlowAcc, FlowEntity } from "../dispatch"
 import type { TripFlowEvent } from "../events"
@@ -146,7 +147,7 @@ function canArrive(state: TripState, ctx: TransitionContext, site: TripSite): bo
   // so the threshold re-arms when the park ends and the site is reached then.
   if (state.blockers.some((b) => b.kind === "parked" && b.siteId !== site.id)) return false
   // A tow carries the van past sites; the tow's own arrival handles the Mechanic.
-  if (state.incident?.steps[state.incident.step]?.kind === "tow") return false
+  if (isTowing(state)) return false
   return true
 }
 
@@ -177,7 +178,11 @@ export const siteEntity: FlowEntity<SitePhase, SiteMachineEvent> = {
         const site = findSite(ctx.map, id)
         if (!site) return null
         // Trip Guide and authored reveal outcomes name the stop now (ADR 0259).
-        if (event.reason !== "guide" && event.reason !== "outcome" && pullOffHold(state, ctx.map, site))
+        if (
+          event.reason !== "guide" &&
+          event.reason !== "outcome" &&
+          pullOffHold(state, ctx.map, site)
+        )
           return null
         return { update: (acc) => reveal(acc, ctx, site) }
       }
@@ -201,31 +206,14 @@ export const siteEntity: FlowEntity<SitePhase, SiteMachineEvent> = {
         return event.open ? { type: "POLL_OPENED" } : { type: "POLL_CANCELLED" }
       case "SITE_LEAVE": {
         // Close story polls while still parked so `votable` holds (ADR 0252).
-        const run = state.beatRuns.find((r) => r.target.kind === "site" && r.target.id === id)
-        const openPolls = Object.entries(run?.votes ?? {}).filter(
-          ([, vote]) => vote.phase === "open" || vote.phase === "pending",
-        )
-        if (openPolls.length > 0) {
-          return {
-            then: [
-              ...openPolls.map(([pollId]) => ({
-                type: "VOTE_CLOSED" as const,
-                target: {
-                  kind: "story" as const,
-                  target: { kind: "site" as const, id },
-                  pollId,
-                },
-              })),
-              { type: "SITE_LEAVE", siteId: id },
-            ],
-          }
-        }
+        const polls = closePollEvents(state, { kind: "site", id })
+        if (polls.length > 0) return { then: [...polls, { type: "SITE_LEAVE", siteId: id }] }
         return { type: "LEAVE" }
       }
       case "SITE_DECIDE":
         return event.decision === "stop" ? { type: "STOP" } : { type: "SKIP" }
       case "SITE_BYPASS": {
-        const site = ctx.source.sites.find((s) => s.id === id)
+        const site = mapSites(ctx.source).find((s) => s.id === id)
         return site && !isDestination(site) ? { type: "BYPASS" } : null
       }
       case "SITE_TOW_PAST": {
@@ -256,7 +244,7 @@ export const siteEntity: FlowEntity<SitePhase, SiteMachineEvent> = {
       return recordDecision(acc, ctx, site, event)
     },
     skipped: (acc, { id, ctx, event, emit }) => {
-      const site = findSite(ctx.map, id) ?? ctx.source.sites.find((s) => s.id === id)
+      const site = findSite(ctx.map, id) ?? mapSites(ctx.source).find((s) => s.id === id)
       if (!site) return acc
       if (event.type === "SITE_DECIDE") {
         const decided = recordDecision(acc, ctx, site, event)
@@ -288,8 +276,6 @@ export const siteEntity: FlowEntity<SitePhase, SiteMachineEvent> = {
       if (!site || !before) return acc
       const facts = conditionFacts(acc.next)
       const arrivalBeats = matchingBeats(site.beats, "arrival", facts)
-      const armed = armedElapsedBeatIndexes(site.beats, facts)
-      const waiting = waitingElapsedBeatIndexes(site.beats, facts)
       const arrivalNarrations = siteBeatNarrations(site, arrivalBeats, ctx.map.characters)
       const marked = markVisited(
         acc,
@@ -307,26 +293,13 @@ export const siteEntity: FlowEntity<SitePhase, SiteMachineEvent> = {
             })
           : marked
       // Arm elapsed beats while parked (ADR 0245); poll-gated ones wait (ADR 0252).
-      let next: FlowAcc =
-        (armed.length > 0 || waiting.length > 0) &&
-        !parked.next.beatRuns.some((r) => r.target.kind === "site" && r.target.id === id)
-          ? {
-              ...parked,
-              next: {
-                ...parked.next,
-                beatRuns: [
-                  ...parked.next.beatRuns,
-                  {
-                    target: { kind: "site", id },
-                    startedAt: ctx.now,
-                    armed,
-                    fired: [],
-                    ...(waiting.length > 0 ? { waiting } : {}),
-                  },
-                ],
-              },
-            }
-          : parked
+      const target = { kind: "site" as const, id }
+      let next: FlowAcc = findRun(parked.next, target)
+        ? parked
+        : {
+            ...parked,
+            next: withRun(parked.next, newRun(acc.next, target, site.beats, ctx.now)),
+          }
       // Arrival beat outcomes apply once the van is parked (a tow-in counts).
       for (const beat of arrivalBeats) {
         if (beat.outcomes?.length) {
@@ -345,15 +318,15 @@ export const siteEntity: FlowEntity<SitePhase, SiteMachineEvent> = {
       if (event.type === "SITE_LEAVE") {
         let cur: FlowAcc = acc
         // Story polls were closed in interpret before LEAVE (ADR 0252).
-        const facts = beatRunConditionFacts(cur.next, { kind: "site", id })
-        // Drop remaining elapsed beats for this site.
+        const target = { kind: "site" as const, id }
+        const facts = beatRunConditionFacts(cur.next, target)
+        // Drop the run, with any elapsed beats left and a hold nobody can solve now.
+        const left = dropRun(cur.next, target)
         cur = {
           ...cur,
           next: {
-            ...cur.next,
-            beatRuns: cur.next.beatRuns.filter(
-              (r) => !(r.target.kind === "site" && r.target.id === id),
-            ),
+            ...left,
+            blockers: left.blockers.filter((b) => !(b.kind === "challenge" && b.siteId === id)),
           },
         }
         if (cur.next.status !== "driving") return cur
@@ -405,7 +378,7 @@ export const siteEntity: FlowEntity<SitePhase, SiteMachineEvent> = {
       return emit(logged, { type: "TRIP_ARRIVE", siteId: id })
     },
     bypassed: (acc, { id, ctx, emit }) => {
-      const site = ctx.source.sites.find((s) => s.id === id)
+      const site = mapSites(ctx.source).find((s) => s.id === id)
       const cancelled = emit(acc, { type: "VOTE_CANCEL", target: { kind: "site", id } })
       if (!site) return cancelled
       return {

@@ -109,9 +109,9 @@ export function pendingAssetIssues(
   pending: PendingSiteAssets,
 ): TripMapIssue[] {
   return Object.values(pending).flatMap((asset): TripMapIssue[] => {
-    const index = draft.sites.findIndex((s) => s.id === asset.siteId)
+    const index = draft.stops.findIndex((s) => s.id === asset.siteId)
     if (index < 0) return []
-    const name = draft.sites[index]?.name || asset.siteId
+    const name = draft.stops[index]?.name || asset.siteId
     const what = asset.kind === "image" ? "image" : "3D model"
     return [
       {
@@ -121,7 +121,7 @@ export function pendingAssetIssues(
           asset.status === "uploading"
             ? `${name}'s ${what} is still uploading.`
             : `${name}'s ${what} didn't publish: ${asset.message ?? "unknown error"}`,
-        path: `sites.${index}.${asset.kind === "image" ? "imageUrl" : "model.url"}`,
+        path: `stops.${index}.${asset.kind === "image" ? "imageUrl" : "model.url"}`,
         siteId: asset.siteId,
       },
     ]

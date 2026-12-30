@@ -25,8 +25,8 @@ import {
   type GiveMediaCondition,
   type PhysicalMediaGive,
   type TripCondition,
-  type StoryChallengeOutcome,
   type TripOutcome,
+  type TripStop,
   type TripTrackPick,
   type UserEffectKind,
   type VanEffectKind,
@@ -34,7 +34,9 @@ import {
 import { PHYSICAL_MEDIA_FORMATS, type PhysicalMediaFormat } from "@repo/types"
 import { routeOptions } from "../../tripMap/branchesDraft"
 import { offerCatalogFor, siteSlugFromName } from "../../tripMap/tripMapDraft"
-import { DraftInput, DraftTextarea } from "./DraftField"
+import { DraftInput } from "./DraftField"
+import { ChallengeOutcomeFields } from "./TripChallengeFields"
+import { STEP_KINDS, TripStepFields, type StepOutcome } from "./TripStepFields"
 import { TripTrackPicker } from "./TripTrackPicker"
 import { ConditionControl } from "./TripConditionPill"
 import { PickedAlbums } from "./TripPhysicalMediaService"
@@ -65,6 +67,14 @@ const OUTCOME_LABELS: Record<TripOutcome["kind"], string> = {
   depart: "Leave now",
   challenge: "Challenge",
   enqueue: "Queue track",
+  charge: "Room pays",
+  wait: "Wait",
+  tow: "Tow and repair",
+  refuel: "Fuel truck",
+}
+
+function isStep(outcome: TripOutcome): outcome is StepOutcome {
+  return STEP_KINDS.some((kind) => kind === outcome.kind)
 }
 
 const UNPICKED_TRACK: TripTrackPick = {
@@ -221,6 +231,10 @@ function newOutcome(draft: TripCardDraft, kind: TripOutcome["kind"]): TripOutcom
     const site = draft.siteOptions[0]
     return site ? { kind: "reveal", site: site.id } : null
   }
+  if (kind === "charge") return { kind: "charge", purpose: "roadside" }
+  if (kind === "wait") return { kind: "wait", minutes: 1 }
+  if (kind === "tow") return { kind: "tow" }
+  if (kind === "refuel") return { kind: "refuel" }
   if (kind === "challenge") {
     // A fresh id per challenge so two on one stop don't collide; no placeholder
     // answer, since any accepted answer is one a listener could type.
@@ -238,27 +252,36 @@ function newOutcome(draft: TripCardDraft, kind: TripOutcome["kind"]): TripOutcom
 
 export function TripOutcomesEditor({
   draft,
+  stop,
   label,
   helper,
   outcomes,
   onChange,
+  nested = false,
   allowDepart = false,
   allowAdjustPrice = true,
   allowChallenge = false,
+  allowSteps = false,
   addLabel = "+ Add outcome",
 }: {
   draft: TripCardDraft
+  /** What the outcomes are on; an event's can crawl, charge, tow, and refuel (ADR 0295). */
+  stop: TripStop["kind"]
   label: string
   /** Optional note under the add buttons; story beats omit it (the beat says when). */
   helper?: string
   outcomes: TripOutcome[]
   onChange: (outcomes: TripOutcome[] | undefined) => void
-  /** Site arrival and elapsed beats only. Departure beats cannot leave early. */
+  /** Inside a poll option or a challenge result, where another poll can't open. */
+  nested?: boolean
+  /** Arrival and elapsed beats only. Departure beats cannot leave early. */
   allowDepart?: boolean
   /** Site departure beats hide Adjust prices; the shop is already closed. */
   allowAdjustPrice?: boolean
-  /** Site arrival and elapsed beats only (ADR 0274). */
+  /** Arrival and elapsed beats only (ADR 0274, 0295). */
   allowChallenge?: boolean
+  /** Event steps (charge, wait, tow, refuel), except as the event ends. */
+  allowSteps?: boolean
   /** Button copy; On solve uses a distinct label from the beat's Add outcome. */
   addLabel?: string
 }) {
@@ -266,8 +289,10 @@ export function TripOutcomesEditor({
   const kinds = (Object.keys(OUTCOME_LABELS) as TripOutcome["kind"][]).filter(
     (kind) =>
       (kind === "depart" ? allowDepart : true) &&
-      (kind === "adjust-price" ? allowAdjustPrice : true) &&
+      (kind === "adjust-price" ? stop === "site" && allowAdjustPrice : true) &&
       (kind === "challenge" ? allowChallenge : true) &&
+      (kind === "poll" ? !nested : true) &&
+      (STEP_KINDS.some((step) => step === kind) ? allowSteps : true) &&
       newOutcome(draft, kind) !== null,
   )
   const keys = keyChoices(draft)
@@ -285,7 +310,14 @@ export function TripOutcomesEditor({
       {outcomes.map((outcome, index) => {
         const rowKinds = kinds.includes(outcome.kind) ? kinds : [outcome.kind, ...kinds]
         return (
-          <Stack key={index} gap="1.5" borderWidth="1px" borderColor="border.subtle" borderRadius="md" p="1.5">
+          <Stack
+            key={index}
+            gap="1.5"
+            borderWidth="1px"
+            borderColor="border.subtle"
+            borderRadius="md"
+            p="1.5"
+          >
             <HStack gap="1.5" align="center">
               <Box flex="1">
                 <Select
@@ -343,7 +375,11 @@ export function TripOutcomesEditor({
                       replace(
                         index,
                         outcome.when
-                          ? { ...fresh, when: outcome.when, ...(outcome.label ? { label: outcome.label } : {}) }
+                          ? {
+                              ...fresh,
+                              when: outcome.when,
+                              ...(outcome.label ? { label: outcome.label } : {}),
+                            }
                           : outcome.label
                             ? { ...fresh, label: outcome.label }
                             : fresh,
@@ -371,7 +407,11 @@ export function TripOutcomesEditor({
                   </Text>
                 ) : outcome.kind === "challenge" ? (
                   <Text fontSize="xs" color="fg.muted" truncate>
-                    {outcome.prompt || outcome.id}
+                    {outcome.prompt || outcome.label || outcome.id}
+                  </Text>
+                ) : isStep(outcome) ? (
+                  <Text fontSize="xs" color="fg.muted">
+                    Holds the van
                   </Text>
                 ) : outcome.kind === "enqueue" ? (
                   <Text fontSize="xs" color="fg.muted" truncate>
@@ -413,14 +453,20 @@ export function TripOutcomesEditor({
                       if (source === "item") {
                         replace(index, {
                           ...base,
-                          item: items[0]?.definitionId ?? roadTripItemId(VAN_ITEM_IDS[0]!),
+                          item: items[0]?.definitionId ?? roadTripItemId(VAN_ITEM_IDS.fixAFlat),
                         })
                       } else if (source === "pick") {
                         replace(index, {
                           ...base,
                           physicalMedia: {
                             mode: "pick",
-                            pick: { source: "spotify", id: "", title: "", artist: "", trackCount: 1 },
+                            pick: {
+                              source: "spotify",
+                              id: "",
+                              title: "",
+                              artist: "",
+                              trackCount: 1,
+                            },
                           },
                         })
                       } else {
@@ -510,10 +556,7 @@ export function TripOutcomesEditor({
               </Text>
             ) : null}
             {outcome.kind === "van-effect" ? (
-              <TripVanEffectFields
-                outcome={outcome}
-                onChange={(next) => replace(index, next)}
-              />
+              <TripVanEffectFields outcome={outcome} onChange={(next) => replace(index, next)} />
             ) : null}
             {outcome.kind === "install-part" || outcome.kind === "remove-part" ? (
               <DraftInput
@@ -533,8 +576,13 @@ export function TripOutcomesEditor({
                 }}
               />
             ) : null}
+            {isStep(outcome) ? (
+              <TripStepFields outcome={outcome} onChange={(next) => replace(index, next)} />
+            ) : null}
             {outcome.kind === "poll" ? (
               <TripPollOutcomeFields
+                draft={draft}
+                stop={stop}
                 outcome={outcome}
                 onChange={(next) => replace(index, next)}
               />
@@ -646,9 +694,10 @@ export function TripOutcomesEditor({
                   <Stack gap="2">
                     <HStack gap="3" wrap="wrap">
                       {PHYSICAL_MEDIA_FORMATS.map((fmt) => {
-                        const current = outcome.physicalMedia?.mode === "library"
-                          ? (outcome.physicalMedia.library.formats ?? [])
-                          : []
+                        const current =
+                          outcome.physicalMedia?.mode === "library"
+                            ? (outcome.physicalMedia.library.formats ?? [])
+                            : []
                         const checked = current.includes(fmt)
                         return (
                           <Checkbox.Root
@@ -777,14 +826,15 @@ export function TripOutcomesEditor({
             ) : null}
             {outcome.kind === "depart" ? (
               <Text fontSize="xs" color="fg.muted">
-                The van leaves when this beat fires. Elapsed beats that have not fired are skipped.
-                Departure beats still run. If this stop is still pumping gas, the van stays until
-                the tank is paid for. An open challenge still holds the van.
+                {stop === "event"
+                  ? "The event ends here. Later beats are skipped, and departure beats still run. An open challenge still holds the van."
+                  : "The van leaves when this beat fires. Elapsed beats that have not fired are skipped. Departure beats still run. If this stop is still pumping gas, the van stays until the tank is paid for. An open challenge still holds the van."}
               </Text>
             ) : null}
             {outcome.kind === "challenge" ? (
               <ChallengeOutcomeFields
                 draft={draft}
+                stop={stop}
                 outcome={outcome}
                 onChange={(next) => replace(index, next)}
               />
@@ -846,12 +896,7 @@ export function TripOutcomesEditor({
       {kinds.length > 0 ? (
         <Menu.Root>
           <Menu.Trigger asChild>
-            <Button
-              size="2xs"
-              variant="ghost"
-              color="fg.muted"
-              disabled={outcomes.length >= 8}
-            >
+            <Button size="2xs" variant="ghost" color="fg.muted" disabled={outcomes.length >= 8}>
               {addLabel}
             </Button>
           </Menu.Trigger>
@@ -882,155 +927,6 @@ export function TripOutcomesEditor({
             : "Add a layer, an alternate route, or a key item to give this outcomes."}
         </Text>
       ) : null}
-    </Stack>
-  )
-}
-
-function ChallengeOutcomeFields({
-  draft,
-  outcome,
-  onChange,
-}: {
-  draft: TripCardDraft
-  outcome: StoryChallengeOutcome
-  onChange: (next: StoryChallengeOutcome) => void
-}) {
-  // Edits the first answer resolution and keeps the rest, so ids and extra
-  // resolutions authored in JSON survive.
-  const answerIndex = outcome.resolutions.findIndex((resolution) => resolution.kind === "answer")
-  const answers = answerIndex >= 0 ? outcome.resolutions[answerIndex] : undefined
-  const accepted = answers?.kind === "answer" ? answers.acceptedAnswers : []
-  return (
-    <Stack gap="1.5">
-      <DraftInput
-        size="xs"
-        maxLength={64}
-        aria-label="Challenge id"
-        placeholder="challenge-id"
-        value={outcome.id}
-        onCommit={(id) => onChange({ ...outcome, id: id.trim() || outcome.id })}
-      />
-      <DraftInput
-        size="xs"
-        maxLength={500}
-        aria-label="Challenge prompt"
-        placeholder="Optional prompt posted as a road sign"
-        value={outcome.prompt ?? ""}
-        onCommit={(prompt) => {
-          const trimmed = prompt.trim()
-          if (trimmed) onChange({ ...outcome, prompt: trimmed })
-          else {
-            const { prompt: _drop, ...rest } = outcome
-            onChange(rest)
-          }
-        }}
-      />
-      <DraftTextarea
-        size="xs"
-        rows={3}
-        aria-label="Accepted answers"
-        placeholder="Accepted answers, one per line"
-        value={accepted.join("\n")}
-        onCommit={(raw) => {
-          const acceptedAnswers = raw
-            .split("\n")
-            .map((line) => line.trim())
-            .filter(Boolean)
-            .slice(0, 12)
-          const edited = {
-            kind: "answer" as const,
-            ...(answers?.kind === "answer" && answers.id ? { id: answers.id } : {}),
-            acceptedAnswers,
-          }
-          onChange({
-            ...outcome,
-            resolutions:
-              answerIndex >= 0
-                ? outcome.resolutions.map((resolution, i) => (i === answerIndex ? edited : resolution))
-                : [edited, ...outcome.resolutions],
-          })
-        }}
-      />
-      <HStack gap="2">
-        <DraftInput
-          size="xs"
-          type="number"
-          aria-label="Expected minutes"
-          placeholder="ETA min"
-          value={outcome.expectedMinutes !== undefined ? String(outcome.expectedMinutes) : ""}
-          onCommit={(raw) => {
-            const n = Number(raw)
-            if (!raw.trim() || !Number.isFinite(n) || n <= 0) {
-              const { expectedMinutes: _drop, ...rest } = outcome
-              onChange(rest)
-              return
-            }
-            onChange({ ...outcome, expectedMinutes: Math.min(60, n) })
-          }}
-        />
-        <DraftInput
-          size="xs"
-          type="number"
-          aria-label="Hold until minutes"
-          placeholder="Failsafe min"
-          value={outcome.holdUntilMinutes !== undefined ? String(outcome.holdUntilMinutes) : ""}
-          onCommit={(raw) => {
-            const n = Number(raw)
-            if (!raw.trim() || !Number.isFinite(n) || n <= 0) {
-              const { holdUntilMinutes: _drop, ...rest } = outcome
-              onChange(rest)
-              return
-            }
-            onChange({ ...outcome, holdUntilMinutes: Math.min(240, n) })
-          }}
-        />
-      </HStack>
-      <DraftTextarea
-        size="xs"
-        rows={2}
-        aria-label="On solve narrative"
-        placeholder="Optional line when the room solves it"
-        value={outcome.onSolve?.narrative ?? ""}
-        onCommit={(narrative) => {
-          const trimmed = narrative.trim()
-          const outcomes = outcome.onSolve?.outcomes
-          if (!trimmed && !outcomes?.length) {
-            const { onSolve: _drop, ...rest } = outcome
-            onChange(rest)
-            return
-          }
-          onChange({
-            ...outcome,
-            onSolve: {
-              ...(trimmed ? { narrative: trimmed } : {}),
-              ...(outcomes?.length ? { outcomes } : {}),
-            },
-          })
-        }}
-      />
-      <TripOutcomesEditor
-        draft={draft}
-        label="On solve"
-        helper="Runs when the room solves the challenge. Leave now does not run this."
-        addLabel="+ Add solved outcome"
-        allowDepart
-        outcomes={outcome.onSolve?.outcomes ?? []}
-        onChange={(outcomes) => {
-          const narrative = outcome.onSolve?.narrative
-          if (!narrative && !outcomes?.length) {
-            const { onSolve: _drop, ...rest } = outcome
-            onChange(rest)
-            return
-          }
-          onChange({
-            ...outcome,
-            onSolve: {
-              ...(narrative ? { narrative } : {}),
-              ...(outcomes?.length ? { outcomes } : {}),
-            },
-          })
-        }}
-      />
     </Stack>
   )
 }

@@ -1,7 +1,7 @@
 import { Box, HStack, Popover, Portal, Text, Tooltip } from "@chakra-ui/react"
 import { memo, useMemo, useRef, useState, type ReactNode } from "react"
 import { LuCornerRightUp } from "react-icons/lu"
-import {
+import { mapSites, mapEvents,
   MAIN_ROUTE_ID,
   eventTrigger,
   isDestination,
@@ -112,7 +112,7 @@ export const TripRouteTrack = memo(function TripRouteTrack({
   } | null>(null)
   const scrubbingRef = useRef(false)
   const { rows, scale } = useMemo(() => trackLayout(draft), [draft])
-  const events = (draft.events ?? []).filter(
+  const events = mapEvents(draft).filter(
     (event) => eventTrigger(event) === "mile" && event.mile !== undefined,
   )
 
@@ -122,7 +122,7 @@ export const TripRouteTrack = memo(function TripRouteTrack({
     bands.push({ key: row.route, row, top: bands.length * rowHeight })
     const layers = (draft.layers ?? []).filter(
       (layer) =>
-        draft.sites.some((s) => s.layer === layer.id && routeOf(s) === row.route) ||
+        mapSites(draft).some((s) => s.layer === layer.id && routeOf(s) === row.route) ||
         events.some((e) => e.layer === layer.id && routeOf(e) === row.route),
     )
     for (const layer of layers) {
@@ -172,7 +172,7 @@ export const TripRouteTrack = memo(function TripRouteTrack({
   const pinsFor = (band: Band): Pin[] => {
     if (band.layer && hiddenLayers?.has(band.layer)) return []
     const route = band.row.route
-    const sites = draft.sites
+    const sites = mapSites(draft)
       .filter((site) => routeOf(site) === route && (site.layer ?? undefined) === band.layer)
       .map(
         (site): Pin => ({
@@ -475,7 +475,7 @@ export const TripRouteTrack = memo(function TripRouteTrack({
                 </Text>
               </HStack>
               {!layer && resolved
-                ? resolved.sites
+                ? mapSites(resolved)
                     .filter((s) => routeOf(s) === band.row.route && !s.layer && !isDestination(s))
                     .map((site) => (
                       <Box

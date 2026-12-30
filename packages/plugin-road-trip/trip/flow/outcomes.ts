@@ -9,8 +9,8 @@ import type { FlowHandler } from "./dispatch"
 import type { OutcomeSource, TripFlowEvent } from "./events"
 
 /**
- * The single interpreter of `TripOutcome`s (ADR 0222). Every source (a site
- * visit, a site departure, an event start, a choice option, an item) hands
+ * The single interpreter of `TripOutcome`s (ADR 0222). Every source (a
+ * story beat, a poll option, a solved or expired challenge, an item) hands
  * its outcomes here as APPLY_OUTCOMES; no other module switches on `outcome.kind`.
  *
  * Each outcome's `when` (ADR 0230) is checked against `facts`: the trip as the
@@ -81,10 +81,7 @@ export function outcomeEvents(
             effect: outcome.effect,
             minutes: outcome.minutes,
             ...(outcome.factor !== undefined ? { factor: outcome.factor } : {}),
-            ...(outcome.durationScale !== undefined
-              ? { durationScale: outcome.durationScale }
-              : {}),
-            ...(outcome.family !== undefined ? { family: outcome.family } : {}),
+            ...(outcome.part !== undefined ? { part: outcome.part } : {}),
             ...(outcome.label !== undefined ? { label: outcome.label } : {}),
             by: source,
           },
@@ -111,6 +108,11 @@ export function outcomeEvents(
         return [{ type: "OPEN_POLL", poll: outcome, by: source }]
       case "challenge":
         return [{ type: "CHALLENGE_OPEN", challenge: outcome, by: source }]
+      case "charge":
+      case "wait":
+      case "tow":
+      case "refuel":
+        return [{ type: "EVENT_STEP", outcome, by: source }]
       case "enqueue":
         return [{ type: "ENQUEUE_TRACK", at: outcome.at, track: outcome.track, by: source }]
       case "depart":

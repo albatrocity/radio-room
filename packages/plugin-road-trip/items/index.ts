@@ -2,7 +2,6 @@ import type { ItemDefinition, LucideIconName } from "@repo/types"
 import {
   BOOK_IDS,
   BOOK_USE_LABEL,
-  EVENT_FAMILY_LABELS,
   GAS_CANISTER,
   TRIP_BOOKS,
   VAN_FUEL_ITEMS,
@@ -22,7 +21,7 @@ import {
 import { routeRead } from "../trip/books"
 import { contextFor } from "../trip/commit"
 import { guideRevealTargets, layersToUnlock } from "../trip/guide"
-import { itemEndsCurrentStep } from "../trip/incidents"
+import { openChallengeForItem } from "../trip/challengeMatch"
 import type { TripState } from "../trip/state"
 import { pourRefusal } from "../trip/transitions"
 
@@ -210,8 +209,8 @@ export function routeItemUse(
   }
   const item = vanConsumable(shortId)
   if (!item) return { kind: "refused", message: "That isn't a road-trip item." }
-  if (state?.status !== "driving" || !itemEndsCurrentStep(state, shortId)) {
-    return { kind: "refused", message: `Save it for a ${EVENT_FAMILY_LABELS[item.resolves]}.` }
+  if (state?.status !== "driving" || !map || !openChallengeForItem(state, map, shortId)) {
+    return { kind: "refused", message: item.saveFor }
   }
   return { kind: "resolve", shortId }
 }

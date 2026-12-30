@@ -40,7 +40,7 @@ type Props<B extends AnyBeat> = {
   draft: TripCardDraft
   beats: B[] | undefined
   allowDeparture?: boolean
-  /** Arrival and elapsed beats on a site may offer Leave now. Events cannot. */
+  /** Arrival and elapsed beats may offer Leave now. */
   canDepart?: boolean
   onChange: (next: B[] | undefined) => void
 }
@@ -476,10 +476,12 @@ export function StoryBeatList<B extends AnyBeat>({
 
                 <TripOutcomesEditor
                   draft={draft}
+                  stop={mode}
                   label="Outcomes"
                   allowDepart={canDepart && beat.at !== "departure"}
-                  allowAdjustPrice={mode !== "site" || beat.at !== "departure"}
-                  allowChallenge={mode === "site" && beat.at !== "departure"}
+                  allowAdjustPrice={beat.at !== "departure"}
+                  allowChallenge={beat.at !== "departure"}
+                  allowSteps={mode === "event" && beat.at !== "departure"}
                   outcomes={(beat.outcomes ?? []) as TripOutcome[]}
                   onChange={(outcomes) =>
                     patchBeat(index, {

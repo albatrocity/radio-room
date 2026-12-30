@@ -17,7 +17,7 @@ function clone(): TripMapInput {
 function withSiteName(draft: TripMapInput, siteId: string, name: string): TripMapInput {
   return {
     ...draft,
-    sites: draft.sites.map((s) => (s.id === siteId ? { ...s, name } : s)),
+    stops: draft.stops.map((s) => (s.id === siteId ? { ...s, name } : s)),
   }
 }
 
@@ -32,8 +32,8 @@ function withDriveMinutes(draft: TripMapInput, driveMinutes: number): TripMapInp
 function addBeat(draft: TripMapInput, siteId: string): TripMapInput {
   return {
     ...draft,
-    sites: draft.sites.map((s) => {
-      if (s.id !== siteId) return s
+    stops: draft.stops.map((s) => {
+      if (s.kind !== "site" || s.id !== siteId) return s
       const beats = [...(s.beats ?? []), { at: "arrival" as const, narrative: "hi" }]
       return { ...s, beats }
     }),
@@ -43,9 +43,10 @@ function addBeat(draft: TripMapInput, siteId: string): TripMapInput {
 function addSite(draft: TripMapInput): TripMapInput {
   return {
     ...draft,
-    sites: [
-      ...draft.sites,
+    stops: [
+      ...draft.stops,
       {
+        kind: "site",
         id: "new-stop",
         name: "New Stop",
         description: "A new stop",
@@ -64,7 +65,7 @@ describe("editSignature", () => {
 
   it("returns null when only the wrapper is new", () => {
     const draft = clone()
-    const twin = { ...draft, sites: draft.sites, route: draft.route, tuning: draft.tuning }
+    const twin = { ...draft, stops: draft.stops, route: draft.route, tuning: draft.tuning }
     expect(editSignature(draft, twin)).toBeNull()
   })
 
@@ -79,7 +80,7 @@ describe("editSignature", () => {
     const next = withSiteName(draft, "gas-n-go", "Gas Plus")
     expect(editSignature(draft, next)).toEqual({
       structural: false,
-      key: "sites:gas-n-go",
+      key: "stops:gas-n-go",
     })
   })
 
@@ -88,7 +89,7 @@ describe("editSignature", () => {
     const next = addBeat(draft, "gas-n-go")
     const sig = editSignature(draft, next)
     expect(sig?.structural).toBe(true)
-    expect(sig?.key).toContain("sites:gas-n-go:list")
+    expect(sig?.key).toContain("stops:gas-n-go:list")
   })
 
   it("marks an added site as structural", () => {
@@ -96,7 +97,7 @@ describe("editSignature", () => {
     const next = addSite(draft)
     const sig = editSignature(draft, next)
     expect(sig?.structural).toBe(true)
-    expect(sig?.key).toContain("sites:+new-stop")
+    expect(sig?.key).toContain("stops:+new-stop")
   })
 })
 
@@ -104,7 +105,7 @@ describe("applyEdit / undo / redo", () => {
   it("no-ops when content is unchanged", () => {
     const draft = clone()
     const state = createHistory(draft)
-    const twin = { ...draft, sites: draft.sites, route: draft.route, tuning: draft.tuning }
+    const twin = { ...draft, stops: draft.stops, route: draft.route, tuning: draft.tuning }
     const next = applyEdit(state, twin, 1000)
     expect(next).toBe(state)
     expect(next.present).toBe(draft)
@@ -149,10 +150,10 @@ describe("applyEdit / undo / redo", () => {
     state = applyEdit(state, withSiteName(state.present, "gas-n-go", "Ga"), 1500)
     state = applyEdit(state, withSiteName(state.present, "gas-n-go", "Gas"), 1800)
     expect(state.past).toHaveLength(1)
-    expect(state.present.sites.find((s) => s.id === "gas-n-go")?.name).toBe("Gas")
+    expect(state.present.stops.find((s) => s.id === "gas-n-go")?.name).toBe("Gas")
     state = undoHistory(state)
-    expect(state.present.sites.find((s) => s.id === "gas-n-go")?.name).toBe(
-      SAMPLE_TRIP_MAP.sites.find((s) => s.id === "gas-n-go")?.name,
+    expect(state.present.stops.find((s) => s.id === "gas-n-go")?.name).toBe(
+      SAMPLE_TRIP_MAP.stops.find((s) => s.id === "gas-n-go")?.name,
     )
   })
 
@@ -208,10 +209,9 @@ describe("applyEdit / undo / redo", () => {
       return {
         ...draft,
         route: { ...draft.route, driveMinutes: minutes },
-        sites: draft.sites.map((s) => ({
-          ...s,
-          mile: Math.round(s.mile! * factor * 10) / 10,
-        })),
+        stops: draft.stops.map((s) =>
+          s.mile === undefined ? s : { ...s, mile: Math.round(s.mile * factor * 10) / 10 },
+        ),
       }
     }
     // First scale from the baseline

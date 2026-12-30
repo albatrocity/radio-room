@@ -1,59 +1,31 @@
-import { isDestination, sortedSites } from "./derive"
-import type {
-  ChoiceOption,
-  EventFamily,
-  EventResolution,
-  IncidentId,
-  TripEvent,
-  TripMap,
-  TripSite,
-} from "./schema"
-import { compileVan, itemsResolving } from "./van"
 import { conditionHolds, type ConditionFacts } from "./conditions"
-import { BOOK_BUFFS, type BookSeries, type VanKnowledge } from "./books"
+import { isDestination, sortedSites } from "./derive"
+import { towTimeScale } from "./gear"
+import {
+  isStepOutcome,
+  type IncidentFundPurpose,
+  type IncidentId,
+  type StepOutcome,
+  type StoryBeat,
+  type TripEvent,
+  type TripMap,
+  type TripSite,
+  type TripOutcome,
+} from "./schema"
+import { beatOutcomes, mapEvents } from "./stops"
+import { BOOK_IDS, type VanKnowledge } from "./books"
+import { VAN_ITEM_IDS } from "./van"
 
 /**
- * Trip events (ADR 0228): authored data compiled to a short step list, run one
- * step at a time by the trip engine. Every step ends on its own (D22); items
- * make an incident shorter or cheaper. Pure, so Game Studio estimates costs
- * from it.
+ * Trip events (ADR 0228, 0295): the built-in incidents, and the steps an
+ * event's `charge`, `wait`, `tow`, and `refuel` outcomes expand to. Pure, so
+ * Game Studio estimates costs from it.
  */
 
-export type IncidentFundPurpose = "roadside" | "tow" | "repair" | "delivery"
+export type { IncidentFundPurpose }
 
-/** A room vote compiled from a `choice` resolution (ADR 0222). */
-export type IncidentChoice = {
-  question: string
-  /** Option id that wins on a tie, a timeout, or a missed poll. */
-  default: string
-  options: ChoiceOption[]
-  /** How long the vote stays open. */
-  ms: number
-}
-
-export const DEFAULT_CHOICE_MS = 60_000
-
+/** Something that holds the van for a while and then ends on its own (D22). */
 export type IncidentStep =
-  /**
-   * Not a blocker: the van crawls under a speed factor; `resolvesWith` items end it
-   * early. A hosted `choice` opens with it, and the step ends once both the
-   * slowdown and the vote are over.
-   */
-  | {
-      kind: "slow"
-      label: string
-      factor: number
-      ms: number
-      resolvesWith?: string[]
-      choice?: IncidentChoice
-    }
-  /**
-   * The room votes; the winner's outcomes apply. `holds`: the van waits on the
-   * shoulder (a `stop` event); otherwise it keeps driving.
-   */
-  | { kind: "choice"; label: string; ms: number; holds: boolean; choice: IncidentChoice }
-  /** The van waits; using one of `resolvesWith` (item short ids) ends the incident. */
-  | { kind: "window"; label: string; ms: number; resolvesWith: string[] }
   /** A cost step (D15). `waivable`: a AAA Card covers it. */
   | {
       kind: "fund"
@@ -66,7 +38,7 @@ export type IncidentStep =
    * `status` is the headline once help is on the way ("Refuelling",
    * "Fixing the flat"). The strip keeps the event name and shows this beside
    * the countdown. `refills`: the gauge climbs across the wait and the tank
-   * fills when the incident clears.
+   * fills when the event clears.
    */
   | { kind: "wait"; label: string; ms: number; status?: string; refills?: true }
   /** Tow the van to a Mechanic: engine off, no fuel burns. The Mechanic's shop opens on arrival. */
@@ -99,51 +71,81 @@ export type TripEventPresetBody = Omit<TripEvent, "id" | "mile" | "presetId">
 /** The built-in incidents. Hosts trigger the first three; Out of Gas follows an empty tank. */
 export const INCIDENT_PRESETS: Record<IncidentId, TripEventPresetBody> = {
   "traffic-jam": {
+    kind: "event",
     name: "Traffic jam",
     icon: "🚗",
-    family: "jam",
-    effect: { kind: "slow", factor: INCIDENT_TIMING.jamFactor, label: "Stuck in traffic" },
-    durationMinutes: INCIDENT_TIMING.jamMs / 60_000,
-    resolution: [{ kind: "item" }],
     beats: [
-      { at: "arrival", narrative: "Hit some traffic. The van crawls along." },
+      {
+        at: "arrival",
+        narrative: "Hit some traffic. The van crawls along.",
+        outcomes: [
+          {
+            kind: "challenge",
+            id: "jam",
+            label: "Stuck in traffic",
+            pace: INCIDENT_TIMING.jamFactor,
+            holdUntilMinutes: INCIDENT_TIMING.jamMs / 60_000,
+            gear: [VAN_ITEM_IDS.cbRadio, VAN_ITEM_IDS.horn, BOOK_IDS.defensiveDriving],
+          },
+        ],
+      },
       { at: "departure", narrative: "Traffic clears. Back to cruising speed." },
     ],
   },
   "blown-tire": {
+    kind: "event",
     name: "Blown tire",
     icon: "🛞",
-    family: "flat",
-    effect: { kind: "stop" },
-    resolution: [
-      { kind: "item", windowMinutes: INCIDENT_TIMING.flatWindowMs / 60_000 },
-      { kind: "fund", purpose: "roadside" },
+    beats: [
       {
-        kind: "wait",
-        minutes: INCIDENT_TIMING.roadsideWaitMs / 60_000,
-        label: "Changing the tire",
-        status: "Fixing the flat",
+        at: "arrival",
+        narrative: "BANG. The van limps onto the shoulder.",
+        outcomes: [
+          {
+            kind: "challenge",
+            id: "flat",
+            label: "Waiting on the shoulder",
+            holdUntilMinutes: INCIDENT_TIMING.flatWindowMs / 60_000,
+            gear: [VAN_ITEM_IDS.fixAFlat, VAN_ITEM_IDS.tires],
+            onExpire: {
+              outcomes: [
+                { kind: "charge", purpose: "roadside" },
+                {
+                  kind: "wait",
+                  minutes: INCIDENT_TIMING.roadsideWaitMs / 60_000,
+                  label: "Changing the tire",
+                  status: "Fixing the flat",
+                },
+              ],
+            },
+          },
+        ],
       },
     ],
-    beats: [{ at: "arrival", narrative: "BANG. The van limps onto the shoulder." }],
   },
   "engine-failure": {
+    kind: "event",
     name: "Engine failure",
     icon: "🔧",
-    family: "engine",
-    effect: { kind: "stop" },
-    resolution: [{ kind: "tow" }],
-    beats: [{ at: "arrival", narrative: "Smoke from under the hood. The van coasts to a stop." }],
+    beats: [
+      {
+        at: "arrival",
+        narrative: "Smoke from under the hood. The van coasts to a stop.",
+        outcomes: [{ kind: "tow", gear: [BOOK_IDS.basicMechanics, BOOK_IDS.advancedMechanics] }],
+      },
+    ],
   },
   "out-of-gas": {
+    kind: "event",
     name: "Out of gas",
     icon: "⛽",
     trigger: "fuel",
-    family: "none",
-    effect: { kind: "stop" },
-    resolution: [{ kind: "refuel" }],
     beats: [
-      { at: "arrival", narrative: "The engine sputters and dies. Time to call for fuel." },
+      {
+        at: "arrival",
+        narrative: "The engine sputters and dies. Time to call for fuel.",
+        outcomes: [{ kind: "refuel" }],
+      },
       { at: "departure", narrative: "Fuel's in. Full tank." },
     ],
   },
@@ -172,8 +174,8 @@ export function eventTrigger(event: Pick<TripEvent, "trigger">): "mile" | "fuel"
 }
 
 /** Map events that fire at a mile, in authored order. */
-export function mileEvents(map: Pick<TripMap, "events">): (TripEvent & { mile: number })[] {
-  return (map.events ?? []).filter(
+export function mileEvents(map: Pick<TripMap, "stops">): (TripEvent & { mile: number })[] {
+  return mapEvents(map).filter(
     (event): event is TripEvent & { mile: number } =>
       eventTrigger(event) === "mile" && event.mile !== undefined,
   )
@@ -184,17 +186,48 @@ export function mileEvents(map: Pick<TripMap, "events">): (TripEvent & { mile: n
  * (ADR 0248), else the built-in Out of Gas. Without `facts`, conditions are
  * ignored and the first `fuel` event wins (authoring previews).
  */
-export function fuelEvent(map: Pick<TripMap, "events">, facts?: ConditionFacts): TripEvent {
+export function fuelEvent(map: Pick<TripMap, "stops">, facts?: ConditionFacts): TripEvent {
   return (
-    (map.events ?? []).find(
+    mapEvents(map).find(
       (e) => eventTrigger(e) === "fuel" && (!facts || conditionHolds(e.when, facts)),
     ) ?? builtInEvent("out-of-gas")
   )
 }
 
-/** Whether running `event` fills the tank (it has a `refuel` resolution). */
-export function eventRefuels(event: Pick<TripEvent, "resolution">): boolean {
-  return (event.resolution ?? []).some((entry) => entry.kind === "refuel")
+/** Every step outcome `beats` can reach, nested ones included. */
+export function stepOutcomes(beats: readonly StoryBeat[] | undefined): StepOutcome[] {
+  return beatOutcomes(beats).flatMap(({ outcome }) => (isStepOutcome(outcome) ? [outcome] : []))
+}
+
+/**
+ * Whether anything on `event` can hold the van or keep the event going: a set
+ * stop time, a challenge, a poll, or a step. One with none only narrates.
+ */
+export function eventCanHold(event: Pick<TripEvent, "beats" | "parkMinutes">): boolean {
+  return (
+    event.parkMinutes !== undefined ||
+    beatOutcomes(event.beats).some(
+      ({ outcome }) =>
+        outcome.kind === "challenge" || outcome.kind === "poll" || isStepOutcome(outcome),
+    )
+  )
+}
+
+export type EventMotion = "passes" | "polls" | "crawls" | "holds"
+
+/**
+ * What an event does to the van, for the designer (ADR 0295). A poll alone
+ * never stops it: the room votes while the van drives on.
+ */
+export function eventMotion(event: Pick<TripEvent, "beats" | "parkMinutes">): EventMotion {
+  if (!eventCanHold(event)) return "passes"
+  const outcomes = beatOutcomes(event.beats).map(({ outcome }) => outcome)
+  const crawls = outcomes.some((o) => o.kind === "challenge" && o.pace !== undefined)
+  if (crawls) return "crawls"
+  const holds =
+    event.parkMinutes !== undefined ||
+    outcomes.some((o) => o.kind === "challenge" || isStepOutcome(o))
+  return holds ? "holds" : "polls"
 }
 
 /** Nearest Mechanic past `mile` (never the destination). */
@@ -213,17 +246,18 @@ export function deliveryBaseCost(
   return fee + Math.ceil(map.tuning.tankGallons * pricePerGallon)
 }
 
-export type IncidentStepContext = {
-  /** Van mile when the incident starts (picks the Mechanic ahead). */
+export type StepContext = {
+  /** Van mile when the step is added (picks the Mechanic ahead). */
   mile: number
-  /** Installed part short ids. */
-  parts: readonly string[]
   /** Van books read this trip (ADR 0228). */
   knowledge?: VanKnowledge
-  /** Extra immunities from live `van-effect` grants (ADR 0251). */
-  immunities?: EventFamily[]
-  /** Live headway grant folded with any installed horn (ADR 0251). */
-  headway?: { factor: number; durationScale: number } | null
+}
+
+/** Whether an AAA card covers a charge: as authored, else by purpose. */
+export function chargeWaivable(
+  charge: Pick<Extract<TripOutcome, { kind: "charge" }>, "purpose" | "waivable">,
+): boolean {
+  return charge.waivable ?? FUND_DEFAULTS[charge.purpose].waivable
 }
 
 const FUND_DEFAULTS: Record<IncidentFundPurpose, { provider: string; waivable: boolean }> = {
@@ -237,64 +271,44 @@ function minutesMs(minutes: number): number {
   return Math.round(minutes * 60_000)
 }
 
-/** Best of an installed horn and a live headway grant (highest crawl, shortest share). */
-function foldHeadway(
-  part: { factor: number; durationScale: number } | null,
-  grant: { factor: number; durationScale: number } | null,
-): { factor: number; durationScale: number } | null {
-  if (!part && !grant) return null
-  return {
-    factor: Math.max(part?.factor ?? 0, grant?.factor ?? 0),
-    durationScale: Math.min(part?.durationScale ?? 1, grant?.durationScale ?? 1),
-  }
-}
-
 function fundBaseCost(map: TripMap, purpose: IncidentFundPurpose): number {
   if (purpose === "delivery") return deliveryBaseCost(map)
   return INCIDENT_COSTS[purpose]
 }
 
-function resolutionSteps(
+/** The concrete steps for one outcome, here and now. */
+export function outcomeSteps(
   map: TripMap,
-  entry: EventResolution,
-  { mile }: IncidentStepContext,
+  outcome: StepOutcome,
+  { mile, knowledge }: StepContext,
 ): IncidentStep[] {
   const t = INCIDENT_TIMING
-  switch (entry.kind) {
-    case "item":
-      return []
-    case "choice":
-      return [
-        {
-          kind: "choice",
-          label: entry.question,
-          ms: choiceOf(entry).ms,
-          holds: true,
-          choice: choiceOf(entry),
-        },
-      ]
-    case "fund":
+  switch (outcome.kind) {
+    case "charge":
       return [
         {
           kind: "fund",
-          purpose: entry.purpose,
-          baseCost: entry.baseCost ?? fundBaseCost(map, entry.purpose),
-          provider: entry.provider ?? FUND_DEFAULTS[entry.purpose].provider,
-          waivable: entry.waivable ?? FUND_DEFAULTS[entry.purpose].waivable,
+          purpose: outcome.purpose,
+          baseCost: outcome.baseCost ?? fundBaseCost(map, outcome.purpose),
+          provider: outcome.provider ?? FUND_DEFAULTS[outcome.purpose].provider,
+          waivable: chargeWaivable(outcome),
         },
       ]
     case "wait":
       return [
         {
           kind: "wait",
-          label: entry.label ?? "Waiting",
-          ms: minutesMs(entry.minutes),
-          ...(entry.status ? { status: entry.status } : {}),
+          label: outcome.label ?? "Waiting",
+          ms: minutesMs(outcome.minutes),
+          ...(outcome.status ? { status: outcome.status } : {}),
         },
       ]
     case "tow": {
-      const repairCost = entry.repairCost ?? INCIDENT_COSTS.repair
-      const repairMs = entry.repairMinutes !== undefined ? minutesMs(entry.repairMinutes) : t.repairMs
+      const { scale } = towTimeScale(outcome, knowledge)
+      const waitMs = (minutes: number | undefined, fallback: number) =>
+        Math.round((minutes !== undefined ? minutesMs(minutes) : fallback) * scale)
+      const repairCost = outcome.repairCost ?? INCIDENT_COSTS.repair
+      const repairMs = waitMs(outcome.repairMinutes, t.repairMs)
       const mechanic = nearestMechanicAhead(map, mile)
       if (!mechanic) {
         return [
@@ -312,14 +326,14 @@ function resolutionSteps(
         {
           kind: "fund",
           purpose: "tow",
-          baseCost: entry.towCost ?? INCIDENT_COSTS.tow,
+          baseCost: outcome.towCost ?? INCIDENT_COSTS.tow,
           provider: FUND_DEFAULTS.tow.provider,
           waivable: true,
         },
         {
           kind: "wait",
           label: "Waiting for the tow truck",
-          ms: entry.towWaitMinutes !== undefined ? minutesMs(entry.towWaitMinutes) : t.towTruckWaitMs,
+          ms: waitMs(outcome.towWaitMinutes, t.towTruckWaitMs),
         },
         { kind: "tow", label: `Towing to ${mechanic.name}`, siteId: mechanic.id },
         {
@@ -337,141 +351,19 @@ function resolutionSteps(
         {
           kind: "fund",
           purpose: "delivery",
-          baseCost: deliveryBaseCost(map, entry.fee, entry.pricePerGallon),
+          baseCost: deliveryBaseCost(map, outcome.fee, outcome.pricePerGallon),
           provider: FUND_DEFAULTS.delivery.provider,
           waivable: false,
         },
         {
           kind: "wait",
           label: "Waiting for the fuel truck",
-          ms: entry.waitMinutes !== undefined ? minutesMs(entry.waitMinutes) : t.deliveryWaitMs,
-          status: entry.status ?? "Refuelling",
+          ms: outcome.waitMinutes !== undefined ? minutesMs(outcome.waitMinutes) : t.deliveryWaitMs,
+          status: outcome.status ?? "Refuelling",
           refills: true,
         },
       ]
   }
-}
-
-function choiceOf(entry: Extract<EventResolution, { kind: "choice" }>): IncidentChoice {
-  return {
-    question: entry.question,
-    default: entry.default,
-    options: entry.options,
-    ms: entry.seconds !== undefined ? entry.seconds * 1000 : DEFAULT_CHOICE_MS,
-  }
-}
-
-/** The event's first `choice` resolution, if any. */
-export function eventChoice(event: Pick<TripEvent, "resolution">): IncidentChoice | undefined {
-  const entry = (event.resolution ?? []).find((e) => e.kind === "choice")
-  return entry?.kind === "choice" ? choiceOf(entry) : undefined
-}
-
-/**
- * The concrete steps for `event` here and now. Empty when the event has no
- * effect (it only narrates) or a part makes the van immune to its family.
- * Exception (ADR 0222): an event with no effect and a `choice` compiles to that
- * choice alone; the van keeps driving while the room votes.
- */
-export function compileEventSteps(
-  map: TripMap,
-  event: TripEvent,
-  ctx: IncidentStepContext,
-): IncidentStep[] {
-  const effect = event.effect
-  if (!effect) {
-    const choice = eventChoice(event)
-    return choice
-      ? [{ kind: "choice", label: choice.question, ms: choice.ms, holds: false, choice }]
-      : []
-  }
-  const family = event.family ?? "none"
-  const van = compileVan(ctx.parts)
-  const immunities = [...van.immunities, ...(ctx.immunities ?? [])]
-  if (immunities.includes(family)) return []
-  const chain = event.resolution ?? []
-  const itemsOf = (entry: Extract<EventResolution, { kind: "item" }>) =>
-    entry.items ?? itemsResolving(family)
-  const steps: IncidentStep[] = []
-  // A slowdown hosts the event's choice; the van crawls while the room votes.
-  const hosted = effect.kind === "slow" ? eventChoice(event) : undefined
-  if (effect.kind === "slow") {
-    const jam =
-      family === "jam"
-        ? foldHeadway(van.jam, ctx.headway ?? null)
-        : null
-    const drivingFactor =
-      family === "jam" && (ctx.knowledge?.["defensive-driving"] ?? 0) >= 1
-        ? BOOK_BUFFS.defensiveDrivingJamFactor
-        : 0
-    const resolvesWith = Array.from(
-      new Set(chain.flatMap((entry) => (entry.kind === "item" ? itemsOf(entry) : []))),
-    )
-    steps.push({
-      kind: "slow",
-      label: effect.label ?? "Slowed down",
-      factor: Math.max(effect.factor, jam?.factor ?? 0, drivingFactor),
-      ms: Math.round(minutesMs(event.durationMinutes ?? 0) * (jam?.durationScale ?? 1)),
-      ...(resolvesWith.length > 0 ? { resolvesWith } : {}),
-      ...(hosted ? { choice: hosted } : {}),
-    })
-  }
-  for (const entry of chain) {
-    if (entry.kind === "choice" && effect.kind === "slow") continue
-    if (entry.kind === "item") {
-      if (effect.kind !== "stop") continue
-      steps.push({
-        kind: "window",
-        label: entry.label ?? "Waiting on the shoulder",
-        ms: minutesMs(entry.windowMinutes ?? INCIDENT_TIMING.flatWindowMs / 60_000),
-        resolvesWith: itemsOf(entry),
-      })
-      continue
-    }
-    steps.push(...resolutionSteps(map, entry, ctx))
-  }
-  const mechanics = family === "engine" ? (ctx.knowledge?.mechanics ?? 0) : 0
-  const timeScale = BOOK_BUFFS.mechanicsTimeScale[mechanics]
-  if (timeScale === undefined) return steps
-  return steps.map((step) =>
-    step.kind === "wait" ? { ...step, ms: Math.round(step.ms * timeScale) } : step,
-  )
-}
-
-const SERIES_BY_FAMILY: Partial<Record<string, BookSeries>> = {
-  jam: "defensive-driving",
-  engine: "mechanics",
-}
-
-/**
- * The van book that changed `event`'s steps here and now, so its readers get
- * credit. Null when no book applies, or a part already does better (the horn
- * beats Defensive Driving).
- */
-export function knowledgeCredit(
-  map: TripMap,
-  event: TripEvent,
-  ctx: IncidentStepContext,
-): BookSeries | null {
-  const series = SERIES_BY_FAMILY[event.family ?? "none"]
-  if (!series || !ctx.knowledge?.[series]) return null
-  const withBook = compileEventSteps(map, event, ctx)
-  const without = compileEventSteps(map, event, {
-    mile: ctx.mile,
-    parts: ctx.parts,
-    ...(ctx.immunities ? { immunities: ctx.immunities } : {}),
-    ...(ctx.headway !== undefined ? { headway: ctx.headway } : {}),
-  })
-  return JSON.stringify(withBook) === JSON.stringify(without) ? null : series
-}
-
-/** The concrete steps for a built-in incident here and now; empty when a part makes the van immune. */
-export function incidentSteps(
-  map: TripMap,
-  incident: IncidentId,
-  ctx: IncidentStepContext,
-): IncidentStep[] {
-  return compileEventSteps(map, builtInEvent(incident), ctx)
 }
 
 export type IncidentCostLine = {
@@ -482,14 +374,15 @@ export type IncidentCostLine = {
   waivable: boolean
 }
 
-/** Fund steps `event` would charge at `mile` with no parts, scaled by `costScale`. */
+/** Everything `event` can charge at `mile` when nothing helps, scaled by `costScale`. */
 export function eventCostEstimate(
   map: TripMap,
   event: TripEvent,
   mile: number,
   costScale = 1,
 ): IncidentCostLine[] {
-  return compileEventSteps(map, event, { mile, parts: [] }).flatMap((step) =>
+  const steps = stepOutcomes(event.beats).flatMap((outcome) => outcomeSteps(map, outcome, { mile }))
+  return steps.flatMap((step) =>
     step.kind === "fund"
       ? [
           {
@@ -503,7 +396,7 @@ export function eventCostEstimate(
   )
 }
 
-/** Fund steps a built-in incident would charge at `mile` with no parts, scaled by `costScale`. */
+/** Fund steps a built-in incident can charge at `mile` when nothing helps, scaled by `costScale`. */
 export function incidentCostEstimate(
   map: TripMap,
   incident: IncidentId,
@@ -538,149 +431,4 @@ export function levyRate(cost: number, walletsTotal: number): number {
   if (cost <= 0) return 0
   if (walletsTotal <= 0) return 1
   return Math.min(1, cost / walletsTotal)
-}
-
-function liftLegacySite(raw: unknown): unknown {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return raw
-  const site = raw as Record<string, unknown>
-  const hasLegacy =
-    "narrative" in site ||
-    "narrativeVariant" in site ||
-    "narrativeCases" in site ||
-    "onVisit" in site ||
-    "departNarrative" in site ||
-    "departNarrativeVariant" in site ||
-    "departNarrativeCases" in site ||
-    "onDepart" in site
-  if (!hasLegacy) return raw
-
-  const {
-    narrative,
-    narrativeVariant,
-    narrativeCases,
-    onVisit,
-    departNarrative,
-    departNarrativeVariant,
-    departNarrativeCases,
-    onDepart,
-    beats: existingBeats,
-    ...rest
-  } = site
-
-  const lifted: Record<string, unknown>[] = Array.isArray(existingBeats)
-    ? [...(existingBeats as Record<string, unknown>[])]
-    : []
-
-  const addMoment = (
-    at: "arrival" | "departure",
-    text: unknown,
-    variant: unknown,
-    cases: unknown,
-    outcomes: unknown,
-  ) => {
-    const caseList = Array.isArray(cases)
-      ? (cases as Record<string, unknown>[]).filter((c) => c && typeof c === "object")
-      : []
-    if (typeof text === "string" && text.length > 0) {
-      const beat: Record<string, unknown> = { at, narrative: text }
-      if (variant !== undefined) beat.narrativeVariant = variant
-      if (caseList.length > 0) {
-        const conds = caseList.map((c) => c.when).filter((w) => w !== undefined)
-        if (conds.length === 1) beat.when = { not: conds[0] }
-        else if (conds.length > 1) beat.when = { not: { any: conds } }
-      }
-      lifted.push(beat)
-    }
-    for (const c of caseList) {
-      const beat: Record<string, unknown> = { at }
-      if (c.when !== undefined) beat.when = c.when
-      if (c.text !== undefined) beat.narrative = c.text
-      const v = c.variant ?? variant
-      if (v !== undefined) beat.narrativeVariant = v
-      lifted.push(beat)
-    }
-    if (Array.isArray(outcomes) && outcomes.length > 0) {
-      lifted.push({ at, outcomes })
-    }
-  }
-
-  addMoment("arrival", narrative, narrativeVariant, narrativeCases, onVisit)
-  addMoment("departure", departNarrative, departNarrativeVariant, departNarrativeCases, onDepart)
-
-  return lifted.length > 0 ? { ...rest, beats: lifted } : rest
-}
-
-function liftLegacyEvent(raw: unknown): unknown {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return raw
-  const event = raw as Record<string, unknown>
-  const rawBeats = Array.isArray(event.beats) ? (event.beats as Record<string, unknown>[]) : null
-  const hasLegacyBeat = Boolean(rawBeats?.some((b) => b && typeof b === "object" && "atMinutes" in b))
-  const hasLegacy =
-    "narrative" in event ||
-    "narrativeVariant" in event ||
-    "outcomes" in event ||
-    "clearedNarrative" in event ||
-    hasLegacyBeat
-  if (!hasLegacy) return raw
-
-  const { narrative, narrativeVariant, outcomes, clearedNarrative, beats: _old, ...rest } = event
-  const lifted: Record<string, unknown>[] = []
-
-  const hasStartText = typeof narrative === "string" && narrative.length > 0
-  const hasStartOutcomes = Array.isArray(outcomes) && outcomes.length > 0
-  if (hasStartText || hasStartOutcomes) {
-    const startBeat: Record<string, unknown> = { at: "arrival" }
-    if (hasStartText) startBeat.narrative = narrative
-    if (narrativeVariant !== undefined && hasStartText) startBeat.narrativeVariant = narrativeVariant
-    if (hasStartOutcomes) startBeat.outcomes = outcomes
-    lifted.push(startBeat)
-  }
-
-  for (const beat of rawBeats ?? []) {
-    if (beat && typeof beat === "object" && "atMinutes" in beat && !("at" in beat)) {
-      const { atMinutes, ...beatRest } = beat
-      lifted.push({ at: atMinutes, ...beatRest })
-    } else if (beat && typeof beat === "object") {
-      lifted.push(beat)
-    }
-  }
-
-  if (typeof clearedNarrative === "string" && clearedNarrative.length > 0) {
-    lifted.push({ at: "departure", narrative: clearedNarrative })
-  }
-
-  return lifted.length > 0 ? { ...rest, beats: lifted } : rest
-}
-
-/**
- * Lift legacy trip maps (ADR 0228 `scriptedEvents`, ADR 0245 split site/event
- * narrative and outcome fields) into the current schema.
- */
-export function liftLegacyTripMap<T>(raw: T): T {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return raw
-  let record = raw as Record<string, unknown>
-  if ("scriptedEvents" in record) {
-    const { scriptedEvents, ...rest } = record
-    if (Array.isArray(scriptedEvents) && rest.events === undefined) {
-      const lifted = scriptedEvents.map((legacy: unknown) => {
-        const { id, atMile, incident } = (legacy ?? {}) as Record<string, unknown>
-        if (typeof incident === "string" && isIncidentPresetId(incident) && typeof id === "string") {
-          const event = eventFromPreset(incident, id)
-          return { ...event, mile: atMile }
-        }
-        return { id, mile: atMile }
-      })
-      record = { ...rest, events: lifted }
-    } else {
-      record = rest
-    }
-  }
-  const sites = Array.isArray(record.sites) ? record.sites.map(liftLegacySite) : record.sites
-  const events = Array.isArray(record.events) ? record.events.map(liftLegacyEvent) : record.events
-  if (sites === record.sites && events === record.events && record === raw) return raw
-  return {
-    ...record,
-    ...(sites !== undefined ? { sites } : {}),
-    ...(events !== undefined ? { events } : {}),
-  } as T
 }

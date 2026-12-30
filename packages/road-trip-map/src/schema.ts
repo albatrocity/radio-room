@@ -8,10 +8,11 @@ import {
 import { USER_EFFECT_CATALOG } from "./userEffects"
 
 /**
- * Trip Map v1 (ADR 0215).
+ * Trip Map v2 (ADR 0215, 0295): one list of stops. A site has a road sign; an
+ * event happens on the road. Both tell their story in beats.
  */
 
-export const TRIP_MAP_SCHEMA_VERSION = 1 as const
+export const TRIP_MAP_SCHEMA_VERSION = 2 as const
 
 /** Upper bound on the JSON an admin can load (bytes of UTF-8). */
 export const TRIP_MAP_MAX_BYTES = 800 * 1024
@@ -56,8 +57,8 @@ export type SiteSkipPoll = z.infer<typeof siteSkipPollSchema>
 /**
  * A condition on site behavior (ADR 0230, 0252, 0274): an outcome, a narrative
  * case, or a shop offer applies only when it holds. Leaves ask a fact: `has`
- * (the van holds that key item), `chose` (a story-beat poll on this stop or
- * event picked that option), or `solved` (a stop challenge on this beat run).
+ * (the van holds that key item), `chose` (a story-beat poll on this stop picked
+ * that option), or `solved` (a challenge on this stop).
  * `not`, `all`, and `any` combine them, at most 4 levels deep with 8 children
  * per list.
  */
@@ -86,8 +87,12 @@ const conditionNodeSchema: z.ZodType<TripCondition, TripCondition> = z.lazy(() =
     z.object({ chose: siteIdSchema, option: siteIdSchema }).strict(),
     z.object({ solved: siteIdSchema, via: siteIdSchema.optional() }).strict(),
     z.object({ not: conditionNodeSchema }).strict(),
-    z.object({ all: z.array(conditionNodeSchema).min(1).max(TRIP_CONDITION_MAX_CHILDREN) }).strict(),
-    z.object({ any: z.array(conditionNodeSchema).min(1).max(TRIP_CONDITION_MAX_CHILDREN) }).strict(),
+    z
+      .object({ all: z.array(conditionNodeSchema).min(1).max(TRIP_CONDITION_MAX_CHILDREN) })
+      .strict(),
+    z
+      .object({ any: z.array(conditionNodeSchema).min(1).max(TRIP_CONDITION_MAX_CHILDREN) })
+      .strict(),
   ]),
 )
 
@@ -245,31 +250,12 @@ export const tripNarrativeSoundSchema = z.object({
 })
 export type TripNarrativeSound = z.infer<typeof tripNarrativeSoundSchema>
 
-/**
- * Which van parts and consumables an event answers to (ADR 0228): `jam` (horn,
- * CB Radio), `flat` (Deluxe Tires, Fix-a-Flat), `engine`, or `none`.
- */
-export const eventFamilySchema = z.enum(["jam", "flat", "engine", "none"])
-export type EventFamily = z.infer<typeof eventFamilySchema>
-export const EVENT_FAMILIES = eventFamilySchema.options
-
 /** `mile`: fires when the van reaches `mile`. `fuel`: replaces Out of Gas when the tank runs dry. */
 export const eventTriggerSchema = z.enum(["mile", "fuel"])
 export type EventTrigger = z.infer<typeof eventTriggerSchema>
 
-export const eventEffectSchema = z.discriminatedUnion("kind", [
-  /** The van crawls at `factor` × its speed for the event's `durationMinutes`. */
-  z.object({
-    kind: z.literal("slow"),
-    factor: z.number().gt(0).lt(1),
-    label: z.string().min(1).max(60).optional(),
-  }),
-  /** The van is held until the resolution chain finishes. */
-  z.object({ kind: z.literal("stop") }),
-])
-export type EventEffect = z.infer<typeof eventEffectSchema>
-
 export const incidentFundPurposeSchema = z.enum(["roadside", "tow", "repair", "delivery"])
+export type IncidentFundPurpose = z.infer<typeof incidentFundPurposeSchema>
 
 /** `"main"` names `map.route`; alternate routes use their own ids (ADR 0222). */
 export const MAIN_ROUTE_ID = "main" as const
@@ -321,6 +307,11 @@ export type UserEffectKind = z.infer<typeof userEffectKindSchema>
 export const USER_EFFECT_KINDS = userEffectKindSchema.options
 
 const eventMinutesSchema = z.number().positive().max(60)
+const eventLabelSchema = z.string().min(1).max(60)
+const eventCostSchema = z.number().min(0).max(100_000)
+const eventStatusSchema = z.string().min(1).max(40)
+/** Short ids of catalog items (`fix-a-flat`); `gear.ts` says what each one does. */
+const gearSchema = z.array(z.string().min(1).max(64)).min(1).max(8)
 
 /** Applied only when this holds as the outcome list starts (ADR 0230). */
 const outcomeWhenSchema = tripConditionSchema.optional()
@@ -355,22 +346,12 @@ export function resolutionVia(resolution: ChallengeResolution): string {
 }
 
 /**
- * Timed van grants from story beats (ADR 0251). Matches lasting effects
- * installed parts compile to in `compileVan`, plus engine immunity.
+ * Timed van grants from story beats (ADR 0251, 0295). `loan-part`: challenges
+ * that list the part treat it as fitted for a while.
  */
-export const vanEffectKindSchema = z.enum([
-  "speed",
-  "economy",
-  "immune",
-  "headway",
-  "waive-fee",
-])
+export const vanEffectKindSchema = z.enum(["speed", "economy", "loan-part", "waive-fee"])
 export type VanEffectKind = z.infer<typeof vanEffectKindSchema>
 export const VAN_EFFECT_KINDS = vanEffectKindSchema.options
-
-/** Event families a beat can grant immunity to (`none` is never immune). */
-export const vanImmuneFamilySchema = z.enum(["jam", "flat", "engine"])
-export type VanImmuneFamily = z.infer<typeof vanImmuneFamilySchema>
 
 /** Speed/economy multiplier: boost or penalty, never a no-op. */
 const vanRateFactorSchema = z
@@ -378,10 +359,6 @@ const vanRateFactorSchema = z
   .gt(0)
   .lte(4)
   .refine((n) => n !== 1, { message: "factor must not be 1" })
-
-/** Headway crawl floor and duration share (Obnoxious Horn defaults: 0.55 / 0.75). */
-const vanHeadwayFactorSchema = z.number().gt(0).lte(1)
-const vanHeadwayDurationScaleSchema = z.number().gt(0).lte(1)
 
 const vanEffectLabelSchema = z.string().min(1).max(40).optional()
 
@@ -403,8 +380,25 @@ export const physicalMediaGiveSchema = z.discriminatedUnion("mode", [
 ])
 export type PhysicalMediaGive = z.infer<typeof physicalMediaGiveSchema>
 
+/** What happens when a challenge is solved, or when its time runs out (ADR 0274, 0295). */
+export type ChallengeResult = {
+  narrative?: string
+  narrativeVariant?: SiteNarrativeVariant
+  speaker?: string
+  outcomes?: TripOutcome[]
+}
+
+/** One answer to a `poll`: what it says, and what it does when it wins. */
+export type PollOption = {
+  id: string
+  label: string
+  /** Chat prose posted when this option wins. */
+  narrative?: string
+  outcomes?: TripOutcome[]
+}
+
 /**
- * A story-beat outcome (ADR 0222, 0274). Declared before the schema so nested
+ * A story-beat outcome (ADR 0222, 0274, 0295). Declared before the schema so nested
  * `onSolve.outcomes` can recurse without making `TripOutcome` `any`.
  */
 export type TripOutcome =
@@ -435,8 +429,7 @@ export type TripOutcome =
       kind: "van-effect"
       effect: VanEffectKind
       factor?: number
-      durationScale?: number
-      family?: VanImmuneFamily
+      part?: string
       minutes: number
       label?: string
       when?: TripCondition
@@ -449,7 +442,7 @@ export type TripOutcome =
       kind: "poll"
       id: string
       question: string
-      options: { id: string; label: string }[]
+      options: PollOption[]
       default: string
       minutes: number
       when?: TripCondition
@@ -458,18 +451,63 @@ export type TripOutcome =
       kind: "challenge"
       id: string
       prompt?: string
-      resolutions: ChallengeResolution[]
+      /** Strip copy while it's open ("Stuck in traffic"). Omitted: the prompt. */
+      label?: string
+      /** Events only: the van crawls at this share of its speed instead of stopping. */
+      pace?: number
+      resolutions?: ChallengeResolution[]
+      gear?: string[]
       expectedMinutes?: number
       holdUntilMinutes?: number
-      onSolve?: {
-        narrative?: string
-        narrativeVariant?: SiteNarrativeVariant
-        speaker?: string
-        outcomes?: TripOutcome[]
-      }
+      onSolve?: ChallengeResult
+      onExpire?: ChallengeResult
       when?: TripCondition
     }
   | { kind: "enqueue"; at: "next" | "last"; track: TripTrackPick; when?: TripCondition }
+  | {
+      kind: "charge"
+      purpose: IncidentFundPurpose
+      baseCost?: number
+      provider?: string
+      waivable?: boolean
+      when?: TripCondition
+    }
+  | { kind: "wait"; minutes: number; label?: string; status?: string; when?: TripCondition }
+  | {
+      kind: "tow"
+      towCost?: number
+      towWaitMinutes?: number
+      repairCost?: number
+      repairMinutes?: number
+      gear?: string[]
+      when?: TripCondition
+    }
+  | {
+      kind: "refuel"
+      fee?: number
+      pricePerGallon?: number
+      waitMinutes?: number
+      status?: string
+      when?: TripCondition
+    }
+
+const nestedOutcomesSchema = z
+  .array(z.lazy((): z.ZodType<TripOutcome, TripOutcome> => tripOutcomeSchema))
+  .max(8)
+
+const challengeResultSchema = z.object({
+  narrative: z.string().min(1).max(2000).optional(),
+  narrativeVariant: siteNarrativeVariantSchema.optional(),
+  speaker: siteIdSchema.optional(),
+  outcomes: nestedOutcomesSchema.optional(),
+})
+
+export const pollOptionSchema = z.object({
+  id: siteIdSchema,
+  label: z.string().min(1).max(60),
+  narrative: z.string().min(1).max(2000).optional(),
+  outcomes: nestedOutcomesSchema.optional(),
+})
 
 export const tripOutcomeSchema: z.ZodType<TripOutcome, TripOutcome> = z
   .discriminatedUnion("kind", [
@@ -521,9 +559,14 @@ export const tripOutcomeSchema: z.ZodType<TripOutcome, TripOutcome> = z
      */
     z.object({
       kind: z.literal("adjust-price"),
-      percent: z.number().int().min(-100).max(300).refine((n) => n !== 0, {
-        message: "percent must not be 0",
-      }),
+      percent: z
+        .number()
+        .int()
+        .min(-100)
+        .max(300)
+        .refine((n) => n !== 0, {
+          message: "percent must not be 0",
+        }),
       when: outcomeWhenSchema,
     }),
     /** Apply a timed ambient UI effect to online travelers (ADR 0247). */
@@ -537,20 +580,18 @@ export const tripOutcomeSchema: z.ZodType<TripOutcome, TripOutcome> = z
       when: outcomeWhenSchema,
     }),
     /**
-     * Timed grant on the van (ADR 0251): speed, economy, immunity, headway
-     * through traffic, or a waived roadside/tow fee. Fields depend on `effect`.
+     * Timed grant on the van (ADR 0251, 0295): speed, economy, a loaned part,
+     * or a waived roadside/tow fee. Fields depend on `effect`.
      */
     z.object({
       kind: z.literal("van-effect"),
       effect: vanEffectKindSchema,
-      /** `speed` / `economy` / `headway`. */
+      /** `speed` / `economy` only. */
       factor: z.number().gt(0).lte(4).optional(),
-      /** `headway` only: share of the jam's authored duration. */
-      durationScale: z.number().gt(0).lte(1).optional(),
-      /** `immune` only. */
-      family: vanImmuneFamilySchema.optional(),
+      /** `loan-part` only: the full item id of a van part. */
+      part: itemDefinitionIdSchema.optional(),
       minutes: eventMinutesSchema,
-      /** Van-tab and immunity-sign copy. */
+      /** Van-tab copy. */
       label: vanEffectLabelSchema,
       when: outcomeWhenSchema,
     }),
@@ -572,9 +613,9 @@ export const tripOutcomeSchema: z.ZodType<TripOutcome, TripOutcome> = z
       when: outcomeWhenSchema,
     }),
     /**
-     * End this site's stay now (ADR 0253). Elapsed beats that have not fired
+     * End this stop now (ADR 0253, 0295). Elapsed beats that have not fired
      * are skipped. Departure beats still run. Not valid on a departure beat.
-     * An open gas payment still holds the van until the tank is paid for.
+     * An open gas payment or challenge still holds the van.
      */
     z.object({ kind: z.literal("depart"), when: outcomeWhenSchema }),
     /**
@@ -583,51 +624,41 @@ export const tripOutcomeSchema: z.ZodType<TripOutcome, TripOutcome> = z
      */
     z.object({ kind: z.literal("reveal"), site: siteIdSchema, when: outcomeWhenSchema }),
     /**
-     * Open a room poll for this stop or event (ADR 0252). The winner is a
-     * stop-local fact later beats can require with `{ chose, option }`.
+     * Open a room poll for this stop (ADR 0252, 0295). The winning option's
+     * narrative and outcomes run at once. The winner is also a stop-local fact
+     * later beats can require with `{ chose, option }`.
      */
     z.object({
       kind: z.literal("poll"),
       id: siteIdSchema,
       question: z.string().min(1).max(120),
-      options: z
-        .array(
-          z.object({
-            id: siteIdSchema,
-            label: z.string().min(1).max(60),
-          }),
-        )
-        .min(2)
-        .max(4),
+      options: z.array(pollOptionSchema).min(2).max(4),
       default: siteIdSchema,
       /** How long the poll stays open. */
       minutes: z.number().positive().max(10),
       when: outcomeWhenSchema,
     }),
     /**
-     * Hold the van until the room solves a challenge (ADR 0274). Site story
-     * beats only. Later beats can require `{ solved }`.
+     * Hold the van until the room solves a challenge (ADR 0274, 0295). On an
+     * event, `pace` makes the van crawl instead. With no time limit it holds
+     * until someone solves it or the host releases it. Later beats can require
+     * `{ solved }`.
      */
     z.object({
       kind: z.literal("challenge"),
       id: siteIdSchema,
       prompt: z.string().min(1).max(500).optional(),
-      resolutions: z.array(challengeResolutionSchema).min(1).max(4),
+      label: eventLabelSchema.optional(),
+      pace: z.number().gt(0).lt(1).optional(),
+      resolutions: z.array(challengeResolutionSchema).max(4).optional(),
+      /** Items that solve it or ease the crawl; `gear.ts` says which does what. */
+      gear: gearSchema.optional(),
       /** ETA and park plan only; never a timeout. */
       expectedMinutes: z.number().positive().max(60).optional(),
-      /** Optional authored failsafe. No silent default. */
+      /** Optional time limit; `onExpire` runs when it passes. No silent default. */
       holdUntilMinutes: z.number().positive().max(240).optional(),
-      onSolve: z
-        .object({
-          narrative: z.string().min(1).max(2000).optional(),
-          narrativeVariant: siteNarrativeVariantSchema.optional(),
-          speaker: siteIdSchema.optional(),
-          outcomes: z
-            .array(z.lazy((): z.ZodType<TripOutcome, TripOutcome> => tripOutcomeSchema))
-            .max(8)
-            .optional(),
-        })
-        .optional(),
+      onSolve: challengeResultSchema.optional(),
+      onExpire: challengeResultSchema.optional(),
       when: outcomeWhenSchema,
     }),
     /**
@@ -638,6 +669,53 @@ export const tripOutcomeSchema: z.ZodType<TripOutcome, TripOutcome> = z
       kind: z.literal("enqueue"),
       at: z.enum(["next", "last"]),
       track: tripTrackPickSchema,
+      when: outcomeWhenSchema,
+    }),
+    /**
+     * Steps (ADR 0295): events only. They hold the van one after another, in
+     * the order they were added, once no stopping challenge or poll is open.
+     *
+     * `charge`: a cost everyone shares; omitted fields default by purpose.
+     */
+    z.object({
+      kind: z.literal("charge"),
+      purpose: incidentFundPurposeSchema,
+      baseCost: eventCostSchema.optional(),
+      provider: eventLabelSchema.optional(),
+      waivable: z.boolean().optional(),
+      when: outcomeWhenSchema,
+    }),
+    /**
+     * `status` is the headline while this wait runs ("Refuelling", "Fixing the
+     * flat"). The strip keeps the event name and shows this beside the countdown.
+     */
+    z.object({
+      kind: z.literal("wait"),
+      minutes: eventMinutesSchema,
+      label: eventLabelSchema.optional(),
+      status: eventStatusSchema.optional(),
+      when: outcomeWhenSchema,
+    }),
+    /**
+     * A tow to the nearest Mechanic ahead and repairs there, or repairs on the
+     * shoulder. `gear`: books that shorten its waits.
+     */
+    z.object({
+      kind: z.literal("tow"),
+      towCost: eventCostSchema.optional(),
+      towWaitMinutes: eventMinutesSchema.optional(),
+      repairCost: eventCostSchema.optional(),
+      repairMinutes: eventMinutesSchema.optional(),
+      gear: gearSchema.optional(),
+      when: outcomeWhenSchema,
+    }),
+    /** A fuel truck delivers a full tank. */
+    z.object({
+      kind: z.literal("refuel"),
+      fee: eventCostSchema.optional(),
+      pricePerGallon: z.number().min(0).max(1000).optional(),
+      waitMinutes: eventMinutesSchema.optional(),
+      status: eventStatusSchema.optional(),
       when: outcomeWhenSchema,
     }),
   ])
@@ -654,6 +732,14 @@ export const tripOutcomeSchema: z.ZodType<TripOutcome, TripOutcome> = z
       return
     }
     if (val.kind === "van-effect") {
+      const reject = (field: "factor" | "part") => {
+        if (val[field] === undefined) return
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: [field],
+          message: `${val.effect} does not take ${field}`,
+        })
+      }
       if (val.effect === "speed" || val.effect === "economy") {
         const parsed = vanRateFactorSchema.safeParse(val.factor)
         if (!parsed.success) {
@@ -663,92 +749,16 @@ export const tripOutcomeSchema: z.ZodType<TripOutcome, TripOutcome> = z
             message: parsed.error.issues[0]?.message ?? "invalid factor",
           })
         }
-        if (val.durationScale !== undefined) {
-          ctx.addIssue({
-            code: z.ZodIssueCode.custom,
-            path: ["durationScale"],
-            message: `${val.effect} does not take durationScale`,
-          })
-        }
-        if (val.family !== undefined) {
-          ctx.addIssue({
-            code: z.ZodIssueCode.custom,
-            path: ["family"],
-            message: `${val.effect} does not take family`,
-          })
-        }
+        reject("part")
         return
       }
-      if (val.effect === "headway") {
-        const factor = vanHeadwayFactorSchema.safeParse(val.factor)
-        if (!factor.success) {
-          ctx.addIssue({
-            code: z.ZodIssueCode.custom,
-            path: ["factor"],
-            message: "headway factor must be > 0 and ≤ 1",
-          })
-        }
-        const scale = vanHeadwayDurationScaleSchema.safeParse(val.durationScale)
-        if (!scale.success) {
-          ctx.addIssue({
-            code: z.ZodIssueCode.custom,
-            path: ["durationScale"],
-            message: "headway durationScale must be > 0 and ≤ 1",
-          })
-        }
-        if (val.family !== undefined) {
-          ctx.addIssue({
-            code: z.ZodIssueCode.custom,
-            path: ["family"],
-            message: "headway does not take family",
-          })
-        }
-        return
-      }
-      if (val.effect === "immune") {
-        if (val.family === undefined) {
-          ctx.addIssue({
-            code: z.ZodIssueCode.custom,
-            path: ["family"],
-            message: "immune requires family",
-          })
-        }
-        if (val.factor !== undefined) {
-          ctx.addIssue({
-            code: z.ZodIssueCode.custom,
-            path: ["factor"],
-            message: "immune does not take factor",
-          })
-        }
-        if (val.durationScale !== undefined) {
-          ctx.addIssue({
-            code: z.ZodIssueCode.custom,
-            path: ["durationScale"],
-            message: "immune does not take durationScale",
-          })
-        }
-        return
-      }
-      // waive-fee
-      if (val.factor !== undefined) {
+      reject("factor")
+      if (val.effect === "waive-fee") reject("part")
+      else if (val.part === undefined) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
-          path: ["factor"],
-          message: "waive-fee does not take factor",
-        })
-      }
-      if (val.durationScale !== undefined) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ["durationScale"],
-          message: "waive-fee does not take durationScale",
-        })
-      }
-      if (val.family !== undefined) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ["family"],
-          message: "waive-fee does not take family",
+          path: ["part"],
+          message: "loan-part requires part",
         })
       }
       return
@@ -801,81 +811,18 @@ export function storyChallengesOnBeats(
   return out
 }
 
-export const choiceOptionSchema = z.object({
-  id: siteIdSchema,
-  label: z.string().min(1).max(60),
-  outcomes: tripOutcomesSchema.default([]),
-  /** Chat prose posted when this option wins. */
-  narrative: z.string().max(2000).optional(),
-})
-export type ChoiceOption = z.infer<typeof choiceOptionSchema>
+/** Outcomes that hold the van as an event step (ADR 0295). */
+export const STEP_OUTCOME_KINDS = ["charge", "wait", "tow", "refuel"] as const
+export type StepOutcomeKind = (typeof STEP_OUTCOME_KINDS)[number]
+export type StepOutcome = Extract<TripOutcome, { kind: StepOutcomeKind }>
 
-const eventLabelSchema = z.string().min(1).max(60)
-const eventCostSchema = z.number().min(0).max(100_000)
-
-/** One link of an event's resolution chain; compiled to incident steps when it starts. */
-export const eventResolutionSchema = z.discriminatedUnion("kind", [
-  /**
-   * Items that end the event. On a slow effect they end it early; on a stop
-   * they open a window. `items` defaults to the family's consumables.
-   */
-  z.object({
-    kind: z.literal("item"),
-    items: z.array(z.string().min(1).max(64)).min(1).max(8).optional(),
-    windowMinutes: eventMinutesSchema.optional(),
-    label: eventLabelSchema.optional(),
-  }),
-  /** A cost step; omitted fields default by purpose. */
-  z.object({
-    kind: z.literal("fund"),
-    purpose: incidentFundPurposeSchema,
-    baseCost: eventCostSchema.optional(),
-    provider: eventLabelSchema.optional(),
-    waivable: z.boolean().optional(),
-  }),
-  /**
-   * `status` is the headline while this wait runs ("Refuelling", "Fixing the flat").
-   * The strip keeps the event name and shows this beside the countdown.
-   */
-  z.object({
-    kind: z.literal("wait"),
-    minutes: eventMinutesSchema,
-    label: eventLabelSchema.optional(),
-    status: z.string().min(1).max(40).optional(),
-  }),
-  /** A tow to the nearest Mechanic ahead and repairs there, or repairs on the shoulder. */
-  z.object({
-    kind: z.literal("tow"),
-    towCost: eventCostSchema.optional(),
-    towWaitMinutes: eventMinutesSchema.optional(),
-    repairCost: eventCostSchema.optional(),
-    repairMinutes: eventMinutesSchema.optional(),
-  }),
-  /** A fuel truck delivers a full tank. The only resolution that fills the tank. */
-  z.object({
-    kind: z.literal("refuel"),
-    fee: eventCostSchema.optional(),
-    pricePerGallon: z.number().min(0).max(1000).optional(),
-    waitMinutes: eventMinutesSchema.optional(),
-    status: z.string().min(1).max(40).optional(),
-  }),
-  /**
-   * A room vote whose winning option applies outcomes (ADR 0222). On a stop it
-   * holds the van; a slow step hosts it; with no effect the van keeps driving.
-   */
-  z.object({
-    kind: z.literal("choice"),
-    question: z.string().min(1).max(120),
-    seconds: z.number().int().min(10).max(600).optional(),
-    default: siteIdSchema,
-    options: z.array(choiceOptionSchema).min(2).max(4),
-  }),
-])
-export type EventResolution = z.infer<typeof eventResolutionSchema>
+export function isStepOutcome(outcome: TripOutcome): outcome is StepOutcome {
+  return (STEP_OUTCOME_KINDS as readonly string[]).includes(outcome.kind)
+}
 
 export const STORY_BEATS_MAX = 12
 
-/** When a story beat fires: on arrival/start, after N minutes, or on departure/clear (ADR 0245). */
+/** When a story beat fires: on arrival, after N minutes, or on departure (ADR 0245). */
 export const storyBeatAtSchema = z.union([
   z.literal("arrival"),
   z.literal("departure"),
@@ -896,22 +843,8 @@ export function beatWhenAt(beat: { whenAt?: BeatWhenAt }): BeatWhenAt {
   return beat.whenAt ?? "arrival"
 }
 
-/** A story beat on an event (ADR 0245): optional condition, chat line, and outcomes. */
-export const eventBeatSchema = z.object({
-  at: storyBeatAtSchema,
-  when: tripConditionSchema.optional(),
-  /** When `when` is judged for an elapsed beat (ADR 0261). */
-  whenAt: beatWhenAtSchema.optional(),
-  narrative: z.string().min(1).max(2000).optional(),
-  narrativeVariant: narrativeVariantSchema.optional(),
-  /** Character id from `map.characters`; posts as dialogue (ADR 0254). */
-  speaker: siteIdSchema.optional(),
-  outcomes: tripOutcomesSchema.optional(),
-})
-export type EventBeat = z.infer<typeof eventBeatSchema>
-
-/** A story beat on a site (ADR 0245): optional condition, chat line (including `site` variant), and outcomes. */
-export const siteBeatSchema = z.object({
+/** A story beat on any stop (ADR 0245, 0295): optional condition, chat line, and outcomes. */
+export const storyBeatSchema = z.object({
   at: storyBeatAtSchema,
   when: tripConditionSchema.optional(),
   /** When `when` is judged for an elapsed beat (ADR 0261). */
@@ -922,9 +855,7 @@ export const siteBeatSchema = z.object({
   speaker: siteIdSchema.optional(),
   outcomes: tripOutcomesSchema.optional(),
 })
-export type SiteBeat = z.infer<typeof siteBeatSchema>
-
-export type StoryBeat = SiteBeat | EventBeat
+export type StoryBeat = z.infer<typeof storyBeatSchema>
 
 /** Order for comparing when beats fire: arrival, then minutes, then departure. */
 export function beatAtOrder(at: StoryBeatAt): number {
@@ -933,7 +864,7 @@ export function beatAtOrder(at: StoryBeatAt): number {
   return at
 }
 
-/** True when `later` fires strictly after `earlier` on the same stop or event. */
+/** True when `later` fires strictly after `earlier` on the same stop. */
 export function beatIsStrictlyAfter(later: StoryBeatAt, earlier: StoryBeatAt): boolean {
   return beatAtOrder(later) > beatAtOrder(earlier)
 }
@@ -964,45 +895,50 @@ export function compareBeatAt(a: StoryBeatAt, b: StoryBeatAt): number {
   return a - b
 }
 
-/** A trip event (ADR 0228, 0245), composed like a site. Server-only: never sent to clients. */
-export const tripEventSchema = z.object({
+/** Fields every stop has, whatever its kind. */
+const stopBaseShape = {
   id: siteIdSchema,
-  /** Provenance only: which incident preset the designer started from. */
+  /** Provenance only: which preset the designer started from. */
   presetId: z.string().max(64).optional(),
   name: z.string().min(1).max(60),
   icon: z.string().min(1).max(16),
-  /** Defaults to `mile`. */
-  trigger: eventTriggerSchema.optional(),
-  /** Where a `mile` event fires. */
-  mile: z.number().min(0).optional(),
-  /** Defaults to `none`. */
-  family: eventFamilySchema.optional(),
-  /** Omitted: the event only narrates; the van keeps driving. */
-  effect: eventEffectSchema.optional(),
-  /** Length of a `slow` effect. */
-  durationMinutes: eventMinutesSchema.optional(),
-  resolution: z.array(eventResolutionSchema).max(8).optional(),
-  beats: z.array(eventBeatSchema).max(STORY_BEATS_MAX).optional(),
   /** The route its `mile` is on (default `main`); the mile is local to that route. */
   route: siteIdSchema.optional(),
   /** Inert until this layer unlocks. */
   layer: siteIdSchema.optional(),
+  /** Replaces the van's "Parked" or "Stopped" status here (ADR 0224). */
+  parkedStatus: z.string().trim().min(1).max(40).optional(),
+  /** Arrival, elapsed minutes, and departure (ADR 0245). */
+  beats: z.array(storyBeatSchema).max(STORY_BEATS_MAX).optional(),
+}
+
+/**
+ * Something that happens on the road (ADR 0228, 0295): a stop with no road
+ * sign. It holds the van only as long as its beats do. Server-only: never sent
+ * to clients ahead of time.
+ */
+export const tripEventSchema = z.object({
+  kind: z.literal("event"),
+  ...stopBaseShape,
+  /** Defaults to `mile`. */
+  trigger: eventTriggerSchema.optional(),
+  /** Where a `mile` event fires. */
+  mile: z.number().min(0).optional(),
+  /** Stops the van for this long. Omitted: only its challenges and steps hold the van. */
+  parkMinutes: eventMinutesSchema.optional(),
   /**
    * Gate on the whole event (ADR 0248): checked when the van reaches its mile
-   * (or the tank runs dry). When it fails the event is skipped entirely: no
-   * narrative, effect, resolution, or beats.
+   * (or the tank runs dry). When it fails the event is skipped entirely.
    */
   when: tripConditionSchema.optional(),
 })
 export type TripEvent = z.infer<typeof tripEventSchema>
 
+/** A place with a road sign: it reveals, polls, parks the van, and can sell things. */
 export const siteSchema = z.object({
-  id: siteIdSchema,
-  /** Provenance only: which site-library preset the designer started from. */
-  presetId: z.string().max(64).optional(),
-  name: z.string().min(1).max(60),
+  kind: z.literal("site"),
+  ...stopBaseShape,
   description: z.string().min(1).max(160),
-  icon: z.string().min(1).max(16),
   imageUrl: httpsUrlSchema.optional(),
   lore: z.string().max(4000).optional(),
   model: siteModelSchema.optional(),
@@ -1013,17 +949,10 @@ export const siteSchema = z.object({
   /** Hidden from players until revealed (default). `false` shows a `?` marker for it up ahead. */
   secret: z.boolean().optional(),
   skipPoll: siteSkipPollSchema.optional(),
+  /** Omitted: `tuning.parkMinutes`. */
   parkMinutes: z.number().positive().max(60).optional(),
-  /** Replaces the van's "Parked" status while stopped here (ADR 0224). */
-  parkedStatus: z.string().trim().min(1).max(40).optional(),
   shop: siteShopSchema.optional(),
   services: siteServicesSchema.optional(),
-  /** The route its `mile` is on (default `main`); the mile is local to that route. */
-  route: siteIdSchema.optional(),
-  /** Inert until this layer unlocks. */
-  layer: siteIdSchema.optional(),
-  /** Story beats: arrival, elapsed minutes while parked, and departure (ADR 0245). */
-  beats: z.array(siteBeatSchema).max(STORY_BEATS_MAX).optional(),
   /**
    * Sound effects queued on arrival or site departure (ADR 0240). Several may
    * share a trigger; they play in array order even when the prose is blank.
@@ -1031,6 +960,12 @@ export const siteSchema = z.object({
   narrativeSounds: z.array(siteNarrativeSoundSchema).max(NARRATIVE_SOUNDS_MAX).optional(),
 })
 export type TripSite = z.infer<typeof siteSchema>
+
+export const tripStopSchema = z.discriminatedUnion("kind", [siteSchema, tripEventSchema])
+export type TripStop = z.infer<typeof tripStopSchema>
+export type TripStopKind = TripStop["kind"]
+
+export const TRIP_STOPS_MAX = 96
 
 /** A named group of sites and events, inert until unlocked (ADR 0222). */
 export const tripLayerSchema = z.object({
@@ -1215,8 +1150,8 @@ export const tripMapSchema = z.object({
     funds: DEFAULT_FUNDS,
     vanPlayback: DEFAULT_VAN_PLAYBACK,
   }),
-  sites: z.array(siteSchema).min(1).max(64),
-  events: z.array(tripEventSchema).max(32).optional(),
+  /** Every site and event, by road and mile (ADR 0295). Read with `mapSites` and `mapEvents`. */
+  stops: z.array(tripStopSchema).min(1).max(TRIP_STOPS_MAX),
   layers: z.array(tripLayerSchema).max(8).optional(),
   routes: z.array(tripAltRouteSchema).max(8).optional(),
   maps: z.array(tripMapItemSchema).max(16).optional(),

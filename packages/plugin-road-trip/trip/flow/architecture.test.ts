@@ -72,7 +72,7 @@ describe("trip flow ownership (ADR 0222)", () => {
 
   it("rule 3: runtime code reads content from the path map, never the authored map", () => {
     expect(
-      offenders(/\bsource\.(sites|events)\b|\blinearize\(/, (path) =>
+      offenders(/\bsource\.stops\b|\bmap(Sites|Events)\([^)]*\bsource\)|\blinearize\(/, (path) =>
         path.startsWith("trip/flow/"),
       ),
     ).toEqual([])

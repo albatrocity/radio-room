@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import { lintTripMap } from "./lint"
 import { SAMPLE_BRANCH_MAP } from "./sampleBranchMap"
 import { TRIP_CHARACTERS_MAX, tripMapSchema, type TripMapInput } from "./schema"
+import { mapSites } from "./stops"
 
 function withCharacters(patch: Partial<TripMapInput> = {}): TripMapInput {
   const input = structuredClone(SAMPLE_BRANCH_MAP)
@@ -68,7 +69,7 @@ describe("trip characters (ADR 0254)", () => {
     const input = withCharacters({
       characters: [{ id: "clerk", name: "Clerk" }],
     })
-    const diner = input.sites.find((s) => s.id === "diner")!
+    const diner = mapSites(input).find((s) => s.id === "diner")!
     diner.beats = [{ at: "arrival", narrative: "Hi.", speaker: "ghost" }]
     const map = tripMapSchema.parse(input)
     const issue = lintTripMap(map).find((i) => i.code === "unknown-speaker")
@@ -82,22 +83,22 @@ describe("trip characters (ADR 0254)", () => {
     const characters = (n: number) =>
       Array.from({ length: n }, (_, i) => ({ id: `c${i}`, name: `C${i}` }))
     expect(TRIP_CHARACTERS_MAX).toBe(24)
-    expect(
-      tripMapSchema.safeParse(withCharacters({ characters: characters(24) })).success,
-    ).toBe(true)
-    expect(
-      tripMapSchema.safeParse(withCharacters({ characters: characters(25) })).success,
-    ).toBe(false)
+    expect(tripMapSchema.safeParse(withCharacters({ characters: characters(24) })).success).toBe(
+      true,
+    )
+    expect(tripMapSchema.safeParse(withCharacters({ characters: characters(25) })).success).toBe(
+      false,
+    )
   })
 
   it("accepts a known speaker on a site beat", () => {
     const input = withCharacters({
       characters: [{ id: "clerk", name: "Clerk" }],
     })
-    const diner = input.sites.find((s) => s.id === "diner")!
+    const diner = mapSites(input).find((s) => s.id === "diner")!
     diner.beats = [{ at: "arrival", narrative: "Hi.", speaker: "clerk" }]
-    expect(lintTripMap(tripMapSchema.parse(input)).filter((i) => i.code === "unknown-speaker")).toEqual(
-      [],
-    )
+    expect(
+      lintTripMap(tripMapSchema.parse(input)).filter((i) => i.code === "unknown-speaker"),
+    ).toEqual([])
   })
 })

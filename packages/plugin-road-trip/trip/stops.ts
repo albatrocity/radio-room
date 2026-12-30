@@ -1,6 +1,7 @@
 import type { TripSite } from "@repo/road-trip-map"
 import { gasCost, isDestination, resolveSiteSettings, siteShopTitle } from "@repo/road-trip-map"
 import { flow, type Emit, type FlowAcc } from "./flow/dispatch"
+import { authoredChallenges } from "./challengeMatch"
 import { openVoteTargets } from "./flow/entities/vote"
 import { startQueuedIncident } from "./incidents"
 import {
@@ -15,9 +16,9 @@ import {
 } from "./helpers"
 import {
   gallonsLeft,
-  openChallengeBlockers,
+  liveBlockers,
+  openChallenges,
   personalBookReaderIds,
-  siteHasOpenChallenge,
   type Blocker,
   type TripFund,
   type TripLogEvent,
@@ -75,15 +76,10 @@ function openGasFund(
 
 function challengeHoldSign(state: TripState, ctx: TransitionContext, siteId: string): TripEffect {
   const site = findSite(ctx.map, siteId)
-  const open = openChallengeBlockers(state, siteId)[0]
-  const prompt =
-    site?.beats
-      ?.flatMap((beat) => beat.outcomes ?? [])
-      .find((outcome) => outcome.kind === "challenge" && outcome.id === open?.challengeId)
-  const label =
-    prompt && prompt.kind === "challenge" && prompt.prompt
-      ? prompt.prompt
-      : (site?.name ?? "the challenge")
+  const open = authoredChallenges(state, ctx.map).find(
+    ({ target }) => target.kind === "site" && target.id === siteId,
+  )?.authored
+  const label = open?.prompt ?? open?.label ?? site?.name ?? "the challenge"
   return {
     type: "sign",
     variant: "warning",
@@ -113,7 +109,7 @@ export function endParkedStay(
   const site = findSite(ctx.map, heldSiteId)
   if (!site) return null
   if (state.sites[heldSiteId]?.phase !== "parked") return null
-  if (siteHasOpenChallenge(state, heldSiteId)) {
+  if (openChallenges(state, { kind: "site", id: heldSiteId }).length > 0) {
     if (!blocker) return null
     return {
       next: { ...state, blockers: state.blockers.filter((b) => b.id !== blocker.id) },
@@ -148,7 +144,13 @@ export function endParkedStay(
       effects: [...left.effects, ...(queued.effects ?? [])],
     }
   }
-  const tail: TripEffect[] = state.status === "driving" && !left.next.fund ? [BACK_ON_THE_ROAD] : []
+  const tail: TripEffect[] =
+    state.status === "driving" &&
+    liveBlockers(left.next, ctx.now).every(
+      (b) => b.kind !== "fund" && b.kind !== "challenge" && b.kind !== "incident",
+    )
+      ? [BACK_ON_THE_ROAD]
+      : []
   return { next: left.next, log, effects: [...left.effects, ...tail] }
 }
 

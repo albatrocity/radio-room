@@ -46,23 +46,24 @@ Ownership rules (enforced by `trip/flow/architecture.test.ts`):
 | `ITEMS_GIVE` | handler | A give-item outcome: the plugin hands the item to every online traveler, or one at random. |
 | `COINS_GIVE` | handler | A give-coin outcome: the plugin credits coins to every online traveler, or one at random (ADR 0255). |
 | `USER_EFFECT` | handler | An apply-effect outcome: the plugin applies an ambient timed UI effect to every online traveler, or one at random. |
-| `VAN_EFFECT` | handler | A van-effect outcome: a timed speed, economy, immunity, headway, or fee-waiver grant on the van. |
+| `VAN_EFFECT` | handler | A van-effect outcome: a timed speed, economy, loaned-part, or fee-waiver grant on the van. |
 | `PART_INSTALL` | handler | An install-part outcome: fit a lasting van part into its slot (same rules as a traveler install). |
 | `PART_REMOVE` | handler | A remove-part outcome: clear that lasting van part from its slot when it is installed. |
-| `DEPART_SITE` | handler | A depart outcome: end this site's stay now. Elapsed beats still waiting are dropped; departure beats run (ADR 0253). |
+| `DEPART_SITE` | handler | A depart outcome: end this site's stay or this event now. Elapsed beats still waiting are dropped; departure beats run (ADR 0253). |
 | `ADJUST_PRICE` | handler | An adjust-price outcome: scale every buy price at the parked site's shop for the rest of the stay (ADR 0262). |
 | `OPEN_POLL` | handler | A poll outcome: open a room poll for this stop or event (ADR 0252). |
-| `STORY_POLL_DECIDED` | handler | A story-beat poll's winner: recorded on the beat run so later beats can require it. |
-| `CHALLENGE_OPEN` | handler | A challenge outcome: hold the van until the room solves it (ADR 0274). |
+| `STORY_POLL_DECIDED` | handler | A story-beat poll's winner: recorded on the beat run, then its option's narrative and outcomes apply. |
+| `CHALLENGE_OPEN` | handler | A challenge outcome: hold the van, or slow it on an event with a pace, until the room solves it (ADR 0274, 0295). |
 | `CHALLENGE_SOLVED` | handler | A challenge was solved: drop the hold, deliver onSolve, and re-arm beats that read { solved }. |
-| `CHALLENGE_ABANDONED` | handler | Host Leave now: clear every open challenge on the stop without enqueueing the payoff. |
+| `CHALLENGE_EXPIRED` | handler | A challenge's time limit passed: drop the hold and deliver onExpire. |
+| `CHALLENGE_ABANDONED` | handler | The stop is ending (host Leave now): clear its open challenges without their payoff. |
+| `EVENT_STEP` | handler | A charge, wait, tow, or refuel outcome: its steps join the active event's queue (ADR 0295). |
 | `ENQUEUE_TRACK` | handler | An enqueue outcome: queue the author-picked track after the CAS. |
 | `VOTE_OPENED` | vote machine | The plugin opened the room poll. |
 | `VOTE_DEFERRED` | vote machine | Another poll holds the room; retry later. |
 | `VOTE_CLOSED` | vote machine | The vote closes with a tally, or with no poll (the default wins). |
 | `VOTE_CANCEL` | vote machine | The poll closes without a decision. |
-| `CHOICE_DECIDED` | handler | An event choice's winner: its outcomes and narrative apply, then the step advances. |
-| `APPLY_OUTCOMES` | handler | Expanded by outcomes.ts: each outcome whose `when` held as the list started becomes LAYER_UNLOCK, LAYER_LOCK, DIVERT, KEY_GIVE, KEY_TAKE, ITEMS_GIVE, COINS_GIVE, USER_EFFECT, VAN_EFFECT, PART_INSTALL, PART_REMOVE, DEPART_SITE, ADJUST_PRICE, OPEN_POLL, CHALLENGE_OPEN, ENQUEUE_TRACK, or SITE_REVEAL. |
+| `APPLY_OUTCOMES` | handler | Expanded by outcomes.ts: each outcome whose `when` held as the list started becomes LAYER_UNLOCK, LAYER_LOCK, DIVERT, KEY_GIVE, KEY_TAKE, ITEMS_GIVE, COINS_GIVE, USER_EFFECT, VAN_EFFECT, PART_INSTALL, PART_REMOVE, DEPART_SITE, ADJUST_PRICE, OPEN_POLL, CHALLENGE_OPEN, ENQUEUE_TRACK, EVENT_STEP, or SITE_REVEAL. |
 
 ## Trip
 

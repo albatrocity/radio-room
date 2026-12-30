@@ -10,8 +10,6 @@ import type { TripOutcome } from "@repo/road-trip-map"
 export type VoteTarget =
   | { kind: "site"; id: string }
   | { kind: "junction"; id: string }
-  /** The active incident's current choice step. */
-  | { kind: "choice"; incidentId: string; step: number }
   /**
    * A story-beat poll on a parked site or running event (ADR 0252).
    * `target` is the beat run; `pollId` is the `poll` outcome's id.
@@ -29,7 +27,6 @@ export type VoteTally = number[]
 export type OutcomeSource =
   | { kind: "site"; id: string }
   | { kind: "event"; id: string }
-  | { kind: "choice"; eventId: string; optionId: string }
   | { kind: "item"; shortId: string; userId: string; name: string }
   /** The host (Game Studio's simulator; a future Quick Access control). */
   | { kind: "host" }
@@ -117,8 +114,8 @@ export type TripFlowEvent =
       effect: import("@repo/road-trip-map").VanEffectKind
       minutes: number
       factor?: number
-      durationScale?: number
-      family?: import("@repo/road-trip-map").VanImmuneFamily
+      /** `loan-part`: the part's full definition id. */
+      part?: string
       label?: string
       by: OutcomeSource
     }
@@ -138,7 +135,7 @@ export type TripFlowEvent =
       credit?: string
       by: OutcomeSource
     }
-  /** End the current site stay from a story beat (ADR 0253). */
+  /** End the current site stay or event from a story beat (ADR 0253, 0295). */
   | { type: "DEPART_SITE"; by: OutcomeSource }
   /**
    * Scale buy prices at the parked site's shop for the rest of the stay
@@ -160,7 +157,7 @@ export type TripFlowEvent =
       votes?: number[]
       defaulted: boolean
     }
-  /** Open a stop challenge (ADR 0274). */
+  /** Open a challenge on a site or event (ADR 0274, 0295). */
   | {
       type: "CHALLENGE_OPEN"
       challenge: Extract<TripOutcome, { kind: "challenge" }>
@@ -173,9 +170,15 @@ export type TripFlowEvent =
       id: string
       by: string
       via: string
+      /** Set when `by` used the item `via` on it. */
+      itemUserName?: string
     }
-  /** Host Leave now: drop every open challenge on the current stop without enqueueing. */
-  | { type: "CHALLENGE_ABANDONED"; siteId?: string }
+  /** A challenge's time limit passed: its `onExpire` runs (ADR 0295). */
+  | { type: "CHALLENGE_EXPIRED"; target: { kind: "site" | "event"; id: string }; id: string }
+  /** The stop is ending (host Leave now): drop its open challenges without their payoff. */
+  | { type: "CHALLENGE_ABANDONED"; target: { kind: "site" | "event"; id: string } }
+  /** Queue the steps of a `charge`, `wait`, `tow`, or `refuel` outcome on its event (ADR 0295). */
+  | { type: "EVENT_STEP"; outcome: import("@repo/road-trip-map").StepOutcome; by: OutcomeSource }
   /** Queue an author-picked track after the CAS (ADR 0274). */
   | {
       type: "ENQUEUE_TRACK"
@@ -194,15 +197,6 @@ export type TripFlowEvent =
   | { type: "VOTE_CLOSED"; target: VoteTarget; pollId?: string; tally?: VoteTally }
   /** Close an open poll without a decision (trip end, tow, layer lock). */
   | { type: "VOTE_CANCEL"; target: VoteTarget }
-  // Event choices (handled by the incident sequencer)
-  | {
-      type: "CHOICE_DECIDED"
-      incidentId: string
-      step: number
-      winner: string
-      votes?: number[]
-      defaulted: boolean
-    }
   // Outcomes (expanded by outcomes.ts)
   | { type: "APPLY_OUTCOMES"; outcomes: readonly TripOutcome[]; source: OutcomeSource }
 
@@ -210,15 +204,8 @@ export type TripFlowEventType = TripFlowEvent["type"]
 
 export function sameTarget(a: VoteTarget, b: VoteTarget): boolean {
   if (a.kind !== b.kind) return false
-  if (a.kind === "choice" && b.kind === "choice") {
-    return a.incidentId === b.incidentId && a.step === b.step
-  }
   if (a.kind === "story" && b.kind === "story") {
-    return (
-      a.pollId === b.pollId &&
-      a.target.kind === b.target.kind &&
-      a.target.id === b.target.id
-    )
+    return a.pollId === b.pollId && a.target.kind === b.target.kind && a.target.id === b.target.id
   }
   return (a as { id: string }).id === (b as { id: string }).id
 }
@@ -234,7 +221,8 @@ export const FLOW_EVENT_DOCS: Record<TripFlowEventType, string> = {
   SITE_ARRIVE:
     "The van reaches a site: an undecided exit's vote closes first, then it parks or passes.",
   SITE_POLL: "The site's vote opened or closed undecided.",
-  SITE_LEAVE: "A stop ends (park timer, a depart outcome, trip end, or the Mechanic's incident clearing).",
+  SITE_LEAVE:
+    "A stop ends (park timer, a depart outcome, trip end, or the Mechanic's incident clearing).",
   SITE_DECIDE: "The exit vote's winner: stop or skip.",
   SITE_BYPASS: "A rejoin skipped it, or its layer unlocked after the van passed.",
   SITE_TOW_PAST: "A tow carries the van past it.",
@@ -259,30 +247,32 @@ export const FLOW_EVENT_DOCS: Record<TripFlowEventType, string> = {
   USER_EFFECT:
     "An apply-effect outcome: the plugin applies an ambient timed UI effect to every online traveler, or one at random.",
   VAN_EFFECT:
-    "A van-effect outcome: a timed speed, economy, immunity, headway, or fee-waiver grant on the van.",
+    "A van-effect outcome: a timed speed, economy, loaned-part, or fee-waiver grant on the van.",
   PART_INSTALL:
     "An install-part outcome: fit a lasting van part into its slot (same rules as a traveler install).",
   PART_REMOVE:
     "A remove-part outcome: clear that lasting van part from its slot when it is installed.",
   DEPART_SITE:
-    "A depart outcome: end this site's stay now. Elapsed beats still waiting are dropped; departure beats run (ADR 0253).",
+    "A depart outcome: end this site's stay or this event now. Elapsed beats still waiting are dropped; departure beats run (ADR 0253).",
   ADJUST_PRICE:
     "An adjust-price outcome: scale every buy price at the parked site's shop for the rest of the stay (ADR 0262).",
   OPEN_POLL: "A poll outcome: open a room poll for this stop or event (ADR 0252).",
   STORY_POLL_DECIDED:
-    "A story-beat poll's winner: recorded on the beat run so later beats can require it.",
-  CHALLENGE_OPEN: "A challenge outcome: hold the van until the room solves it (ADR 0274).",
+    "A story-beat poll's winner: recorded on the beat run, then its option's narrative and outcomes apply.",
+  CHALLENGE_OPEN:
+    "A challenge outcome: hold the van, or slow it on an event with a pace, until the room solves it (ADR 0274, 0295).",
   CHALLENGE_SOLVED:
     "A challenge was solved: drop the hold, deliver onSolve, and re-arm beats that read { solved }.",
+  CHALLENGE_EXPIRED: "A challenge's time limit passed: drop the hold and deliver onExpire.",
   CHALLENGE_ABANDONED:
-    "Host Leave now: clear every open challenge on the stop without enqueueing the payoff.",
+    "The stop is ending (host Leave now): clear its open challenges without their payoff.",
+  EVENT_STEP:
+    "A charge, wait, tow, or refuel outcome: its steps join the active event's queue (ADR 0295).",
   ENQUEUE_TRACK: "An enqueue outcome: queue the author-picked track after the CAS.",
   VOTE_OPENED: "The plugin opened the room poll.",
   VOTE_DEFERRED: "Another poll holds the room; retry later.",
   VOTE_CLOSED: "The vote closes with a tally, or with no poll (the default wins).",
   VOTE_CANCEL: "The poll closes without a decision.",
-  CHOICE_DECIDED:
-    "An event choice's winner: its outcomes and narrative apply, then the step advances.",
   APPLY_OUTCOMES:
-    "Expanded by outcomes.ts: each outcome whose `when` held as the list started becomes LAYER_UNLOCK, LAYER_LOCK, DIVERT, KEY_GIVE, KEY_TAKE, ITEMS_GIVE, COINS_GIVE, USER_EFFECT, VAN_EFFECT, PART_INSTALL, PART_REMOVE, DEPART_SITE, ADJUST_PRICE, OPEN_POLL, CHALLENGE_OPEN, ENQUEUE_TRACK, or SITE_REVEAL.",
+    "Expanded by outcomes.ts: each outcome whose `when` held as the list started becomes LAYER_UNLOCK, LAYER_LOCK, DIVERT, KEY_GIVE, KEY_TAKE, ITEMS_GIVE, COINS_GIVE, USER_EFFECT, VAN_EFFECT, PART_INSTALL, PART_REMOVE, DEPART_SITE, ADJUST_PRICE, OPEN_POLL, CHALLENGE_OPEN, ENQUEUE_TRACK, EVENT_STEP, or SITE_REVEAL.",
 }

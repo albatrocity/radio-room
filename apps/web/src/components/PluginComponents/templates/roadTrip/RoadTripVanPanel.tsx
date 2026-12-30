@@ -219,9 +219,45 @@ function KeyItemsSection({ trip }: { trip: TripStore }) {
   )
 }
 
+/** Buttons for the held items that would help right now, or what to look for. */
+function FixItems({ definitionIds }: { definitionIds: string[] }) {
+  const { held, pendingItemId, use } = useVanItems(definitionIds)
+  if (definitionIds.length === 0) return null
+  if (held.length === 0) {
+    return (
+      <Text fontSize="xs" color="fg.muted">
+        A {definitionIds.map(vanItemName).join(" or ")} would fix this.
+      </Text>
+    )
+  }
+  return held.map((item) => (
+    <Button
+      key={item.itemId}
+      size="sm"
+      colorPalette="green"
+      loading={pendingItemId === item.itemId}
+      onClick={() => use(item)}
+    >
+      Use {vanItemName(item.definitionId)}
+    </Button>
+  ))
+}
+
+/** A site's challenge that an item can solve (ADR 0295); an event's shows as its incident. */
+function ChallengeSection({ trip }: { trip: TripStore }) {
+  if (trip.live?.kind !== "challenge" || !trip.live.resolvesWith?.length) return null
+  return (
+    <Section title="Challenge">
+      <Text fontSize="sm" fontWeight="medium">
+        {trip.live.label}
+      </Text>
+      <FixItems definitionIds={trip.live.resolvesWith} />
+    </Section>
+  )
+}
+
 function IncidentSection({ trip, now }: { trip: TripStore; now: number }) {
   const incident = trip.vanSheet.incident
-  const { held, pendingItemId, use } = useVanItems(incident?.resolvesWith ?? [])
   if (!incident && trip.vanSheet.queued === 0) return null
   return (
     <Section title="Incident">
@@ -236,22 +272,7 @@ function IncidentSection({ trip, now }: { trip: TripStore; now: number }) {
               ? ` · ${formatCountdown(Math.max(0, incident.endsAt - now))}`
               : ""}
           </Text>
-          {held.map((item) => (
-            <Button
-              key={item.itemId}
-              size="sm"
-              colorPalette="green"
-              loading={pendingItemId === item.itemId}
-              onClick={() => use(item)}
-            >
-              Use {vanItemName(item.definitionId)}
-            </Button>
-          ))}
-          {held.length === 0 && incident.resolvesWith.length > 0 ? (
-            <Text fontSize="xs" color="fg.muted">
-              A {incident.resolvesWith.map(vanItemName).join(" or ")} would fix this.
-            </Text>
-          ) : null}
+          <FixItems definitionIds={incident.resolvesWith} />
         </>
       ) : null}
       {trip.vanSheet.queued > 0 ? (
@@ -286,6 +307,7 @@ export function RoadTripVanPanelTemplateComponent({
   return (
     <Stack gap={3}>
       <IncidentSection trip={trip} now={now} />
+      <ChallengeSection trip={trip} />
       <SpeedSection trip={trip} />
       <ModsSection trip={trip} />
       <KeyItemsSection trip={trip} />

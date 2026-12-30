@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest"
 import { fuelPlan, milesToNextGas, parkPlan, skipDefaultsAhead, sortedSites } from "./derive"
 import { describeTripFlow } from "./flowOutline"
-import { compileEventSteps, mileEvents, nearestMechanicAhead } from "./incidents"
+import { mileEvents, nearestMechanicAhead } from "./incidents"
 import { parseTripMap } from "./parseTripMap"
 import { enumeratePaths, linearize, startView, type TripView } from "./paths"
 import { SAMPLE_BRANCH_MAP } from "./sampleBranchMap"
 import { SAMPLE_TRIP_MAP } from "./sampleMap"
 import type { TripMap, TripMapInput } from "./schema"
+import { mapEvents, mapSites } from "./stops"
 
 function parse(input: TripMapInput): TripMap {
   const result = parseTripMap(input)
@@ -41,7 +42,7 @@ describe("paths (ADR 0222)", () => {
     expect(nearestMechanicAhead(path.map, 0)).toEqual(nearestMechanicAhead(map, 0))
     expect(mileEvents(path.map)).toEqual(mileEvents(map))
     const defaults = { fromMile: 0, gallons: 10, gallonsPerMile: 1 }
-    for (const site of map.sites) {
+    for (const site of mapSites(map)) {
       expect(skipDefaultsAhead(path.map, defaults)(site)).toBe(
         skipDefaultsAhead(map, defaults)(site),
       )
@@ -52,7 +53,7 @@ describe("paths (ADR 0222)", () => {
     const map = parse(SAMPLE_BRANCH_MAP)
     const path = linearize(map, startView())
     expect(path.miles).toBe(30)
-    expect(path.map.sites.map((s) => s.id)).toEqual([
+    expect(mapSites(path.map).map((s) => s.id)).toEqual([
       "welcome-center",
       "gas-stop",
       "diner",
@@ -62,7 +63,7 @@ describe("paths (ADR 0222)", () => {
       ["scenic-byway", 14],
       ["detour", 24],
     ])
-    expect(path.map.events?.map((e) => e.id)).toEqual(["road-closed"])
+    expect(mapEvents(path.map).map((e) => e.id)).toEqual(["road-closed"])
   })
 
   it("a decided take lays the route in at odometer miles, and the rejoin skips the parent stretch", () => {
@@ -75,7 +76,7 @@ describe("paths (ADR 0222)", () => {
       }),
     )
     expect(path.miles).toBe(27)
-    expect(path.map.sites.map((s) => [s.id, s.mile])).toEqual([
+    expect(mapSites(path.map).map((s) => [s.id, s.mile])).toEqual([
       ["welcome-center", 3],
       ["hidden-falls", 8],
       ["gas-stop", 12],
@@ -143,7 +144,10 @@ describe("paths (ADR 0222)", () => {
     const outline = describeTripFlow(
       parse(
         branch((map) => {
-          map.sites[0]!.onDepart = [{ kind: "unlock", layer: "local-tips" }]
+          mapSites(map)[0]!.beats!.push({
+            at: "departure",
+            outcomes: [{ kind: "unlock", layer: "local-tips" }],
+          })
         }),
       ),
     )
@@ -160,30 +164,48 @@ describe("branch lint (ADR 0222)", () => {
   })
 
   it.each<[string, (map: TripMapInput) => void]>([
-    ["unknown-route", (m) => void (m.sites[1]!.route = "nowhere")],
-    ["unknown-layer", (m) => void (m.sites[1]!.layer = "nope")],
-    ["unknown-layer", (m) => void (m.sites[0]!.onVisit = [{ kind: "unlock", layer: "nope" }])],
-    ["unknown-layer", (m) => void (m.sites[0]!.onDepart = [{ kind: "unlock", layer: "nope" }])],
+    ["unknown-route", (m) => void (mapSites(m)[1]!.route = "nowhere")],
+    ["unknown-layer", (m) => void (mapSites(m)[1]!.layer = "nope")],
+    [
+      "unknown-layer",
+      (m) =>
+        void (mapSites(m)[0]!.beats = [
+          { at: "arrival", outcomes: [{ kind: "unlock", layer: "nope" }] },
+        ]),
+    ],
+    [
+      "unknown-layer",
+      (m) =>
+        void (mapSites(m)[0]!.beats = [
+          { at: "departure", outcomes: [{ kind: "unlock", layer: "nope" }] },
+        ]),
+    ],
     [
       "unknown-site",
       (m) =>
-        void (m.sites[0]!.beats = [
-          ...(m.sites[0]!.beats ?? []),
+        void (mapSites(m)[0]!.beats = [
+          ...(mapSites(m)[0]!.beats ?? []),
           { at: "arrival", outcomes: [{ kind: "reveal", site: "nope" }] },
         ]),
     ],
     [
       "unknown-part",
       (m) =>
-        void (m.sites[0]!.beats = [
-          ...(m.sites[0]!.beats ?? []),
+        void (mapSites(m)[0]!.beats = [
+          ...(mapSites(m)[0]!.beats ?? []),
           {
             at: "arrival",
             outcomes: [{ kind: "install-part", part: "road-trip:fix-a-flat" }],
           },
         ]),
     ],
-    ["unknown-route", (m) => void (m.events![1]!.outcomes = [{ kind: "divert", route: "nope" }])],
+    [
+      "unknown-route",
+      (m) =>
+        void (mapEvents(m)[1]!.beats = [
+          { at: "arrival", outcomes: [{ kind: "divert", route: "nope" }] },
+        ]),
+    ],
     ["fork-beyond-route", (m) => void (m.routes![0]!.from.mile = 40)],
     ["rejoin-beyond-route", (m) => void (m.routes![0]!.end = { kind: "rejoin", mile: 45 })],
     ["rejoin-before-fork", (m) => void (m.routes![0]!.end = { kind: "rejoin", mile: 10 })],
@@ -191,7 +213,8 @@ describe("branch lint (ADR 0222)", () => {
     [
       "rejoin-with-destination",
       (m) =>
-        void m.sites.push({
+        void m.stops.push({
+          kind: "site",
           id: "camp",
           name: "Camp",
           description: "x",
@@ -204,30 +227,22 @@ describe("branch lint (ADR 0222)", () => {
     [
       "divert-behind",
       (m) =>
-        void (m.sites.find((s) => s.id === "diner")!.onVisit = [
-          { kind: "divert", route: "scenic-byway" },
+        void (mapSites(m).find((s) => s.id === "diner")!.beats = [
+          { at: "arrival", outcomes: [{ kind: "divert", route: "scenic-byway" }] },
         ]),
     ],
     [
-      "choice-default",
+      "nested-poll",
       (m) => {
-        const choice = m.events![1]!.resolution![0]!
-        if (choice.kind === "choice") choice.default = "nope"
-      },
-    ],
-    [
-      "slow-multiple-choices",
-      (m) => {
-        const event = m.events![1]!
-        event.effect = { kind: "slow", factor: 0.5 }
-        event.durationMinutes = 1
-        event.resolution = [event.resolution![0]!, event.resolution![0]!]
+        const poll = mapEvents(m)[1]!.beats![0]!.outcomes![0]!
+        if (poll.kind === "poll") poll.options[1]!.outcomes = [structuredClone(poll)]
       },
     ],
     [
       "sites-overlap",
       (m) =>
-        void m.sites.push({
+        void m.stops.push({
+          kind: "site",
           id: "falls-2",
           name: "Falls 2",
           description: "x",
@@ -260,13 +275,22 @@ describe("branch lint (ADR 0222)", () => {
     [
       "layer-never-unlocked",
       (m) => {
-        delete m.sites[0]!.beats
+        delete mapSites(m)[0]!.beats
         delete m.layers![0]!.maps
       },
     ],
     ["map-reveals-nothing", (m) => void delete m.layers![0]!.maps],
-    ["route-never-taken", (m) => void (m.events![1]!.resolution = [{ kind: "wait", minutes: 1 }])],
-    ["mandatory-bypassable", (m) => void (m.sites.find((s) => s.id === "diner")!.mandatory = true)],
+    [
+      "route-never-taken",
+      (m) =>
+        void (mapEvents(m)[1]!.beats = [
+          { at: "arrival", outcomes: [{ kind: "wait", minutes: 1 }] },
+        ]),
+    ],
+    [
+      "mandatory-bypassable",
+      (m) => void (mapSites(m).find((s) => s.id === "diner")!.mandatory = true),
+    ],
   ])("warns: %s", (code, edit) => {
     const result = parseTripMap(branch(edit))
     expect(result.issues.filter((i) => i.severity === "warning").map((i) => i.code)).toContain(code)
@@ -276,60 +300,10 @@ describe("branch lint (ADR 0222)", () => {
     const result = parseTripMap(
       branch((m) => {
         m.route.tanksPerTrip = 1.6
-        m.sites = m.sites.filter((s) => s.id !== "gas-stop")
+        m.stops = m.stops.filter((s) => s.id !== "gas-stop")
       }),
     )
     const deserts = result.issues.filter((i) => i.code === "gas-desert").map((i) => i.message)
     expect(deserts.some((message) => message.includes("(Main → Scenic Byway → Main)"))).toBe(true)
-  })
-})
-
-describe("event choices compile (ADR 0222)", () => {
-  const choice = {
-    kind: "choice" as const,
-    question: "Pick them up?",
-    seconds: 30,
-    default: "no",
-    options: [
-      { id: "yes", label: "Sure", outcomes: [] },
-      { id: "no", label: "Nope", outcomes: [] },
-    ],
-  }
-  const map = parse(SAMPLE_TRIP_MAP)
-
-  it("a stop event runs the choice as its own held step", () => {
-    const steps = compileEventSteps(
-      map,
-      { id: "x", name: "X", icon: "x", effect: { kind: "stop" }, resolution: [choice] },
-      { mile: 0, parts: [] },
-    )
-    expect(steps).toEqual([expect.objectContaining({ kind: "choice", holds: true, ms: 30_000 })])
-  })
-
-  it("a slowdown hosts the choice", () => {
-    const steps = compileEventSteps(
-      map,
-      {
-        id: "x",
-        name: "X",
-        icon: "x",
-        effect: { kind: "slow", factor: 0.5 },
-        durationMinutes: 1,
-        resolution: [choice],
-      },
-      { mile: 0, parts: [] },
-    )
-    expect(steps).toEqual([
-      expect.objectContaining({ kind: "slow", choice: expect.objectContaining({ default: "no" }) }),
-    ])
-  })
-
-  it("an event with no effect compiles to its choice alone, without holding the van", () => {
-    const steps = compileEventSteps(
-      map,
-      { id: "x", name: "X", icon: "x", resolution: [choice, { kind: "wait", minutes: 1 }] },
-      { mile: 0, parts: [] },
-    )
-    expect(steps).toEqual([expect.objectContaining({ kind: "choice", holds: false })])
   })
 })

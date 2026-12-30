@@ -1,5 +1,7 @@
 import {
   eventTrigger,
+  mapEvents,
+  mapSites,
   MAIN_ROUTE_ID,
   MIN_SITE_SPACING_MILES,
   siteRoute,
@@ -12,8 +14,7 @@ import type { TrackRow, TripRouteDraft } from "./branchesDraft"
 import type { TripEventDraft, TripSiteDraft } from "./tripMapDraft"
 
 export type BoardMapLike = {
-  sites: readonly (TripSite | TripSiteDraft)[]
-  events?: readonly (TripEvent | TripEventDraft)[]
+  stops: readonly (TripSite | TripSiteDraft | TripEvent | TripEventDraft)[]
   routes?: readonly (NonNullable<TripMap["routes"]>[number] | TripRouteDraft)[]
 }
 
@@ -34,19 +35,19 @@ export function boardEntriesForLane<TMap extends TripMap | TripMapInput>(
   map: TMap,
   routeId: string,
 ): BoardEntry<
-  TMap["sites"][number],
-  NonNullable<TMap["events"]>[number],
+  Extract<TMap["stops"][number], { kind: "site" }>,
+  Extract<TMap["stops"][number], { kind: "event" }>,
   NonNullable<TMap["routes"]>[number]
 >[] {
-  type SiteT = TMap["sites"][number]
-  type EventT = NonNullable<TMap["events"]>[number]
+  type SiteT = Extract<TMap["stops"][number], { kind: "site" }>
+  type EventT = Extract<TMap["stops"][number], { kind: "event" }>
   type RouteT = NonNullable<TMap["routes"]>[number]
 
   const entries: BoardEntry<SiteT, EventT, RouteT>[] = [
-    ...map.sites
+    ...mapSites<TMap["stops"][number]>(map)
       .filter((s) => siteRoute(s) === routeId)
       .map((site) => ({ kind: "site" as const, mile: site.mile, site })),
-    ...(map.events ?? [])
+    ...mapEvents<TMap["stops"][number]>(map)
       .filter((e) => eventTrigger(e) === "mile" && e.mile !== undefined && siteRoute(e) === routeId)
       .map((event) => ({ kind: "event" as const, mile: event.mile!, event })),
     ...(map.routes ?? [])
@@ -96,7 +97,7 @@ export function gapInsertInfo(
   const high = Math.max(prevMile, nextMile)
   const midpoint = roundMile((low + high) / 2)
 
-  const routeSites = map.sites.filter((s) => siteRoute(s) === routeId)
+  const routeSites = mapSites(map).filter((s) => siteRoute(s) === routeId)
   const fitsAt = (candidate: number) =>
     routeSites.every((s) => Math.abs(s.mile - candidate) >= MIN_SITE_SPACING_MILES - 1e-9)
 
@@ -136,19 +137,5 @@ export function siteSectionPresence(
     ),
     shop: Boolean(site.shop || hasRecords),
     services: hasGas || hasMechanic,
-  }
-}
-
-export type EventSectionPresence = {
-  effect: boolean
-  resolution: boolean
-  beats: boolean
-}
-
-export function eventSectionPresence(event: TripEvent | TripEventDraft): EventSectionPresence {
-  return {
-    effect: Boolean(event.effect),
-    resolution: Boolean(event.resolution && event.resolution.length > 0),
-    beats: Boolean(event.beats && event.beats.length > 0),
   }
 }

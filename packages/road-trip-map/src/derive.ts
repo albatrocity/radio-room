@@ -8,6 +8,7 @@ import {
   type TripSite,
   type TripTuning,
 } from "./schema"
+import { mapSites } from "./stops"
 import { tripKeyIdForDefinition } from "./tripKeyItems"
 
 /** Destination mile tolerance when comparing against the derived route length. */
@@ -318,7 +319,7 @@ export function parkPlan(
 ): ParkPlan {
   const plan: ParkPlan = { mandatoryMs: 0, expectedMs: 0, maxMs: 0 }
   const defaultFor = opts.defaultFor ?? authoringDefaults(map)
-  for (const site of map.sites) {
+  for (const site of mapSites(map)) {
     if (isDestination(site)) continue
     if (opts.afterMile !== undefined && site.mile <= opts.afterMile) continue
     const decision = opts.decisionFor?.(site)
@@ -385,13 +386,15 @@ function authoringDefaults(map: TripMap): (site: TripSite) => SkipDefault {
   const gasStops = new Map(fuelPlan(map).gasStops.map((stop) => [stop.siteId, stop]))
   return (site) => {
     const gas = gasStops.get(site.id)
-    return gas ? effectiveSkipDefault(map, site, gas.gallonsOnArrival) : resolveSiteSettings(map, site).skipDefault
+    return gas
+      ? effectiveSkipDefault(map, site, gas.gallonsOnArrival)
+      : resolveSiteSettings(map, site).skipDefault
   }
 }
 
 /** Sites ordered by mile (stable for equal miles). */
 export function sortedSites(map: TripMap): TripSite[] {
-  return [...map.sites].sort((a, b) => a.mile - b.mile)
+  return [...mapSites(map)].sort((a, b) => a.mile - b.mile)
 }
 
 /**

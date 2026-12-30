@@ -1,6 +1,5 @@
 import type {
   BookSeries,
-  EventFamily,
   FundsMode,
   IncidentStep,
   PartSlot,
@@ -18,16 +17,15 @@ import {
   keyItemFacts,
   baseGallonsPerMile,
   compileVan,
-  eventRefuels,
-  INCIDENT_PRESETS,
-  isIncidentPresetId,
   INCIDENT_TIMING,
   isOptionalSite,
+  mapSites,
   PART_SLOTS,
   productOf,
   refillGallonsAt,
   routeMiles,
   START_LEG,
+  vanPart,
 } from "@repo/road-trip-map"
 import type { KeyItemSource } from "./flow/events"
 import type { JunctionPhase, LayerPhase, SitePhase, VotePhase } from "./flow/machines"
@@ -37,7 +35,13 @@ export type { JunctionPhase, LayerPhase, SitePhase, VotePhase } from "./flow/mac
 
 export type TripStatus = "loaded" | "driving" | "arrived" | "late" | "ended" | "stranded"
 
-export type BlockerKind = "parked" | "admin-pause" | "no-session" | "fund" | "incident" | "challenge"
+export type BlockerKind =
+  | "parked"
+  | "admin-pause"
+  | "no-session"
+  | "fund"
+  | "incident"
+  | "challenge"
 
 export type Blocker = {
   id: string
@@ -46,11 +50,12 @@ export type Blocker = {
   /** Wall-clock expiry (D8); expiries keep running while paused. */
   until?: number
   siteId?: string
-  /** Open challenge this hold belongs to (ADR 0274). */
+  /** `challenge`: the open challenge this hold belongs to (ADR 0274), and its event. */
   challengeId?: string
+  eventId?: string
 }
 
-/** A timed speed change (a slow event). Installed parts compile to factors in `currentRates`. */
+/** A speed change while the van crawls through a challenge (ADR 0295). Installed parts compile to factors in `currentRates`. */
 export type SpeedFactor = {
   id: string
   factor: number
@@ -68,21 +73,21 @@ export type VanGrant = {
   id: string
   until: number
   source: string
-  /** Van-tab and immunity-sign copy. */
+  /** Van-tab copy. */
   label?: string
 } & (
   | { effect: "speed"; factor: number }
   | { effect: "economy"; factor: number }
-  | { effect: "immune"; family: "jam" | "flat" | "engine" }
-  | { effect: "headway"; factor: number; durationScale: number }
+  /** Challenges that list this part (short id) treat it as fitted (ADR 0295). */
+  | { effect: "loan-part"; part: string }
   | { effect: "waive-fee" }
 )
 
 export type SkipVotes = { stop: number; skip: number }
 
 /**
- * One room poll's lifecycle (`voteMachine`), for a site exit, a junction, or an
- * event choice. Only `flow/entities/vote.ts` writes it.
+ * One room poll's lifecycle (`voteMachine`), for a site exit, a junction, or a
+ * story poll. Only `flow/entities/vote.ts` writes it.
  */
 export type VoteRuntime = {
   phase: VotePhase
@@ -91,6 +96,8 @@ export type VoteRuntime = {
   optionIds?: string[]
   /** Earliest time to retry opening the poll after a conflict. */
   retryAt?: number
+  /** Story polls: when the vote ends, set when it's asked so a busy room can't push it back. */
+  closesAt?: number
 }
 
 /** A site's runtime (`siteMachine`). `phase` and `vote` change only through the trip flow. */
@@ -142,16 +149,6 @@ export type LayerRuntime = { phase: LayerPhase; at?: number; by?: string }
  * held (`keyMachine`'s `held`). Only `flow/entities/van.ts` writes it.
  */
 export type KeyItemRuntime = { at: number; by: KeyItemSource }
-
-/** A choice step's vote (ADR 0222): open while the step runs, then its winner. */
-export type IncidentChoiceRuntime = {
-  vote: VoteRuntime
-  winner?: string
-  votes?: number[]
-  defaulted?: boolean
-  /** An item ended the hosting slowdown: the event ends once the vote closes. */
-  endAfter?: true
-}
 
 /** Tank level at the last fill, against the ledger's `gallonsUsed` prefix sum (M2). */
 export type FuelFill = {
@@ -208,42 +205,57 @@ export type TripBooks = Partial<Record<BookSeries, Record<string, BookReader>>>
 
 export type IncidentSource = "host" | "scripted" | "fuel"
 
-/** What an incident keeps from its event when it starts (ADR 0228). */
-export type IncidentSnapshot = {
-  name: string
-  icon: string
-  family: EventFamily
-  clearedNarrative?: string
-  /** The event refuels: the tank fills when the incident clears. */
-  refuels: boolean
-}
-
-/** One incident at a time (M4); the rest wait in `incidentQueue`. */
-export type ActiveIncident = IncidentSnapshot & {
+/**
+ * The event holding the incident slot (M4, ADR 0295); the rest wait in
+ * `incidentQueue`. It ends once its stop time has passed and no challenge,
+ * poll, or step on it is open.
+ */
+export type ActiveIncident = {
   /** Unique per trip: `incident-<seq>`. */
   id: string
   /** Event id: a built-in preset id (host, default Out of Gas) or the map event's id. */
   incident: string
   source: IncidentSource
-  /** Resolved when it started (Mechanic ahead, parts installed). */
+  name: string
+  icon: string
+  startedAt: number
+  /** `parkMinutes`: the van stays put until then, and until its polls close. */
+  parks?: true
+  parkUntil?: number
+  /** Steps its outcomes added, in order. They run one at a time. */
   steps: IncidentStep[]
+  /** The step running, or the next to run. */
   step: number
-  stepStartedAt: number
-  /** Timed steps (`slow`, `window`, `wait`) end on their own then (D22). */
+  /** `steps[step]` has started; until then it waits for challenges and polls to close. */
+  running?: true
+  stepStartedAt?: number
+  /** Timed steps (`wait`) end on their own then (D22). */
   stepEndsAt?: number
+  /** A `refuel` step ran or is queued: the tank fills when the event clears. */
+  refuels?: true
+  /** A `depart` outcome or the host is ending it: nothing but an open challenge keeps it. */
+  leaving?: true
   /** The Mechanic the van was towed to; its shop stays open until the incident ends. */
   atSiteId?: string
   /** Where the tow picked the van up, for the "towed 3 mi" log. */
   towFromMile?: number
-  /** The current step's choice vote (a `choice` step, or a slow step hosting one). */
-  choice?: IncidentChoiceRuntime
+  /** Within one transition only: beats are being applied, so nothing may start or end yet. */
+  busy?: true
+  /** With `busy`: lines for the event's opening sign. */
+  notes?: string[]
 }
 
 /**
  * `host` names a built-in preset; `scripted` a map event (`eventId`); `fuel`
  * the map's fuel event or the built-in Out of Gas.
  */
-export type QueuedIncident = { incident: string; source: IncidentSource; eventId?: string }
+export type QueuedIncident = {
+  incident: string
+  source: IncidentSource
+  eventId?: string
+  /** Run the built-in event of that id, even when the map has its own. */
+  builtIn?: true
+}
 
 export type BeatRunTarget = { kind: "site" | "event"; id: string }
 
@@ -266,14 +278,20 @@ export type BeatRun = {
   votes?: Record<string, VoteRuntime>
   /** Stop challenges on this run (`challengeId` → runtime). Dropped when the stop ends. */
   challenges?: Record<string, ChallengeRuntime>
-  /** The incident they belong to; absent for a site or narrative-only event. */
+  /** The incident they belong to; absent for a site or an event that doesn't hold the slot. */
   incidentId?: string
+  /** The event ended with timed beats still to come; its departure beats already ran. */
+  cleared?: true
 }
 
 /** A challenge on a beat run (ADR 0274). */
 export type ChallengeRuntime = {
-  phase: "open" | "solved" | "abandoned"
+  phase: "open" | "solved" | "expired" | "abandoned"
   openedAt: number
+  /** Its time limit; the `expire` threshold for `challengeKey` runs it out. */
+  endsAt?: number
+  /** The van crawls instead of stopping. */
+  crawls?: true
   via?: string
   by?: string
 }
@@ -391,8 +409,8 @@ export type TripLogEvent =
       icon?: string
       source: IncidentSource
       /**
-       * `started` · `noted` (a narrative-only event) · `immune` (a part shrugged
-       * it off) · `resolved` (an item ended it) · `aaa` (a AAA Card paid a fee) ·
+       * `started` · `noted` (an event that held nothing) · `immune` (a part
+       * shrugged it off) · `resolved` (an item ended it) · `aaa` (a AAA Card paid a fee) ·
        * `towed` · `skipped` (host skipped a step) · `cleared` (over).
        */
       step: "started" | "noted" | "immune" | "resolved" | "aaa" | "towed" | "skipped" | "cleared"
@@ -426,7 +444,11 @@ export type TripLogEvent =
       kind: "challenge"
       challengeId: string
       siteId?: string
-      phase: "opened" | "solved" | "abandoned"
+      eventId?: string
+      /** The event's name and icon (ADR 0295). */
+      name?: string
+      icon?: string
+      phase: "opened" | "solved" | "expired" | "abandoned"
       via?: string
       by?: string
     }
@@ -455,7 +477,7 @@ export type StoredTripMap = { map: TripMap; hash: string; loadedAt: number; load
 export function createTripState(stored: StoredTripMap, tripId: string, seed: number): TripState {
   const { map } = stored
   const sites: Record<string, SiteRuntime> = {}
-  for (const site of map.sites) {
+  for (const site of mapSites(map)) {
     sites[site.id] = { phase: isOptionalSite(site) ? "ahead" : "stopping", revealed: false }
   }
   return {
@@ -514,8 +536,6 @@ function liftLegacySite(runtime: LegacySiteRuntime): SiteRuntime {
 
 /** Fill Phase 3, ADR 0220, ADR 0222, ADR 0230, and ADR 0251 fields on a state saved before they existed. */
 export function normalizeTripState(state: TripState): TripState {
-  const incident = state.incident
-  const legacyIncident = incident !== undefined && incident.name === undefined
   const legacySites = Object.values(state.sites).some(
     (runtime) => "pollId" in runtime || "pollOptionIds" in runtime || "pollRetryAt" in runtime,
   )
@@ -529,7 +549,6 @@ export function normalizeTripState(state: TripState): TripState {
     state.junctions &&
     state.keyItems &&
     state.grants &&
-    !legacyIncident &&
     !legacySites
   ) {
     return state
@@ -551,25 +570,6 @@ export function normalizeTripState(state: TripState): TripState {
     incidentSeq: state.incidentSeq ?? 0,
     scriptedFired: state.scriptedFired ?? [],
     beatRuns: state.beatRuns ?? [],
-    ...(legacyIncident ? { incident: { ...legacySnapshot(incident.incident), ...incident } } : {}),
-  }
-}
-
-/** An incident saved before ADR 0228 carried only its preset id. */
-function legacySnapshot(id: string): IncidentSnapshot {
-  if (!isIncidentPresetId(id)) return { name: id, icon: "⚠️", family: "none", refuels: false }
-  const preset = INCIDENT_PRESETS[id]
-  return {
-    name: preset.name,
-    icon: preset.icon,
-    family: preset.family ?? "none",
-    refuels: eventRefuels(preset),
-    ...(() => {
-      const cleared = preset.beats
-        ?.find((b) => b.at === "departure" && b.narrative?.trim())
-        ?.narrative?.trim()
-      return cleared ? { clearedNarrative: cleared } : {}
-    })(),
   }
 }
 
@@ -590,15 +590,44 @@ export function beatRunConditionFacts(
   return beatRunFacts(Object.keys(state.keyItems ?? {}), run?.decisions, run?.challenges)
 }
 
-/** True when this site still has an open challenge hold (ADR 0274). */
-export function siteHasOpenChallenge(state: TripState, siteId: string): boolean {
-  return state.blockers.some((b) => b.kind === "challenge" && b.siteId === siteId)
+export function sameStop(a: BeatRunTarget, b: BeatRunTarget): boolean {
+  return a.kind === b.kind && a.id === b.id
 }
 
-/** Open challenge blockers, optionally for one site. */
-export function openChallengeBlockers(state: TripState, siteId?: string): Blocker[] {
-  return state.blockers.filter(
-    (b) => b.kind === "challenge" && (siteId === undefined || b.siteId === siteId),
+export function findRun(
+  state: Pick<TripState, "beatRuns">,
+  target: BeatRunTarget,
+): BeatRun | undefined {
+  return state.beatRuns.find((run) => sameStop(run.target, target))
+}
+
+/** Id of a challenge's hold, crawl, and `expire` threshold. */
+export function challengeKey(target: BeatRunTarget, challengeId: string): string {
+  return `challenge:${target.kind}:${target.id}:${challengeId}`
+}
+
+export type OpenChallenge = { target: BeatRunTarget; id: string; runtime: ChallengeRuntime }
+
+/**
+ * Open challenges, optionally on one stop (ADR 0274, 0295). Read from the beat
+ * runs, not the blockers: one the van crawls through has no blocker.
+ */
+export function openChallenges(
+  state: Pick<TripState, "beatRuns">,
+  target?: BeatRunTarget,
+): OpenChallenge[] {
+  return state.beatRuns.flatMap((run) =>
+    target && !sameStop(run.target, target)
+      ? []
+      : Object.entries(run.challenges ?? {}).flatMap(([id, runtime]) =>
+          runtime.phase === "open" ? [{ target: run.target, id, runtime }] : [],
+        ),
+  )
+}
+
+export function hasOpenPoll(state: Pick<TripState, "beatRuns">, target: BeatRunTarget): boolean {
+  return Object.values(findRun(state, target)?.votes ?? {}).some(
+    (vote) => vote.phase === "open" || vote.phase === "pending",
   )
 }
 
@@ -608,6 +637,12 @@ export function installedPartIds(state: Pick<TripState, "parts">): string[] {
     const part = state.parts[slot]
     return part ? [part.partId] : []
   })
+}
+
+/** Fitted parts plus loaned ones, for challenges that list them (ADR 0295). */
+export function gearPartIds(state: TripState, now: number): string[] {
+  const loaned = liveGrants(state, now).flatMap((g) => (g.effect === "loan-part" ? [g.part] : []))
+  return Array.from(new Set([...installedPartIds(state), ...loaned])).filter((id) => vanPart(id))
 }
 
 /** `userId`'s level in `series` this trip; 0 when they haven't read it. */
@@ -674,9 +709,10 @@ export function effectiveGpm(state: TripState, now = 0): number {
   return mpg > 0 ? state.baseGpm / mpg : state.baseGpm
 }
 
-/** The incident's current step, if any. */
+/** The incident's step under way, if one has started. */
 export function currentIncidentStep(state: TripState): IncidentStep | undefined {
-  return state.incident ? state.incident.steps[state.incident.step] : undefined
+  const incident = state.incident
+  return incident?.running ? incident.steps[incident.step] : undefined
 }
 
 export function isTowing(state: TripState): boolean {
@@ -702,7 +738,12 @@ export function pendingRefill(state: TripState, gallons: number): TripStoreRefil
   }
   const incident = state.incident
   const step = currentIncidentStep(state)
-  if (incident && step?.kind === "wait" && step.refills && incident.stepEndsAt !== undefined) {
+  if (
+    incident?.stepStartedAt !== undefined &&
+    incident.stepEndsAt !== undefined &&
+    step?.kind === "wait" &&
+    step.refills
+  ) {
     return { fromGallons: gallons, startedAt: incident.stepStartedAt, endsAt: incident.stepEndsAt }
   }
   return undefined

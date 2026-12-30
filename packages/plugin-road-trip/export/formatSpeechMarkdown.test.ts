@@ -4,10 +4,7 @@ import { formatNarrativeBodies } from "./formatSpeechMarkdown"
 describe("formatNarrativeBodies", () => {
   it("leaves narrator prose as paragraphs", () => {
     expect(
-      formatNarrativeBodies([
-        { text: "The van parks." },
-        { text: "The attendant waves you off." },
-      ]),
+      formatNarrativeBodies([{ text: "The van parks." }, { text: "The attendant waves you off." }]),
     ).toBe("The van parks.\n\nThe attendant waves you off.")
   })
 
@@ -19,13 +16,7 @@ describe("formatNarrativeBodies", () => {
           speaker: { name: "Bertie", icon: "🦇" },
         },
       ]),
-    ).toBe(
-      [
-        "> 🦇 **Bertie**",
-        ">",
-        '> Really _hoping_ they play "Hay".',
-      ].join("\n"),
-    )
+    ).toBe(["> 🦇 **Bertie**", ">", '> Really _hoping_ they play "Hay".'].join("\n"))
   })
 
   it("puts an https portrait above the name and leaves the icon off that line", () => {
@@ -52,9 +43,9 @@ describe("formatNarrativeBodies", () => {
   })
 
   it("quotes a speaker who has no portrait", () => {
-    expect(
-      formatNarrativeBodies([{ text: "Sup", speaker: { name: "Big Terry" } }]),
-    ).toBe(["> **Big Terry**", ">", "> Sup"].join("\n"))
+    expect(formatNarrativeBodies([{ text: "Sup", speaker: { name: "Big Terry" } }])).toBe(
+      ["> **Big Terry**", ">", "> Sup"].join("\n"),
+    )
   })
 
   it("prints the fire time beside the name and before narrator prose", () => {

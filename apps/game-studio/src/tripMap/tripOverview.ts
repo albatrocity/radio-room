@@ -1,5 +1,9 @@
 import {
-  EVENT_FAMILY_LABELS,
+  FUND_PURPOSE_LABELS,
+  chargeWaivable,
+  mapEvents,
+  mapSites,
+  VAN_PARTS,
   USER_EFFECT_CATALOG,
   userEffectStacks,
   compareBeatAt,
@@ -14,9 +18,8 @@ import {
   siteRoute,
   tripKeyItemDefinitionId,
   tripMapItemShortId,
-  type EventBeat,
-  type EventResolution,
-  type SiteBeat,
+  type StoryBeat,
+  type ChallengeResult,
   type StoryBeatAt,
   type TripCharacter,
   type TripEvent,
@@ -27,6 +30,7 @@ import {
   type TripSite,
 } from "@repo/road-trip-map"
 import { DEFAULT_PHYSICAL_MEDIA_OFFER_COUNT } from "@repo/types"
+import { downloadText } from "./downloadText"
 import { trackLayout, type TrackRow } from "./branchesDraft"
 import { boardEntriesForLane, rejoinMileForRow, segmentHeightPx } from "./tripBoardModel"
 import {
@@ -136,15 +140,12 @@ function keyDisplayName(map: TripMap, keyId: string): string {
 }
 
 function siteDisplayName(map: TripMap, siteId: string): string {
-  const site = map.sites.find((s) => s.id === siteId)
+  const site = mapSites(map).find((s) => s.id === siteId)
   return site ? `${site.icon} ${site.name}` : siteId
 }
 
 function pollOptionDisplay(map: TripMap, pollId: string, optionId: string): string {
-  const beats = [
-    ...(map.sites ?? []).flatMap((site) => site.beats ?? []),
-    ...(map.events ?? []).flatMap((event) => event.beats ?? []),
-  ]
+  const beats = map.stops.flatMap((stop): readonly StoryBeat[] => stop.beats ?? [])
   for (const beat of beats) {
     for (const outcome of beat.outcomes ?? []) {
       if (outcome.kind !== "poll" || outcome.id !== pollId) continue
@@ -153,6 +154,32 @@ function pollOptionDisplay(map: TripMap, pollId: string, optionId: string): stri
     }
   }
   return `${pollId}=${optionId}`
+}
+
+/** A line and outcomes nested under a poll answer or a challenge result (ADR 0295). */
+function resultHtml(
+  map: TripMap,
+  label: string,
+  result: Pick<ChallengeResult, "narrative" | "outcomes"> | undefined,
+  dir: ItemDirectory,
+): string {
+  if (!result?.narrative && !result?.outcomes?.length) return ""
+  const narrative = result.narrative ? `<div class="prose">"${esc(result.narrative)}"</div>` : ""
+  const outcomes = result.outcomes?.length
+    ? `<ul>${result.outcomes.map((o) => `<li>${describeOutcomeHtml(map, o, dir)}</li>`).join("")}</ul>`
+    : ""
+  return `<li><strong>${esc(label)}</strong>${narrative}${outcomes}</li>`
+}
+
+function listHtml(items: readonly string[]): string {
+  const body = items.filter(Boolean).join("")
+  return body ? `<ul>${body}</ul>` : ""
+}
+
+/** "(tow 300 coins, wait 2 min)", or nothing when every value is the default. */
+function bitsHtml(bits: readonly (string | null)[]): string {
+  const known = bits.filter((bit) => bit !== null)
+  return known.length > 0 ? ` (${esc(known.join(", "))})` : ""
 }
 
 function describeOutcomeHtml(
@@ -239,12 +266,9 @@ function describeOutcomeHtml(
         case "economy":
           label = `${named}Fuel ×${outcome.factor} (${mins})`
           break
-        case "immune":
-          label = `${named}Immune to ${EVENT_FAMILY_LABELS[outcome.family ?? "flat"]} (${mins})`
-          break
-        case "headway": {
-          const pct = Math.round((outcome.durationScale ?? 1) * 100)
-          label = `${named}Headway ×${outcome.factor}, ${pct}% as long (${mins})`
+        case "loan-part": {
+          const part = VAN_PARTS.find((p) => roadTripItemId(p.shortId) === outcome.part)
+          label = `${named}Loan of ${part ? `${part.emoji} ${part.name}` : (outcome.part ?? "a part")} (${mins})`
           break
         }
         case "waive-fee":
@@ -264,7 +288,15 @@ function describeOutcomeHtml(
     }
     case "poll": {
       const options = outcome.options.map((option) => option.label).join(" / ")
-      body = `<span class="outcome-pill">Open poll (${outcome.minutes} min): ${esc(outcome.question)} — ${esc(options)}</span>`
+      const results = outcome.options.map((option) =>
+        resultHtml(
+          map,
+          `${option.label}${option.id === outcome.default ? " (default)" : ""}`,
+          option,
+          dir,
+        ),
+      )
+      body = `<span class="outcome-pill">Open poll (${outcome.minutes} min): ${esc(outcome.question)} — ${esc(options)}</span>${listHtml(results)}`
       break
     }
     case "reveal":
@@ -275,9 +307,51 @@ function describeOutcomeHtml(
       break
     case "challenge": {
       const prompt = outcome.prompt ? ` — ${esc(outcome.prompt)}` : ""
-      body = `<span class="outcome-pill">Challenge ${esc(outcome.id)}${prompt}</span>`
+      const answers = (outcome.resolutions ?? []).flatMap((r) => r.acceptedAnswers ?? [])
+      const gear = (outcome.gear ?? []).map((id) => renderItemChip(roadTripItemId(id), dir))
+      const details = [
+        outcome.pace !== undefined
+          ? `<li>The van crawls at ${Math.round(outcome.pace * 100)}% of its speed</li>`
+          : "",
+        answers.length > 0 ? `<li>Answers: ${esc(answers.join(" / "))}</li>` : "",
+        gear.length > 0 ? `<li>Items that help: ${gear.join(", ")}</li>` : "",
+        outcome.holdUntilMinutes !== undefined
+          ? `<li>Time limit: ${esc(round1(outcome.holdUntilMinutes))} min</li>`
+          : "",
+        resultHtml(map, "When it's solved", outcome.onSolve, dir),
+        resultHtml(map, "If time runs out", outcome.onExpire, dir),
+      ]
+      body = `<span class="outcome-pill">Challenge ${esc(outcome.id)}${prompt}</span>${listHtml(details)}`
       break
     }
+    case "charge": {
+      const cost = outcome.baseCost !== undefined ? `${outcome.baseCost} coins` : "default cost"
+      const provider = outcome.provider ? ` to ${outcome.provider}` : ""
+      const waivable = chargeWaivable(outcome) ? "" : ", an AAA card can't cover it"
+      body = `<span class="outcome-pill">Room pays (${esc(FUND_PURPOSE_LABELS[outcome.purpose])}): ${esc(cost + provider + waivable)}</span>`
+      break
+    }
+    case "wait": {
+      const note = outcome.status ?? outcome.label
+      body = `<span class="outcome-pill">Wait ${esc(round1(outcome.minutes))} min${note ? ` — ${esc(note)}` : ""}</span>`
+      break
+    }
+    case "tow":
+      body = `<span class="outcome-pill">Tow to the next Mechanic${bitsHtml([
+        outcome.towCost !== undefined ? `tow ${outcome.towCost} coins` : null,
+        outcome.towWaitMinutes !== undefined ? `wait ${round1(outcome.towWaitMinutes)} min` : null,
+        outcome.repairCost !== undefined ? `repair ${outcome.repairCost} coins` : null,
+        outcome.repairMinutes !== undefined ? `repair ${round1(outcome.repairMinutes)} min` : null,
+      ])}</span>`
+      break
+    case "refuel":
+      body = `<span class="outcome-pill">Fuel truck${bitsHtml([
+        outcome.fee !== undefined ? `fee ${outcome.fee} coins` : null,
+        outcome.pricePerGallon !== undefined ? `${outcome.pricePerGallon} coins/gal` : null,
+        outcome.waitMinutes !== undefined ? `wait ${round1(outcome.waitMinutes)} min` : null,
+        outcome.status ? `status: ${outcome.status}` : null,
+      ])}</span>`
+      break
     case "enqueue":
       body = `<span class="outcome-pill">Queue ${esc(outcome.track.title)} — ${esc(outcome.track.artist)} (${outcome.at})</span>`
       break
@@ -349,7 +423,7 @@ function renderBeatNarrative(narrative: string | undefined, speaker: TripCharact
  */
 function renderStoryBeats(
   map: TripMap,
-  beats: readonly (SiteBeat | EventBeat)[] | undefined,
+  beats: readonly StoryBeat[] | undefined,
   mode: BeatMode,
   dir: ItemDirectory,
 ): string {
@@ -399,7 +473,7 @@ function renderEventTrigger(map: TripMap, event: TripEvent): string {
   const keyName = (id: string) => keyDisplayName(map, id)
   const lines: string[] = []
   if (eventTrigger(event) === "fuel") {
-    const fuelEvents = (map.events ?? []).filter((e) => eventTrigger(e) === "fuel")
+    const fuelEvents = mapEvents(map).filter((e) => eventTrigger(e) === "fuel")
     const order = fuelEvents.findIndex((e) => e.id === event.id)
     const chain =
       fuelEvents.length > 1
@@ -420,7 +494,7 @@ function renderEventTrigger(map: TripMap, event: TripEvent): string {
     const otherwise =
       eventTrigger(event) === "fuel"
         ? "Otherwise the next out-of-fuel event (or the built-in Out of Gas) runs instead."
-        : "Otherwise it is skipped entirely when the van passes: no story, effect, or resolution."
+        : "Otherwise it is skipped entirely when the van passes."
     lines.push(
       `<div>${conditionChip(describeCondition(event.when, keyName), "only if")} <span class="cond-note">${esc(otherwise)}</span></div>`,
     )
@@ -560,7 +634,7 @@ function renderRouteDiagram(
     )
 
     const rowMarkers: DiagramMarker[] = [
-      ...map.sites
+      ...mapSites(map)
         .filter((s) => siteRoute(s) === row.route)
         .map((s) => {
           const arrivalMs = arrivals.get(s.id)
@@ -576,7 +650,7 @@ function renderRouteDiagram(
             ...(arrivalMs !== undefined ? { arrivalText: formatArrivalMinutes(arrivalMs) } : {}),
           }
         }),
-      ...(map.events ?? [])
+      ...mapEvents(map)
         .filter((e) => eventTrigger(e) === "mile" && e.mile !== undefined && siteRoute(e) === row.route)
         .map((e) => ({
           kind: "event" as const,
@@ -770,8 +844,8 @@ function renderFlowSection(outline: TripFlowOutline, dir: ItemDirectory): string
     const items = outline.challenges
       .map(
         (challenge) => `<div class="flow-item">
-          <div class="flow-title">🧩 ${esc(challenge.site)} · challenge</div>
-          <div class="muted">Holds the van until the room solves ${esc(challenge.prompt ?? challenge.id)}.</div>
+          <div class="flow-title">🧩 ${esc(challenge.stop)} · challenge</div>
+          <div class="muted">${challenge.crawls ? "Slows" : "Holds"} the van until the room solves ${esc(challenge.prompt ?? challenge.id)}.</div>
         </div>`,
       )
       .join("\n")
@@ -986,66 +1060,6 @@ function renderSiteCard(
   return `<article id="site-${esc(site.id)}" class="card site-card${gatedClass}" data-mile="${site.mile}">${parts.join("\n")}</article>`
 }
 
-function renderResolutionStep(
-  map: TripMap,
-  step: EventResolution,
-  dir: ItemDirectory,
-): string {
-  switch (step.kind) {
-    case "item": {
-      const items = step.items
-        ? step.items.map((id) => renderItemChip(id, dir)).join(", ")
-        : esc("family consumables")
-      const win = step.windowMinutes ? ` (${round1(step.windowMinutes)} min window)` : ""
-      const label = step.label ? ` — ${step.label}` : ""
-      return `<li><strong>Item:</strong> ${items}${esc(win)}${esc(label)}</li>`
-    }
-    case "fund": {
-      const cost = step.baseCost !== undefined ? `${step.baseCost} coins` : "default cost"
-      const provider = step.provider ? ` via ${step.provider}` : ""
-      const waivable = step.waivable === false ? " (not waivable)" : ""
-      return `<li><strong>Fund (${esc(step.purpose)}):</strong> ${esc(cost)}${esc(provider)}${esc(waivable)}</li>`
-    }
-    case "wait": {
-      const label = step.label ? ` — ${step.label}` : ""
-      const status = step.status ? ` [status: ${step.status}]` : ""
-      return `<li><strong>Wait ${round1(step.minutes)} min</strong>${esc(label)}${esc(status)}</li>`
-    }
-    case "tow": {
-      const bits = [
-        step.towCost !== undefined ? `tow ${step.towCost} coins` : null,
-        step.towWaitMinutes !== undefined ? `wait ${round1(step.towWaitMinutes)} min` : null,
-        step.repairCost !== undefined ? `repair ${step.repairCost} coins` : null,
-        step.repairMinutes !== undefined ? `repair ${round1(step.repairMinutes)} min` : null,
-      ].filter(Boolean)
-      return `<li><strong>Tow to nearest Mechanic</strong>${bits.length > 0 ? ` (${esc(bits.join(", "))})` : ""}</li>`
-    }
-    case "refuel": {
-      const bits = [
-        step.fee !== undefined ? `fee ${step.fee} coins` : null,
-        step.pricePerGallon !== undefined ? `${step.pricePerGallon} coins/gal` : null,
-        step.waitMinutes !== undefined ? `wait ${round1(step.waitMinutes)} min` : null,
-        step.status ? `status: ${step.status}` : null,
-      ].filter(Boolean)
-      return `<li><strong>Fuel delivery</strong>${bits.length > 0 ? ` (${esc(bits.join(", "))})` : ""}</li>`
-    }
-    case "choice": {
-      const opts = step.options
-        .map((opt) => {
-          const isDefault = opt.id === step.default ? " (default)" : ""
-          const narr = opt.narrative ? `<div class="prose">"${esc(opt.narrative)}"</div>` : ""
-          const outs =
-            opt.outcomes.length > 0
-              ? `<ul>${opt.outcomes.map((o) => `<li>${describeOutcomeHtml(map, o, dir)}</li>`).join("")}</ul>`
-              : ""
-          return `<li><strong>${esc(opt.label)}</strong>${esc(isDefault)}${narr}${outs}</li>`
-        })
-        .join("")
-      return `<li><strong>Choice poll:</strong> "${esc(step.question)}"${step.seconds ? ` (${step.seconds}s)` : ""}<ul>${opts}</ul></li>`
-    }
-  }
-}
-
 function renderEventCard(
   map: TripMap,
   event: TripEvent,
@@ -1060,12 +1074,9 @@ function renderEventCard(
     badges.push(routeDisplayName(map, siteRoute(event)))
   }
   if (event.when) badges.push("🔑 Key-gated")
-  if (event.family && event.family !== "none") badges.push(`Family: ${event.family}`)
-  if (event.effect) {
-    if (event.effect.kind === "stop") badges.push("Effect: stop")
-    else badges.push(`Effect: slow ×${event.effect.factor}${event.durationMinutes ? ` (${round1(event.durationMinutes)} min)` : ""}`)
-  } else {
-    badges.push("Effect: narrative only")
+  if (event.parkMinutes !== undefined) {
+    const status = event.parkedStatus ? `: ${event.parkedStatus}` : ""
+    badges.push(`Stops ${round1(event.parkMinutes)} min${status}`)
   }
 
   const parts: string[] = []
@@ -1077,11 +1088,6 @@ function renderEventCard(
   parts.push(renderEventTrigger(map, event))
   const eventStory = renderStoryBeats(map, event.beats, "event", dir)
   if (eventStory) parts.push(eventStory)
-  if (event.resolution && event.resolution.length > 0) {
-    const items = event.resolution.map((step) => renderResolutionStep(map, step, dir)).join("")
-    parts.push(`<div class="sub"><h5>Resolution</h5><ol>${items}</ol></div>`)
-  }
-
   const mileAttr = event.mile !== undefined ? ` data-mile="${event.mile}"` : ""
   const gatedClass = event.layer ? " card-gated" : ""
   return `<article id="event-${esc(event.id)}" class="card event-card${gatedClass}"${mileAttr}>${parts.join("\n")}</article>`
@@ -1279,7 +1285,7 @@ function renderRoadsSection(
     </div>`
   })
 
-  const fuelEvents = (map.events ?? []).filter((e) => eventTrigger(e) === "fuel")
+  const fuelEvents = mapEvents(map).filter((e) => eventTrigger(e) === "fuel")
   const fuelSection =
     fuelEvents.length > 0
       ? `<div class="road-group">
@@ -1950,13 +1956,5 @@ export function renderTripOverviewHtml(
 }
 
 export function downloadTripOverview(filename: string, html: string): void {
-  const blob = new Blob([html], { type: "text/html;charset=utf-8" })
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement("a")
-  link.href = url
-  link.download = filename
-  document.body.appendChild(link)
-  link.click()
-  link.remove()
-  URL.revokeObjectURL(url)
+  downloadText(filename, html, "text/html")
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest"
-import { SAMPLE_BRANCH_MAP, type TripMapInput } from "@repo/road-trip-map"
+import { mapSites, SAMPLE_BRANCH_MAP, type TripMapInput } from "@repo/road-trip-map"
 import { routeItemUse } from "../items"
 import { contextFor } from "./commit"
 import { dispatch } from "./flow"
@@ -67,7 +67,7 @@ describe("layers (ADR 0222)", () => {
   it("departure beat unlocks when the van leaves, and not while it is still parked", () => {
     const sim = start(
       branchMap((map) => {
-        const welcome = map.sites[0]!
+        const welcome = mapSites(map)[0]!
         welcome.beats = [{ at: "departure", outcomes: [{ kind: "unlock", layer: "local-tips" }] }]
       }),
     )
@@ -85,7 +85,7 @@ describe("layers (ADR 0222)", () => {
     const sim = start(
       branchMap((map) => {
         map.characters = [{ id: "clerk", name: "Record Clerk", icon: "🎧" }]
-        map.sites[0]!.beats = [
+        mapSites(map)[0]!.beats = [
           {
             at: "arrival",
             narrative: "Dusty bins tonight.",
@@ -141,7 +141,7 @@ describe("layers (ADR 0222)", () => {
             imageUrl: "https://cdn.example/clerk.png",
           },
         ]
-        map.sites[0]!.beats = [
+        mapSites(map)[0]!.beats = [
           { at: "departure", narrative: "Come back with jazz.", speaker: "clerk" },
         ]
       }),
@@ -169,7 +169,7 @@ describe("layers (ADR 0222)", () => {
   it("posts the departure narrative on leave, before the departure unlock sign", () => {
     const sim = start(
       branchMap((map) => {
-        const welcome = map.sites[0]!
+        const welcome = mapSites(map)[0]!
         welcome.beats = [
           { at: "arrival", narrative: "The clerk waves hello." },
           {
@@ -205,8 +205,14 @@ describe("layers (ADR 0222)", () => {
   it("the store sends the departure narrative only once the van has left", () => {
     const sim = start(
       branchMap((map) => {
-        map.sites[0]!.narrative = "The clerk waves hello."
-        map.sites[0]!.departNarrative = "Before you leave, the clerk leans in close."
+        mapSites(map)[0]!.beats = [
+          ...(mapSites(map)[0]!.beats ?? []).filter((b) => b.at !== "arrival"),
+          { at: "arrival", narrative: "The clerk waves hello." },
+        ]
+        mapSites(map)[0]!.beats = [
+          ...(mapSites(map)[0]!.beats ?? []).filter((b) => b.at !== "departure"),
+          { at: "departure", narrative: "Before you leave, the clerk leans in close." },
+        ]
       }),
     )
     const welcome = () =>
@@ -226,9 +232,15 @@ describe("layers (ADR 0222)", () => {
   it("arriving at the destination posts its visit narrative only", () => {
     const sim = start(
       branchMap((map) => {
-        const destination = map.sites.find((s) => s.role === "destination")!
-        destination.narrative = "Made it."
-        destination.departNarrative = "Never posted."
+        const destination = mapSites(map).find((s) => s.role === "destination")!
+        destination.beats = [
+          ...(destination.beats ?? []).filter((b) => b.at !== "arrival"),
+          { at: "arrival", narrative: "Made it." },
+        ]
+        destination.beats = [
+          ...(destination.beats ?? []).filter((b) => b.at !== "departure"),
+          { at: "departure", narrative: "Never posted." },
+        ]
       }),
     )
     runToEnd(sim)
@@ -242,7 +254,10 @@ describe("layers (ADR 0222)", () => {
   it("ending the trip while parked posts no departure narrative", () => {
     const sim = start(
       branchMap((map) => {
-        map.sites[0]!.departNarrative = "Before you leave, the clerk leans in close."
+        mapSites(map)[0]!.beats = [
+          ...(mapSites(map)[0]!.beats ?? []).filter((b) => b.at !== "departure"),
+          { at: "departure", narrative: "Before you leave, the clerk leans in close." },
+        ]
       }),
     )
     stepUntil(sim, () => sim.state.sites["welcome-center"]?.phase === "parked")
@@ -259,7 +274,7 @@ describe("layers (ADR 0222)", () => {
     const leave = "https://cdn.listeningroom.club/assets/maps/sounds/leave.mp3"
     const sim = start(
       branchMap((map) => {
-        map.sites[0]!.narrativeSounds = [{ trigger: "departure", url: leave }]
+        mapSites(map)[0]!.narrativeSounds = [{ trigger: "departure", url: leave }]
       }),
     )
     stepUntil(sim, () => sim.state.sites["welcome-center"]?.phase === "parked")
@@ -269,7 +284,7 @@ describe("layers (ADR 0222)", () => {
 
     const parked = start(
       branchMap((map) => {
-        map.sites[0]!.narrativeSounds = [{ trigger: "departure", url: leave }]
+        mapSites(map)[0]!.narrativeSounds = [{ trigger: "departure", url: leave }]
       }),
     )
     stepUntil(parked, () => parked.state.sites["welcome-center"]?.phase === "parked")
@@ -283,7 +298,7 @@ describe("layers (ADR 0222)", () => {
   it("ending the trip while parked does not apply departure beats", () => {
     const sim = start(
       branchMap((map) => {
-        const welcome = map.sites[0]!
+        const welcome = mapSites(map)[0]!
         welcome.beats = [{ at: "departure", outcomes: [{ kind: "unlock", layer: "local-tips" }] }]
       }),
     )
@@ -295,7 +310,7 @@ describe("layers (ADR 0222)", () => {
   })
 
   it("locked content never shows, polls, or fires", () => {
-    const sim = start(branchMap((map) => delete map.sites[0]!.beats))
+    const sim = start(branchMap((map) => delete mapSites(map)[0]!.beats))
     const seen = new Set<string>()
     stepUntil(sim, () => {
       storeSites(sim).forEach((id) => seen.add(id))
@@ -308,7 +323,7 @@ describe("layers (ADR 0222)", () => {
   })
 
   it("unlocking after the van passed layer content marks it missed, firing nothing", () => {
-    const sim = start(branchMap((map) => delete map.sites[0]!.beats))
+    const sim = start(branchMap((map) => delete mapSites(map)[0]!.beats))
     stepUntil(sim, () => sim.mile() >= 11)
     expect(sim.apply(openTripMap(LOCAL_MAP, ADA))).toBe(true)
     expect(sim.state.sites["hidden-falls"]!.phase).toBe("bypassed")
@@ -323,7 +338,7 @@ describe("layers (ADR 0222)", () => {
 describe("trip maps (ADR 0227)", () => {
   it("one use unlocks every opted-in locked layer, and a second use is refused", () => {
     const map = branchMap((m) => {
-      delete m.sites[0]!.onVisit
+      delete mapSites(m)[0]!.beats
       m.layers!.push({ id: "more-tips", name: "More tips", icon: "📍", maps: ["local"] })
       m.layers!.push({ id: "elsewhere", name: "Elsewhere", icon: "🧭" })
     })
@@ -358,7 +373,7 @@ describe("trip maps (ADR 0227)", () => {
   })
 
   it("opens a layer whose unlocking site the van passed: stops ahead appear, stops behind are missed", () => {
-    const sim = start(branchMap((m) => delete m.sites[0]!.beats))
+    const sim = start(branchMap((m) => delete mapSites(m)[0]!.beats))
     sim.votes["gas-stop"] = { stop: 2, skip: 0 }
     stepUntil(sim, () => sim.state.sites["gas-stop"]?.phase === "parked")
     expect(sim.state.sites["gas-stop"]!.phase).toBe("parked")
@@ -399,12 +414,13 @@ describe("trip guide and layer locks (ADR 0222)", () => {
   it("locking cancels an open vote on the layer's content; a decided stop still parks", () => {
     const lockAt = (mile: number) =>
       branchMap((map) => {
-        map.events!.push({
+        map.stops.push({
+          kind: "event",
           id: "closed-sign",
           name: "Closed sign",
           icon: "🚫",
           mile,
-          outcomes: [{ kind: "lock", layer: "local-tips" }],
+          beats: [{ at: "arrival", outcomes: [{ kind: "lock", layer: "local-tips" }] }],
         })
       })
     const open = start(lockAt(7))
@@ -514,7 +530,8 @@ describe("routes and junctions (ADR 0222)", () => {
     const away = start(
       branchMap((map) => {
         map.routes![0] = { ...map.routes![0]!, end: { kind: "destination" }, driveMinutes: 6 }
-        map.sites.push({
+        map.stops.push({
+          kind: "site",
           id: "lake",
           name: "Lakeside Stage",
           description: "Plan B.",
@@ -536,14 +553,14 @@ describe("routes and junctions (ADR 0222)", () => {
   it("a tow during an open junction vote settles it from the tally and tows along that path", () => {
     const sim = start(
       branchMap((map) => {
-        map.sites.find((s) => s.id === "overlook")!.services = { mechanic: true }
-        map.events!.push({
+        mapSites(map).find((s) => s.id === "overlook")!.services = { mechanic: true }
+        map.stops.push({
+          kind: "event",
           id: "smoke",
           name: "Engine failure",
           icon: "🔧",
           mile: 13.1,
-          effect: { kind: "stop" },
-          resolution: [{ kind: "tow" }],
+          beats: [{ at: "arrival", outcomes: [{ kind: "tow" }] }],
         })
       }),
     )
@@ -561,7 +578,8 @@ describe("routes and junctions (ADR 0222)", () => {
   it("a tow carries the van across a rejoin", () => {
     const sim = start(
       branchMap((map) => {
-        map.sites.push({
+        map.stops.push({
+          kind: "site",
           id: "garage",
           name: "Hank's Garage",
           description: "Open late.",
@@ -569,14 +587,14 @@ describe("routes and junctions (ADR 0222)", () => {
           mile: 24.5,
           services: { mechanic: true },
         })
-        map.events!.push({
+        map.stops.push({
+          kind: "event",
           id: "smoke",
           name: "Engine failure",
           icon: "🔧",
           mile: 1,
           route: "scenic-byway",
-          effect: { kind: "stop" },
-          resolution: [{ kind: "tow" }],
+          beats: [{ at: "arrival", outcomes: [{ kind: "tow" }] }],
         })
       }),
     )
@@ -588,14 +606,14 @@ describe("routes and junctions (ADR 0222)", () => {
   })
 })
 
-describe("event choices (ADR 0222)", () => {
+describe("event polls (ADR 0295)", () => {
   it("a stop choice holds the van until its vote closes; a tie takes the default", () => {
     const sim = start()
     sim.tallies["junction:scenic-byway"] = [0, 1]
     stepUntil(sim, () => sim.state.incident?.incident === "road-closed")
     expect(sim.current.mph).toBe(0)
-    expect(sim.polls.map((p) => p.target.kind)).toEqual(["choice"])
-    const key = `choice:${sim.state.incident!.id}:0`
+    expect(sim.polls.map((p) => p.target.kind)).toEqual(["story"])
+    const key = "story:event:road-closed:detour"
     sim.tallies[key] = [2, 2]
     stepUntil(sim, () => logged(sim, "choice"))
     expect(sim.log.find((e) => e.kind === "choice")).toMatchObject({
@@ -609,7 +627,7 @@ describe("event choices (ADR 0222)", () => {
     const sim = start()
     sim.tallies["junction:scenic-byway"] = [0, 1]
     stepUntil(sim, () => sim.state.incident?.incident === "road-closed")
-    sim.tallies[`choice:${sim.state.incident!.id}:0`] = [3, 0]
+    sim.tallies["story:event:road-closed:detour"] = [3, 0]
     expect(sim.apply(skipIncidentStep)).toBe(true)
     expect(sim.log.find((e) => e.kind === "choice")).toMatchObject({
       winner: "detour",
@@ -621,25 +639,31 @@ describe("event choices (ADR 0222)", () => {
     expect(sim.state.path.map((l) => l.route)).toEqual(["main", "detour", "main"])
   })
 
-  it("a slowdown hosting a choice crawls until both its time and the vote are done", () => {
+  it("a crawl ends on its own time while the event waits for its vote", () => {
     const sim = start(
       branchMap((map) => {
-        map.events!.push({
+        map.stops.push({
+          kind: "event",
           id: "parade",
           name: "Parade",
           icon: "🎉",
           mile: 5,
-          effect: { kind: "slow", factor: 0.5 },
-          durationMinutes: 0.25,
-          resolution: [
+          beats: [
             {
-              kind: "choice",
-              question: "Join the parade?",
-              seconds: 40,
-              default: "no",
-              options: [
-                { id: "yes", label: "Join in", outcomes: [] },
-                { id: "no", label: "Wave", outcomes: [] },
+              at: "arrival",
+              outcomes: [
+                {
+                  kind: "poll",
+                  id: "ask",
+                  question: "Join the parade?",
+                  minutes: 2 / 3,
+                  default: "no",
+                  options: [
+                    { id: "yes", label: "Join in" },
+                    { id: "no", label: "Wave" },
+                  ],
+                },
+                { kind: "challenge", id: "crowd", pace: 0.5, holdUntilMinutes: 0.25 },
               ],
             },
           ],
@@ -649,10 +673,11 @@ describe("event choices (ADR 0222)", () => {
     stepUntil(sim, () => sim.state.incident?.incident === "parade")
     expect(sim.polls[0]?.presentation?.body).toBe("Join the parade?")
     const started = sim.now
-    sim.runUntil(started + 20_000)
-    // The slowdown's 15 s are up, but the vote is still open: still crawling.
-    expect(sim.state.incident?.incident).toBe("parade")
     expect(sim.current.mph).toBe(30)
+    sim.runUntil(started + 20_000)
+    // The crawl's 15 s are up, but the vote is still open: the event keeps the slot.
+    expect(sim.state.incident?.incident).toBe("parade")
+    expect(sim.current.mph).toBe(60)
     stepUntil(sim, () => !sim.state.incident)
     expect(sim.now).toBeGreaterThanOrEqual(started + 40_000)
     expect(logged(sim, "choice")).toBe(true)
@@ -661,20 +686,27 @@ describe("event choices (ADR 0222)", () => {
   it("a narrative-only choice keeps the van driving but holds the incident slot", () => {
     const sim = start(
       branchMap((map) => {
-        map.events!.push({
+        map.stops.push({
+          kind: "event",
           id: "hitch",
           name: "Hitchhiker",
           icon: "👍",
           mile: 5,
-          resolution: [
+          beats: [
             {
-              kind: "choice",
-              question: "Pick them up?",
-              seconds: 30,
-              default: "no",
-              options: [
-                { id: "yes", label: "Sure", outcomes: [] },
-                { id: "no", label: "Not today", outcomes: [] },
+              at: "arrival",
+              outcomes: [
+                {
+                  kind: "poll",
+                  id: "ask",
+                  question: "Pick them up?",
+                  minutes: 0.5,
+                  default: "no",
+                  options: [
+                    { id: "yes", label: "Sure" },
+                    { id: "no", label: "Not today" },
+                  ],
+                },
               ],
             },
           ],
@@ -755,7 +787,7 @@ describe("key items and conditions (ADR 0230)", () => {
   it("leaving Hidden Falls puts the key in the van: depart narrative, found narrative, Back on the road", () => {
     const sim = start(
       branchMap((map) => {
-        const falls = map.sites.find((s) => s.id === "hidden-falls")!
+        const falls = mapSites(map).find((s) => s.id === "hidden-falls")!
         falls.beats = [
           {
             at: "departure",
@@ -830,7 +862,7 @@ describe("key items and conditions (ADR 0230)", () => {
   it("give-item to everyone calls giveItem once per online traveler; random calls it once", () => {
     const everyone = start(
       branchMap((map) => {
-        map.sites
+        mapSites(map)
           .find((s) => s.id === "welcome-center")!
           .beats!.push({
             at: "arrival",
@@ -856,7 +888,7 @@ describe("key items and conditions (ADR 0230)", () => {
 
     const random = start(
       branchMap((map) => {
-        map.sites
+        mapSites(map)
           .find((s) => s.id === "welcome-center")!
           .beats!.push({
             at: "arrival",
@@ -880,7 +912,7 @@ describe("key items and conditions (ADR 0230)", () => {
   it("give-coin credits wallets for everyone online or one random traveler (ADR 0255)", () => {
     const everyone = start(
       branchMap((map) => {
-        map.sites
+        mapSites(map)
           .find((s) => s.id === "welcome-center")!
           .beats!.push({
             at: "arrival",
@@ -909,7 +941,7 @@ describe("key items and conditions (ADR 0230)", () => {
 
     const random = start(
       branchMap((map) => {
-        map.sites
+        mapSites(map)
           .find((s) => s.id === "welcome-center")!
           .beats!.push({
             at: "arrival",
@@ -929,7 +961,9 @@ describe("key items and conditions (ADR 0230)", () => {
   it("take-key removes the key from the van", () => {
     const sim = start(
       branchMap((map) => {
-        map.sites.find((s) => s.id === "gas-stop")!.onVisit = [{ kind: "take-key", key: PASS }]
+        mapSites(map).find((s) => s.id === "gas-stop")!.beats = [
+          { at: "arrival", outcomes: [{ kind: "take-key", key: PASS }] },
+        ]
       }),
     )
     sim.votes["hidden-falls"] = { stop: 2, skip: 0 }
@@ -957,7 +991,7 @@ describe("key items and conditions (ADR 0230)", () => {
   it("checks every when against the trip as the outcome list started (snapshot)", () => {
     const sim = start(
       branchMap((map) => {
-        map.sites.find((s) => s.id === "welcome-center")!.beats = [
+        mapSites(map).find((s) => s.id === "welcome-center")!.beats = [
           {
             at: "arrival",
             outcomes: [
@@ -980,7 +1014,7 @@ describe("key items and conditions (ADR 0230)", () => {
   it("a departure beat when is checked at leave before departure outcomes run", () => {
     const sim = start(
       branchMap((map) => {
-        const falls = map.sites.find((s) => s.id === "hidden-falls")!
+        const falls = mapSites(map).find((s) => s.id === "hidden-falls")!
         falls.beats = [
           { at: "departure", when: { not: { has: PASS } }, narrative: "Back to the van." },
           { at: "departure", when: { has: PASS }, narrative: "Pass already on the visor." },
@@ -1009,13 +1043,13 @@ describe("site story beats (ADR 0245)", () => {
   const MIN = 60_000
   const CD = "encrypted-cd"
 
-  function jarvisMap(): TripMap {
+  function jarvisMap(): TripMapInput {
     return branchMap((map) => {
       map.keyItems = [
         ...(map.keyItems ?? []),
         { id: CD, name: "Encrypted CD", icon: "💿", description: "A scratched disc." },
       ]
-      const site = map.sites.find((s) => s.id === "welcome-center")!
+      const site = mapSites(map).find((s) => s.id === "welcome-center")!
       site.parkMinutes = 5
       site.beats = [
         {
@@ -1153,7 +1187,7 @@ describe("elapsed beat whenAt (ADR 0261)", () => {
         { id: SNACKS, name: "Snacks", icon: "🥨" },
         { id: THANKS, name: "Mike's Appreciation", icon: "🦏" },
       ]
-      const site = map.sites.find((s) => s.id === "welcome-center")!
+      const site = mapSites(map).find((s) => s.id === "welcome-center")!
       site.parkMinutes = 5
       site.beats = [
         {
@@ -1214,8 +1248,11 @@ describe("elapsed beat whenAt (ADR 0261)", () => {
   it("whenAt now does not fire late if the grant happens after the minute", () => {
     const sim = start(
       branchMap((map) => {
-        map.keyItems = [...(map.keyItems ?? []), { id: THANKS, name: "Mike's Appreciation", icon: "🦏" }]
-        const site = map.sites.find((s) => s.id === "welcome-center")!
+        map.keyItems = [
+          ...(map.keyItems ?? []),
+          { id: THANKS, name: "Mike's Appreciation", icon: "🦏" },
+        ]
+        const site = mapSites(map).find((s) => s.id === "welcome-center")!
         site.parkMinutes = 5
         site.beats = [
           {
@@ -1263,7 +1300,7 @@ describe("elapsed story polls keep later beats (ADR 0252)", () => {
   it("a yes vote on a mid-stay poll does not drop the stay on the next step", () => {
     const sim = start(
       branchMap((map) => {
-        const site = map.sites.find((s) => s.id === "welcome-center")!
+        const site = mapSites(map).find((s) => s.id === "welcome-center")!
         site.parkMinutes = 6
         site.beats = [
           {
@@ -1334,7 +1371,7 @@ describe("elapsed story polls keep later beats (ADR 0252)", () => {
           ...(map.keyItems ?? []),
           { id: "encrypted-cd", name: "Encrypted CD", icon: "💽" },
         ]
-        const site = map.sites.find((s) => s.id === "welcome-center")!
+        const site = mapSites(map).find((s) => s.id === "welcome-center")!
         site.parkMinutes = 5
         site.beats = [
           {
@@ -1384,7 +1421,7 @@ describe("depart from a story beat (ADR 0253)", () => {
   it("leaves when the beat fires and skips later elapsed beats", () => {
     const sim = start(
       branchMap((map) => {
-        const site = map.sites.find((s) => s.id === "welcome-center")!
+        const site = mapSites(map).find((s) => s.id === "welcome-center")!
         site.parkMinutes = 5
         site.beats = [
           { at: 1, narrative: "Nothing to stay for.", outcomes: [{ kind: "depart" }] },
@@ -1435,7 +1472,7 @@ describe("story beat polls (ADR 0252)", () => {
 
   function rookieMap(): TripMapInput {
     return branchMap((map) => {
-      const site = map.sites.find((s) => s.id === "welcome-center")!
+      const site = mapSites(map).find((s) => s.id === "welcome-center")!
       site.parkMinutes = 5
       site.beats = [
         { at: "arrival", outcomes: [POLL] },
@@ -1533,7 +1570,7 @@ describe("adjust shop prices from a story beat (ADR 0262)", () => {
   it("scales the parked shop, multiplies a second beat, and clears on leave", () => {
     const sim = start(
       branchMap((map) => {
-        const site = map.sites.find((s) => s.id === "gas-stop")!
+        const site = mapSites(map).find((s) => s.id === "gas-stop")!
         site.parkMinutes = 5
         site.skipPoll = { default: "stop" }
         site.beats = [
@@ -1566,7 +1603,7 @@ describe("adjust shop prices from a story beat (ADR 0262)", () => {
   it("is a no-op when the parked stop has no open shop", () => {
     const sim = start(
       branchMap((map) => {
-        map.sites.find((s) => s.id === "welcome-center")!.parkMinutes = 5
+        mapSites(map).find((s) => s.id === "welcome-center")!.parkMinutes = 5
       }),
     )
     stepUntil(sim, () => sim.state.sites["welcome-center"]?.phase === "parked")
@@ -1589,14 +1626,12 @@ describe("reveal a stop from a story beat (ADR 0259)", () => {
   const MIN = 60_000
 
   function bodies(sim: TripSim): string[] {
-    return sim.effects.flatMap(({ effect }) =>
-      effect.type === "narrate" ? [effect.body] : [],
-    )
+    return sim.effects.flatMap(({ effect }) => (effect.type === "narrate" ? [effect.body] : []))
   }
 
   function snacksMap(edit?: (map: TripMapInput) => void): TripMapInput {
     return branchMap((map) => {
-      const site = map.sites.find((s) => s.id === "welcome-center")!
+      const site = mapSites(map).find((s) => s.id === "welcome-center")!
       site.parkMinutes = 5
       site.beats = [
         {
@@ -1655,9 +1690,7 @@ describe("reveal a stop from a story beat (ADR 0259)", () => {
     })
     expect(
       sim.effects.some(
-        ({ effect }) =>
-          effect.type === "sign" &&
-          effect.title === "Coming up: Gas Stop",
+        ({ effect }) => effect.type === "sign" && effect.title === "Coming up: Gas Stop",
       ),
     ).toBe(true)
   })
@@ -1682,7 +1715,7 @@ describe("reveal a stop from a story beat (ADR 0259)", () => {
   it("revealing a stop off the current path is a no-op", () => {
     const sim = start(
       snacksMap((map) => {
-        const site = map.sites.find((s) => s.id === "welcome-center")!
+        const site = mapSites(map).find((s) => s.id === "welcome-center")!
         const yes = site.beats!.find(
           (beat) =>
             typeof beat.at === "number" &&

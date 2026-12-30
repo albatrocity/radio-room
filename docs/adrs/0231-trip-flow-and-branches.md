@@ -1,7 +1,7 @@
 # 0231. Trip flow and branches: one statechart of small machines; layers, routes, outcomes, choices
 
 **Date:** 2026-10-25
-**Status:** Partially superseded by [0236](0236-trip-defined-maps.md) (decisions 9 `unlockItems` and 14 Local Map)
+**Status:** Partially superseded by [0236](0236-trip-defined-maps.md) (decisions 9 `unlockItems` and 14 Local Map). Amended by [0295](0295-one-stop-list-and-event-challenges.md) (event choices are poll options)
 
 ## Context
 

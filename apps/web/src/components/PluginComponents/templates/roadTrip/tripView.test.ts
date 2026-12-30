@@ -209,6 +209,39 @@ describe("stripReadout", () => {
   })
 })
 
+describe("event challenges (ADR 0295)", () => {
+  const pulledOver = {
+    kind: "incident" as const,
+    label: "",
+    incident: "pulled-over",
+    name: "License and registration?",
+    eventName: "Pulled over",
+    icon: "🚓",
+  }
+
+  it("reads as stopped, never parked, with what the room is asked for", () => {
+    const stopped = trip({
+      van: { anchorAt: NOW, anchorMile: 2, mph: 0 },
+      live: { ...pulledOver, endsAt: NOW + 90_000 },
+    })
+    expect(vanPhase(stopped, 2)).toBe("held")
+    expect(stripReadout(stopped, 2, NOW)).toEqual({
+      status: "🚓 Pulled over",
+      destination: "License and registration?",
+      countdown: "1:30",
+    })
+  })
+
+  it("keeps cruising while the van crawls", () => {
+    const crawling = trip({
+      van: { anchorAt: NOW, anchorMile: 2, mph: 24 },
+      live: { ...pulledOver, moving: true },
+    })
+    expect(vanPhase(crawling, 2)).toBe("cruising")
+    expect(stripReadout(crawling, 2, NOW).destination).toBe("24 mph")
+  })
+})
+
 describe("tripLog", () => {
   it("slots van events between sites by mile, after a site at the same mile", () => {
     const sites: TripStoreSite[] = [

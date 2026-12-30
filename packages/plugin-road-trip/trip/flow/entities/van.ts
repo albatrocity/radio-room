@@ -1,4 +1,11 @@
-import { roadTripItemId, vanPart, type PathMap, type TripKeyItem } from "@repo/road-trip-map"
+import {
+  mapEvents,
+  mapSites,
+  roadTripItemId,
+  vanPart,
+  type PathMap,
+  type TripKeyItem,
+} from "@repo/road-trip-map"
 import { applyInstallPart, applyRemovePart } from "../../parts"
 import type { TransitionContext } from "../../helpers"
 import type { VanGrant } from "../../state"
@@ -16,11 +23,9 @@ function vanPartShortId(definitionId: string): string | undefined {
 function outcomeSourceLabel(map: PathMap, by: OutcomeSource): string {
   switch (by.kind) {
     case "site":
-      return map.sites.find((site) => site.id === by.id)?.name ?? "A stop"
+      return mapSites(map).find((site) => site.id === by.id)?.name ?? "A stop"
     case "event":
-      return map.events?.find((event) => event.id === by.id)?.name ?? "Something on the road"
-    case "choice":
-      return map.events?.find((event) => event.id === by.eventId)?.name ?? "The room's choice"
+      return mapEvents(map).find((event) => event.id === by.id)?.name ?? "Something on the road"
     case "item":
       return by.name
     case "host":
@@ -168,19 +173,12 @@ export const vanEffectHandler: FlowHandler = (acc, event, ctx) => {
       if (event.factor === undefined) return acc
       grant = { ...base, effect: "economy", factor: event.factor }
       break
-    case "immune":
-      if (event.family === undefined) return acc
-      grant = { ...base, effect: "immune", family: event.family }
+    case "loan-part": {
+      const part = event.part ? vanPartShortId(event.part) : undefined
+      if (!part) return acc
+      grant = { ...base, effect: "loan-part", part }
       break
-    case "headway":
-      if (event.factor === undefined || event.durationScale === undefined) return acc
-      grant = {
-        ...base,
-        effect: "headway",
-        factor: event.factor,
-        durationScale: event.durationScale,
-      }
-      break
+    }
     case "waive-fee":
       grant = { ...base, effect: "waive-fee" }
       break

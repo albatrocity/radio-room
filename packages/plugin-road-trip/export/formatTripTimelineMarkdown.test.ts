@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { SAMPLE_TRIP_MAP, type TripMapInput } from "@repo/road-trip-map"
+import { mapSites, SAMPLE_TRIP_MAP, type TripMapInput } from "@repo/road-trip-map"
 import { formatTripTimelineMarkdown } from "./formatTripTimelineMarkdown"
 import { MIN, T0, TripSim } from "../trip/testSim"
 import { installPart } from "../trip/incidents"
@@ -9,8 +9,8 @@ import { dispatch } from "../trip/flow"
 /** The Phase 2 sample trip: no Mechanic and no scripted events. */
 function baseline(): TripMapInput {
   const map = structuredClone(SAMPLE_TRIP_MAP)
-  map.sites = map.sites.filter((site) => !site.services?.mechanic)
-  delete map.events
+  map.stops = map.stops.filter((site) => site.kind !== "site" || !site.services?.mechanic)
+  map.stops = [...mapSites(map)]
   return map
 }
 
@@ -90,13 +90,21 @@ describe("formatTripTimelineMarkdown", () => {
   it("follows each visited site with its narrative, in visit order", () => {
     const map = baseline()
     const narrate = (id: string, narrative: string) => {
-      const site = map.sites.find((s) => s.id === id)!
-      site.narrative = narrative
+      const site = mapSites(map).find((s) => s.id === id)!
+      site.beats = [
+        ...(site.beats ?? []).filter((b) => b.at !== "arrival"),
+        { at: "arrival", narrative },
+      ]
     }
     narrate("farmers-market", "Peaches, still warm from the sun.")
     narrate("gas-n-go", "The pump clicks off at an even number.")
     narrate("record-store", "Driven past, so never posted.")
-    map.sites.find((s) => s.id === "gas-n-go")!.departNarrative = "The attendant waves you off."
+    mapSites(map).find((s) => s.id === "gas-n-go")!.beats = [
+      ...(mapSites(map).find((s) => s.id === "gas-n-go")!.beats ?? []).filter(
+        (b) => b.at !== "departure",
+      ),
+      { at: "departure", narrative: "The attendant waves you off." },
+    ]
     const sim = new TripSim(map)
     sim.votes["record-store"] = { stop: 3, skip: 5 }
     sim.apply(depart)
@@ -130,7 +138,7 @@ describe("formatTripTimelineMarkdown", () => {
 
   it("puts elapsed beats that fired between the arrival and departure prose", () => {
     const map = baseline()
-    const gas = map.sites.find((s) => s.id === "gas-n-go")!
+    const gas = mapSites(map).find((s) => s.id === "gas-n-go")!
     gas.beats = [
       { at: "arrival", narrative: "The pump clicks off at an even number." },
       { at: 1, narrative: "The attendant slides a sticker across the counter." },
@@ -175,7 +183,7 @@ describe("formatTripTimelineMarkdown", () => {
         imageUrl: "https://cdn.example/clerk.png",
       },
     ]
-    const gas = map.sites.find((s) => s.id === "gas-n-go")!
+    const gas = mapSites(map).find((s) => s.id === "gas-n-go")!
     gas.beats = [
       { at: "arrival", narrative: "Dusty bins tonight.", speaker: "clerk" },
       { at: "departure", narrative: "The attendant waves you off." },
@@ -205,10 +213,12 @@ describe("formatTripTimelineMarkdown", () => {
 
   it("records a solved challenge and queued track without answers", () => {
     const map = structuredClone(SAMPLE_TRIP_MAP)
-    map.sites = map.sites.filter((site) => !site.services?.mechanic && !site.services?.gas)
-    delete map.events
+    map.stops = map.stops.filter(
+      (site) => site.kind !== "site" || (!site.services?.mechanic && !site.services?.gas),
+    )
+    map.stops = [...mapSites(map)]
     map.route.tanksPerTrip = 0.8
-    const stand = map.sites.find((site) => site.id === "farmers-market")!
+    const stand = mapSites(map).find((site) => site.id === "farmers-market")!
     stand.mandatory = true
     stand.parkMinutes = 2
     stand.beats = [

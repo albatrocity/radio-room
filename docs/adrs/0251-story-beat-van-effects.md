@@ -1,7 +1,7 @@
 # 0251. Timed van effects from story beats (`van-effect`)
 
 **Date:** 2026-12-07
-**Status:** Accepted
+**Status:** Accepted. Amended by [0295](0295-one-stop-list-and-event-challenges.md) (`loan-part` replaces immunity and headway)
 
 ## Context
 

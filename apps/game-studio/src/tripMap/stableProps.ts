@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useRef, useState } from "react"
-import type { TripMapInput } from "@repo/road-trip-map"
+import { mapSites, type TripMapInput } from "@repo/road-trip-map"
 
 /**
  * Render-churn helpers for the trip editor board. Site and event cards are
@@ -20,7 +20,8 @@ export type TripCardDraft = Pick<
 
 /** A `TripCardDraft` whose identity changes only when one of its lists does. */
 export function useCardDraft(draft: TripMapInput): TripCardDraft {
-  const { keyItems, characters, layers, routes, maps, sites } = draft
+  const { keyItems, characters, layers, routes, maps } = draft
+  const sites = mapSites(draft)
   const siteOptions = useMemo(
     () => sites.map((site) => ({ id: site.id, name: site.name, icon: site.icon })),
     [sites],

@@ -7,6 +7,7 @@ import {
   type TripMap,
   type TripSite,
 } from "./schema"
+import { mapEvents, mapSites } from "./stops"
 
 /**
  * Trip geometry (ADR 0222). The only module that reads an authored `site.mile`
@@ -239,16 +240,16 @@ export function linearize(map: TripMap, view: TripView): LinearPath {
   const segments = pathSegments(map, view)
   const last = segments[segments.length - 1]!
   const miles = last.odometerStart + (last.toMile - last.fromMile)
-  const sites: TripSite[] = placeOn(map.sites, segments, view).map(({ item, odometer }) => ({
+  const sites: TripSite[] = placeOn(mapSites(map), segments, view).map(({ item, odometer }) => ({
     ...item,
     mile: odometer,
   }))
   const mileEventsPlaced = placeOn(
-    (map.events ?? []).filter((e) => (e.trigger ?? "mile") === "mile"),
+    mapEvents(map).filter((e) => (e.trigger ?? "mile") === "mile"),
     segments,
     view,
   ).map(({ item, odometer }): TripEvent => ({ ...item, mile: odometer }))
-  const otherEvents = (map.events ?? []).filter(
+  const otherEvents = mapEvents(map).filter(
     (e) => (e.trigger ?? "mile") !== "mile" && isActive(e, view),
   )
   const mainMiles = routeMiles(map.route)
@@ -260,8 +261,7 @@ export function linearize(map: TripMap, view: TripView): LinearPath {
       tanksPerTrip:
         mainMiles > 0 ? (map.route.tanksPerTrip * miles) / mainMiles : map.route.tanksPerTrip,
     },
-    sites,
-    ...(map.events ? { events: [...mileEventsPlaced, ...otherEvents] } : {}),
+    stops: [...sites, ...mileEventsPlaced, ...otherEvents],
   } as PathMap
 
   const forks: PlacedFork[] = []
@@ -298,7 +298,7 @@ export function linearize(map: TripMap, view: TripView): LinearPath {
       const rejoinMile = alt.end.mile
       const bypasses =
         target === parent
-          ? map.sites
+          ? mapSites(map)
               .filter(
                 (site) =>
                   siteRoute(site) === parent &&

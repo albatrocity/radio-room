@@ -2,6 +2,8 @@ import {
   FUND_PURPOSE_LABELS,
   INCIDENT_PRESETS,
   isIncidentPresetId,
+  mapEvents,
+  mapSites,
   tripBook,
   vanPart,
   type TripMap,
@@ -9,7 +11,7 @@ import {
 import type { SimEvent, TripEffect, TripLogEntry, TripState } from "@repo/plugin-road-trip/sim"
 
 function eventLabel(map: TripMap, eventId: string | undefined): string {
-  const event = map.events?.find((e) => e.id === eventId)
+  const event = mapEvents(map).find((e) => e.id === eventId)
   return event ? `${event.icon} ${event.name}` : (eventId ?? "event")
 }
 
@@ -20,7 +22,7 @@ function incidentLabel(entry: { incident: string; name?: string; icon?: string }
 }
 
 function siteName(map: TripMap, siteId: string | undefined): string {
-  return map.sites.find((s) => s.id === siteId)?.name ?? siteId ?? "a site"
+  return mapSites(map).find((s) => s.id === siteId)?.name ?? siteId ?? "a site"
 }
 
 function routeName(map: TripMap, routeId: string | undefined): string {
@@ -39,8 +41,6 @@ export function describeSimEvent(event: SimEvent, map: TripMap, state: TripState
     case "poll-close":
       if (event.target?.kind === "junction")
         return `Junction poll closes: ${routeName(map, event.routeId)}`
-      if (event.target?.kind === "choice")
-        return `Choice poll closes: ${state.incident?.name ?? "event"}`
       if (event.target?.kind === "story") {
         const where =
           event.target.target.kind === "site"
@@ -53,6 +53,12 @@ export function describeSimEvent(event: SimEvent, map: TripMap, state: TripState
       return `Reveal ${siteName(map, event.siteId)}`
     case "vote-due":
     case "skip-poll":
+      if (payload?.pollId) {
+        const where = payload.siteId
+          ? siteName(map, payload.siteId)
+          : eventLabel(map, payload.eventId)
+        return `Story poll tries again: ${where}`
+      }
       return event.routeId
         ? `Junction poll opens: ${routeName(map, event.routeId)}`
         : `Exit poll opens: ${siteName(map, event.siteId)}`
@@ -74,15 +80,17 @@ export function describeSimEvent(event: SimEvent, map: TripMap, state: TripState
     }
     case "incident": {
       const incident = state.incident
-      const step = incident?.steps[incident.step]
+      const step = incident?.running ? incident.steps[incident.step] : undefined
       const name = incident ? `${incident.icon} ${incident.name}` : "Incident"
-      return step ? `${name}: ${step.kind} step ends` : `${name} step ends`
+      return step ? `${name}: ${step.kind} step ends` : `${name}: back on the road`
     }
     case "expire": {
       const blocker = state.blockers.find((b) => b.id === payload?.blockerId)
       if (blocker?.kind === "parked") return `Leave ${siteName(map, blocker.siteId)}`
       if (blocker?.kind === "fund") return "Fund closes"
-      return "Hold ends"
+      return payload?.blockerId?.startsWith("challenge:")
+        ? "Challenge runs out of time"
+        : "Hold ends"
     }
     case "factor": {
       const grant = state.grants.find((g) => g.id === payload?.grantId)
@@ -171,10 +179,12 @@ export function describeLogEntry(entry: TripLogEntry): string {
     case "book-read":
       return `📖 ${entry.name} read ${tripBook(entry.shortId)?.name ?? entry.shortId}${entry.learned ? "" : " (over their head)"}`
     case "challenge": {
-      if (entry.phase === "opened") return `🧩 Challenge opened`
-      if (entry.phase === "abandoned") return `🧩 Host released the challenge`
-      if (entry.via === "host" || entry.by === "host") return `🧩 Challenge marked solved`
-      return `🧩 Challenge solved`
+      const at = entry.name ? `${entry.icon ?? "🧩"} ${entry.name}: ` : "🧩 "
+      if (entry.phase === "opened") return `${at}Challenge opened`
+      if (entry.phase === "expired") return `${at}Challenge ran out of time`
+      if (entry.phase === "abandoned") return `${at}Host released the challenge`
+      if (entry.via === "host" || entry.by === "host") return `${at}Challenge marked solved`
+      return `${at}Challenge solved`
     }
     case "enqueue":
       return `🎵 Queued ${entry.title} — ${entry.artist}`

@@ -13,10 +13,17 @@ import {
   type Transition,
   type TripEffect,
 } from "./helpers"
-import { resolveIncidentFund, startOrQueueIncident, startQueuedIncident } from "./incidents"
 import {
+  leaveEvent,
+  resolveIncidentFund,
+  startOrQueueIncident,
+  startQueuedIncident,
+} from "./incidents"
+import {
+  challengeKey,
   conditionFacts,
   gallonsLeft,
+  openChallenges,
   refillShownAfterFill,
   type Blocker,
   type FuelLevel,
@@ -175,16 +182,21 @@ export function finishPark(siteId?: string): Transition {
   return (state, ctx) => endParkedStay(state, ctx, siteId)
 }
 
-/** Host Leave now / holdUntil failsafe: drop challenge holds, then leave (ADR 0274). */
+/**
+ * Host Leave now: give up the open challenges, then leave (ADR 0274, 0295). A
+ * site the van parked at goes first; otherwise the running event ends.
+ */
 export function abandonChallenges(siteId?: string): Transition {
   return (state, ctx) => {
-    const abandoned = dispatch({ type: "CHALLENGE_ABANDONED", ...(siteId ? { siteId } : {}) })(
-      state,
-      ctx,
-    )
-    const next = abandoned?.next ?? state
-    const left = endParkedStay(next, ctx, siteId)
-    if (!abandoned && !left) return null
+    const parkedId =
+      siteId ?? Object.entries(state.sites).find(([, runtime]) => runtime.phase === "parked")?.[0]
+    // Towed in: the van is at the Mechanic for the event, so the event is what ends.
+    if (!parkedId || state.incident?.atSiteId === parkedId) return leaveEvent(state, ctx)
+    const abandoned = dispatch({
+      type: "CHALLENGE_ABANDONED",
+      target: { kind: "site", id: parkedId },
+    })(state, ctx)
+    const left = endParkedStay(abandoned?.next ?? state, ctx, parkedId)
     if (!left) return abandoned
     return {
       next: left.next,
@@ -195,18 +207,23 @@ export function abandonChallenges(siteId?: string): Transition {
 }
 
 /**
- * Expire a timed blocker. Fund holds aren't expired here: settling a fund
+ * Expire a timed blocker, or run out a challenge's time limit (its
+ * `challengeKey`; one the van crawls through has no blocker). Fund holds aren't expired here: settling a fund
  * needs coin I/O, so the plugin settles it and then applies `resolveFund`.
  */
 export function expireBlocker(blockerId: string): Transition {
   return (state, ctx) => {
+    const timed = openChallenges(state).find(
+      ({ target, id }) => challengeKey(target, id) === blockerId,
+    )
+    if (timed) {
+      if (timed.runtime.endsAt === undefined || timed.runtime.endsAt > ctx.now) return null
+      return dispatch({ type: "CHALLENGE_EXPIRED", target: timed.target, id: timed.id })(state, ctx)
+    }
     const blocker = state.blockers.find((b) => b.id === blockerId)
     if (!blocker || blocker.until === undefined || blocker.until > ctx.now) return null
     if (blocker.kind === "parked") return finishPark(blocker.siteId)(state, ctx)
     if (blocker.kind === "fund") return null
-    if (blocker.kind === "challenge") {
-      return abandonChallenges(blocker.siteId)(state, ctx)
-    }
     return { next: { ...state, blockers: state.blockers.filter((b) => b.id !== blockerId) } }
   }
 }
@@ -388,7 +405,8 @@ export function pourGas(gallons: number, user: { userId: string; name: string })
     const next: TripState = {
       ...state,
       lastFill: { gallons: after, gallonsUsed: ctx.gallonsUsed, ...(shown ? { shown } : {}) },
-      fuelFlags: after > lowLine + 1e-6 ? state.fuelFlags.filter((f) => f !== "low") : state.fuelFlags,
+      fuelFlags:
+        after > lowLine + 1e-6 ? state.fuelFlags.filter((f) => f !== "low") : state.fuelFlags,
     }
     const gal = Math.round(added * 10) / 10
     return {

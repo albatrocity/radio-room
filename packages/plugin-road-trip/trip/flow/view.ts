@@ -1,5 +1,6 @@
 import {
   linearize,
+  mapSites,
   START_LEG,
   type JunctionDecision,
   type LinearPath,
@@ -28,7 +29,7 @@ export function flowView(state: TripState, map: TripMap): TripView {
   }
   const keep = new Set<string>()
   if (map.layers?.length) {
-    for (const site of map.sites) {
+    for (const site of mapSites(map)) {
       if (!site.layer || layersActive.has(site.layer)) continue
       const runtime = state.sites[site.id]
       if (!runtime) continue
@@ -36,8 +37,8 @@ export function flowView(state: TripState, map: TripMap): TripView {
       else if (runtime.phase === "stopping" && runtime.revealed) keep.add(site.id)
     }
     for (const run of state.beatRuns) {
-    if (run.target.kind === "event") keep.add(run.target.id)
-  }
+      if (run.target.kind === "event") keep.add(run.target.id)
+    }
     if (state.incident) keep.add(state.incident.incident)
   }
   return {

@@ -1,7 +1,13 @@
-import { beatWhenAt, conditionHolds, conditionReadsSolved, type StoryBeat } from "@repo/road-trip-map"
+import {
+  beatWhenAt,
+  conditionHolds,
+  conditionReadsSolved,
+  type StoryBeat,
+} from "@repo/road-trip-map"
 import { flow, type FlowAcc } from "./flow/dispatch"
-import { beatNarrate, findSite, postedNarrative, type TransitionContext } from "./helpers"
-import { beatRunConditionFacts, type BeatRun, type BeatRunTarget } from "./state"
+import { beatNarrate, findStop, postedNarrative, type TransitionContext } from "./helpers"
+import { runPending } from "./stay"
+import { beatRunConditionFacts, findRun, sameStop, type BeatRun, type BeatRunTarget } from "./state"
 
 /**
  * Post one armed elapsed beat and apply its outcomes (ADR 0245).
@@ -17,52 +23,40 @@ export function deliverBeat(
   index: number,
 ): FlowAcc | null {
   if (acc.next.status !== "driving") return null
-  const run = acc.next.beatRuns.find(
-    (r) => r.target.kind === target.kind && r.target.id === target.id,
-  )
+  const run = findRun(acc.next, target)
   if (!run || !run.armed.includes(index) || run.fired.includes(index)) return null
   if (target.kind === "site") {
     if (acc.next.sites[target.id]?.phase !== "parked") return null
   } else if (run.incidentId !== undefined && acc.next.incident?.id !== run.incidentId) {
     return null
   }
-  const site = target.kind === "site" ? findSite(ctx.map, target.id) : undefined
-  const event =
-    target.kind === "event" ? ctx.map.events?.find((e) => e.id === target.id) : undefined
-  const beat: StoryBeat | undefined =
-    target.kind === "site" ? site?.beats?.[index] : event?.beats?.[index]
+  const stop = findStop(acc.next, ctx.map, target)
+  const beat: StoryBeat | undefined = stop?.beats?.[index]
   if (!beat || typeof beat.at !== "number") return null
   if (ctx.now < run.startedAt + beat.at * 60_000) return null
-  const fired = [...run.fired, index]
-  const others = acc.next.beatRuns.filter((r) => r !== run)
-  // Later beats may still be waiting on a poll this beat just opened (ADR 0252).
-  const pending =
-    (run.waiting?.some((i) => !fired.includes(i)) ?? false) ||
-    Object.keys(run.votes ?? {}).length > 0
-  const keep = pending || run.armed.some((i) => !fired.includes(i))
-  const marked: BeatRun = { ...run, fired }
+  const marked: BeatRun = { ...run, fired: [...run.fired, index] }
   const withFired: FlowAcc = {
     ...acc,
     next: {
       ...acc.next,
-      beatRuns: keep ? [...others, marked] : others,
+      beatRuns: acc.next.beatRuns.map((r) => (sameStop(r.target, target) ? marked : r)),
     },
   }
   // `whenAt: "now"`: skip quietly when live keys fail (ADR 0261). A beat that
   // reads `{ solved }` is always judged live, so a hint skips once solved (ADR 0274).
   if (
     (beatWhenAt(beat) === "now" || conditionReadsSolved(beat.when)) &&
-    // Judge against the run before it may be dropped above: its decisions and
-    // challenges are the facts this beat reads.
     !conditionHolds(beat.when, beatRunConditionFacts(acc.next, target))
   ) {
-    return withFired
+    return released(withFired, target)
   }
-  const narrative = beatNarrate(beat, site?.icon, ctx.map.characters)
+  const narrative = beatNarrate(beat, stop?.icon, ctx.map.characters)
   const posted =
     target.kind === "site" ? postedNarrative([beat], ctx.map.characters, ctx.now) : undefined
   const recorded =
-    posted && target.kind === "site" ? rememberElapsedNarrative(withFired, target.id, posted) : withFired
+    posted && target.kind === "site"
+      ? rememberElapsedNarrative(withFired, target.id, posted)
+      : withFired
   let next: FlowAcc = {
     ...recorded,
     effects: narrative ? [...recorded.effects, narrative] : recorded.effects,
@@ -74,7 +68,14 @@ export function deliverBeat(
       source: target,
     })
   }
-  return next
+  return released(next, target)
+}
+
+/** A run ends with its stop; an event that doesn't hold the slot has none, so it ends when idle. */
+function released(acc: FlowAcc, target: BeatRunTarget): FlowAcc {
+  const run = findRun(acc.next, target)
+  if (!run || target.kind === "site" || run.incidentId !== undefined || runPending(run)) return acc
+  return { ...acc, next: { ...acc.next, beatRuns: acc.next.beatRuns.filter((r) => r !== run) } }
 }
 
 /** Append one fired elapsed beat to the site recap (ADR 0270). */

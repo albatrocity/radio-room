@@ -1,6 +1,6 @@
 import { Box } from "@chakra-ui/react"
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react"
-import { MAIN_ROUTE_ID, eventTrigger, type TripMapInput } from "@repo/road-trip-map"
+import { mapSites, mapEvents, MAIN_ROUTE_ID, eventTrigger, type TripMapInput } from "@repo/road-trip-map"
 import { routeLabel, trackLayout } from "../../tripMap/branchesDraft"
 import {
   readFocusedSpineAnchors,
@@ -168,7 +168,7 @@ export function TripVerticalMinimap({
   }
 
   const dots = [
-    ...draft.sites
+    ...mapSites(draft)
       .filter((site) => !(site.layer && hiddenLayers.has(site.layer)))
       .map((site) => ({
         key: `site:${site.id}`,
@@ -178,7 +178,7 @@ export function TripVerticalMinimap({
         name: site.name,
         selected: selection?.kind === "site" && selection.id === site.id,
       })),
-    ...(draft.events ?? [])
+    ...mapEvents(draft)
       .filter(
         (event) =>
           eventTrigger(event) === "mile" &&

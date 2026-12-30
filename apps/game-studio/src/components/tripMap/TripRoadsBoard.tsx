@@ -16,13 +16,12 @@ import {
   useStableById,
   useStableValue,
 } from "../../tripMap/stableProps"
-import {
+import { mapSites, mapEvents,
   eventTrigger,
   MAIN_ROUTE_ID,
   resolveSiteSettings,
   skipPollQuestion,
   siteRoute,
-  type IncidentId,
   type SitePreset,
   type TripFlowOutline,
   type TripMap,
@@ -94,8 +93,7 @@ type Props = {
     placement: InsertPlacement,
   ) => string | null
   onInsertSitePreset: (preset: SitePreset, placement: InsertPlacement) => void
-  onInsertBlankEvent: (placement: InsertPlacement) => void
-  onInsertEventPreset: (presetId: IncidentId, placement: InsertPlacement) => void
+  onInsertEvent: (starterId: string, placement: InsertPlacement) => void
   /** Lane expanded on the board, so the diagram can mark that route. */
   onFocusedRouteChange?: (routeId: string) => void
 }
@@ -113,8 +111,7 @@ function GapInsertControl({
   buttonLabel,
   onInsertBlankSite,
   onInsertSitePreset,
-  onInsertBlankEvent,
-  onInsertEventPreset,
+  onInsertEvent,
 }: {
   draft: TripMapInput
   routeId: string
@@ -155,8 +152,7 @@ function GapInsertControl({
                   actions={{
                     onInsertBlankSite,
                     onInsertSitePreset,
-                    onInsertBlankEvent,
-                    onInsertEventPreset,
+                    onInsertEvent,
                   }}
                   onDone={() => setOpen(false)}
                 />
@@ -196,8 +192,7 @@ export function TripRoadsBoard({
   onRemoveRoute,
   onInsertBlankSite,
   onInsertSitePreset,
-  onInsertBlankEvent,
-  onInsertEventPreset,
+  onInsertEvent,
   onFocusedRouteChange,
 }: Props) {
   const [focusedRoute, setFocusedRoute] = useState<string>(MAIN_ROUTE_ID)
@@ -205,7 +200,7 @@ export function TripRoadsBoard({
   const boardRef = useRef<HTMLDivElement>(null)
   const cachedMainHeightRef = useRef<number>(0)
   const cachedForkOffsetsRef = useRef<Record<string, number>>({})
-  const scrolledFocusRef = useRef(MAIN_ROUTE_ID)
+  const scrolledFocusRef = useRef<string>(MAIN_ROUTE_ID)
   // Pixels the main rail was shifted up while a shortcut was focused. Added back
   // to the scroll position when returning, so the fork stays on screen after the
   // board grows to the full main road.
@@ -216,7 +211,7 @@ export function TripRoadsBoard({
   const tuning = useStableValue(resolved?.tuning ?? null)
   const pollPreviews = useMemo(() => {
     const out = new Map<string, string | null>()
-    for (const site of resolved?.sites ?? []) {
+    for (const site of resolved ? mapSites(resolved) : []) {
       const settings = resolveSiteSettings(resolved!, site)
       out.set(
         site.id,
@@ -239,7 +234,7 @@ export function TripRoadsBoard({
       () =>
         new Map(
           resolved
-            ? (resolved.events ?? []).map((e) => [e.id, estimateEvent(resolved, e.id, costScale)])
+            ? mapEvents(resolved).map((e) => [e.id, estimateEvent(resolved, e.id, costScale)])
             : [],
         ),
       [resolved, costScale],
@@ -248,8 +243,8 @@ export function TripRoadsBoard({
   const { collapsed: collapsedStories, toggle: toggleStory, setAll: setAllStories } =
     useCollapsedStories()
   const storyKeys = [
-    ...draft.sites.map((site) => storyKey("site", site.id)),
-    ...(draft.events ?? []).map((event) => storyKey("event", event.id)),
+    ...mapSites(draft).map((site) => storyKey("site", site.id)),
+    ...mapEvents(draft).map((event) => storyKey("event", event.id)),
   ]
   const allCollapsed = storyKeys.length > 0 && storyKeys.every((k) => collapsedStories.has(k))
 
@@ -271,13 +266,13 @@ export function TripRoadsBoard({
       setFocusedRoute(selection.id)
       setRouteSettingsOpen(true)
     } else if (selection.kind === "site") {
-      const site = draft.sites.find((s) => s.id === selection.id)
+      const site = mapSites(draft).find((s) => s.id === selection.id)
       if (site) setFocusedRoute(siteRoute(site))
     } else if (selection.kind === "event") {
-      const ev = draft.events?.find((e) => e.id === selection.id)
+      const ev = mapEvents(draft).find((e) => e.id === selection.id)
       if (ev && eventTrigger(ev) === "mile") setFocusedRoute(siteRoute(ev))
     }
-  }, [selection, draft.sites, draft.events])
+  }, [selection, draft])
 
   // Scroll selected card into view when requested (e.g. diagram pin click or insert)
   useEffect(() => {
@@ -430,7 +425,7 @@ export function TripRoadsBoard({
       ro?.disconnect()
       window.removeEventListener("resize", alignRails)
     }
-  }, [activeRoute, rows.length, draft.sites.length, draft.events?.length])
+  }, [activeRoute, rows.length, draft.stops.length])
 
   // After the fork offset is applied, bring a newly focused route's content up
   // under the file bar. The rail shift keeps it at the top of the board, but
@@ -460,7 +455,7 @@ export function TripRoadsBoard({
     return () => cancelAnimationFrame(frame)
   }, [activeRoute])
 
-  const fuelEvents = (draft.events ?? []).filter((e) => eventTrigger(e) === "fuel")
+  const fuelEvents = mapEvents(draft).filter((e) => eventTrigger(e) === "fuel")
 
   return (
     <Stack gap="4">
@@ -628,8 +623,7 @@ export function TripRoadsBoard({
                         buttonLabel="+ Add site or event"
                         onInsertBlankSite={onInsertBlankSite}
                         onInsertSitePreset={onInsertSitePreset}
-                        onInsertBlankEvent={onInsertBlankEvent}
-                        onInsertEventPreset={onInsertEventPreset}
+                        onInsertEvent={onInsertEvent}
                       />
                     </HStack>
                   ) : (
@@ -685,8 +679,7 @@ export function TripRoadsBoard({
                                   nextMile={entry.mile}
                                   onInsertBlankSite={onInsertBlankSite}
                                   onInsertSitePreset={onInsertSitePreset}
-                                  onInsertBlankEvent={onInsertBlankEvent}
-                                  onInsertEventPreset={onInsertEventPreset}
+                                  onInsertEvent={onInsertEvent}
                                 />
                               ) : null}
                             </div>

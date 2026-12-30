@@ -1,6 +1,8 @@
 import type { ChatMessage, OpenRoomShopRequest, Poll, PollHistoryEntry } from "@repo/types"
 import type { EscrowPoolState } from "@repo/plugin-base"
 import {
+  gearSolvingOnUse,
+  mapSites,
   ROAD_TRIP_PLUGIN_NAME,
   siteOpenRoomShopRequest,
   siteShopRequest,
@@ -18,10 +20,24 @@ import {
   type TriggerableIncidentId,
 } from "@repo/road-trip-map"
 import { poolCardView } from "../presenters"
-import { dispatch, targetKey, type VoteTarget } from "./flow"
+import { dispatch, pathFor, targetKey, type VoteTarget } from "./flow"
 import { buildStatusLines, buildTripStore } from "./projection"
-import { conditionFacts, openChallengeBlockers, type SkipVotes, type TripLogEntry } from "./state"
-import { TripSim, type OpenPoll, type SimEvent, type SimStep, type TripSimCheckpoint } from "./testSim"
+import { authoredChallenges } from "./challengeMatch"
+import {
+  conditionFacts,
+  currentIncidentStep,
+  openChallenges,
+  type BeatRunTarget,
+  type SkipVotes,
+  type TripLogEntry,
+} from "./state"
+import {
+  TripSim,
+  type OpenPoll,
+  type SimEvent,
+  type SimStep,
+  type TripSimCheckpoint,
+} from "./testSim"
 import {
   adjustPriceSign,
   fundPoolTitle,
@@ -94,7 +110,11 @@ export function effectToChat(effect: TripEffect, at: number): ChatMessage | null
     return systemChat(effect.body, narrateMessageMeta(effect), at)
   }
   if (effect.type === "enqueue") {
-    return systemChat(`Queued ${effect.track.title} — ${effect.track.artist}`, { type: "alert", status: "info", title: "Queued", theme: "road-trip" }, at)
+    return systemChat(
+      `Queued ${effect.track.title} — ${effect.track.artist}`,
+      { type: "alert", status: "info", title: "Queued", theme: "road-trip" },
+      at,
+    )
   }
   return null
 }
@@ -382,13 +402,13 @@ export class TripSimRoom {
     return this.sim.pledges.reduce((sum, p) => sum + p.amount, 0)
   }
 
-  /** Consumables that end the current incident step. */
+  /** Consumables that solve an open challenge. */
   incidentItems(): SimIncidentItem[] {
-    const incident = this.state.incident
-    const step = incident?.steps[incident.step]
-    if (!incident || !step) return []
-    if (step.kind !== "window" && step.kind !== "slow") return []
-    return (step.resolvesWith ?? []).flatMap((shortId) => {
+    const shortIds = authoredChallenges(
+      this.state,
+      pathFor(this.sim.state, this.sim.map).map,
+    ).flatMap(({ authored }) => gearSolvingOnUse(authored))
+    return Array.from(new Set(shortIds)).flatMap((shortId) => {
       const item = vanConsumable(shortId)
       return item ? [{ shortId, name: item.name, emoji: item.emoji }] : []
     })
@@ -403,8 +423,7 @@ export class TripSimRoom {
   }
 
   skipIncidentStep(): boolean {
-    const step = this.state.incident?.steps[this.state.incident.step]
-    if (step?.kind === "fund") return this.after(this.sim.waiveFund())
+    if (currentIncidentStep(this.state)?.kind === "fund") return this.after(this.sim.waiveFund())
     return this.after(this.sim.apply(skipIncidentStep))
   }
 
@@ -412,11 +431,10 @@ export class TripSimRoom {
     return this.after(this.sim.apply(endTrip))
   }
 
-  /** Open challenge on the parked stop, if any (ADR 0274). */
-  openChallenge(): { siteId: string; id: string } | null {
-    const blocker = openChallengeBlockers(this.state)[0]
-    if (!blocker?.siteId || !blocker.challengeId) return null
-    return { siteId: blocker.siteId, id: blocker.challengeId }
+  /** The first open challenge, on the parked site or the running event (ADR 0274, 0295). */
+  openChallenge(): { target: BeatRunTarget; id: string } | null {
+    const open = openChallenges(this.state)[0]
+    return open ? { target: open.target, id: open.id } : null
   }
 
   /** Solve the open challenge as a listener would; onSolve runs, including enqueue intent. */
@@ -427,7 +445,7 @@ export class TripSimRoom {
       this.sim.apply(
         dispatch({
           type: "CHALLENGE_SOLVED",
-          target: { kind: "site", id: open.siteId },
+          target: open.target,
           id: open.id,
           by,
           via: "answer",
@@ -436,7 +454,7 @@ export class TripSimRoom {
     )
   }
 
-  /** Host Leave now: drop the hold without enqueueing. */
+  /** Host Leave now: give up the challenge without its payoff. */
   giveUpChallenge(): boolean {
     if (!this.openChallenge()) return false
     return this.after(this.sim.apply(abandonChallenges()))
@@ -557,7 +575,7 @@ export class TripSimRoom {
    * has none.
    */
   private shopChat(siteId: string, at: number): ChatMessage | null {
-    const site = this.sim.map.sites.find((s) => s.id === siteId)
+    const site = mapSites(this.sim.map).find((s) => s.id === siteId)
     const opening = site?.shop?.openingMessage
     const facts = conditionFacts(this.sim.state)
     if (!site || !siteShopRequest(site, facts) || !opening) return null
@@ -576,15 +594,10 @@ export class TripSimRoom {
       return false
     }
     if (effect.type !== "open-shop") return false
-    const site = this.sim.map.sites.find((s) => s.id === effect.siteId)
+    const site = mapSites(this.sim.map).find((s) => s.id === effect.siteId)
     const priceScale = site ? this.sim.state.sites[site.id]?.shopPriceScale : undefined
     const request = site
-      ? siteOpenRoomShopRequest(
-          site,
-          effect.scopeId,
-          conditionFacts(this.sim.state),
-          priceScale,
-        )
+      ? siteOpenRoomShopRequest(site, effect.scopeId, conditionFacts(this.sim.state), priceScale)
       : null
     if (request) {
       this.shops!.open(request)
@@ -633,7 +646,7 @@ export class TripSimRoom {
         this.shops.close(prevShopScopeId)
       }
       if (this.openShopScopeId && this.openShopScopeId !== prevShopScopeId) {
-        const site = this.sim.map.sites.find(
+        const site = mapSites(this.sim.map).find(
           (s) => siteShopScopeId(this.state.tripId, s.id) === this.openShopScopeId,
         )
         const priceScale = site ? this.sim.state.sites[site.id]?.shopPriceScale : undefined
@@ -647,7 +660,7 @@ export class TripSimRoom {
           : null
         if (request) this.shops.open(request)
       } else if (this.openShopScopeId) {
-        const site = this.sim.map.sites.find(
+        const site = mapSites(this.sim.map).find(
           (s) => siteShopScopeId(this.state.tripId, s.id) === this.openShopScopeId,
         )
         this.shops.setPriceScale(

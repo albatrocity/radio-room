@@ -1,7 +1,6 @@
 import { tripMapContentHash } from "./hash"
-import { liftLegacyTripMap } from "./incidents"
 import { hasLintErrors, lintTripMap, type LintTripMapDeps, type TripMapIssue } from "./lint"
-import { TRIP_MAP_MAX_BYTES, tripMapSchema, type TripMap } from "./schema"
+import { TRIP_MAP_MAX_BYTES, TRIP_MAP_SCHEMA_VERSION, tripMapSchema, type TripMap } from "./schema"
 
 export type ParseTripMapResult =
   | { ok: true; map: TripMap; hash: string; issues: TripMapIssue[] }
@@ -45,7 +44,21 @@ export function parseTripMap(
     }
   }
 
-  const parsed = tripMapSchema.safeParse(liftLegacyTripMap(raw))
+  if (isOtherVersion(raw)) {
+    return {
+      ok: false,
+      issues: [
+        {
+          severity: "error",
+          code: "old-format",
+          message: `This trip map is in an older format. Version ${TRIP_MAP_SCHEMA_VERSION} keeps sites and events in one list of stops.`,
+          path: "schemaVersion",
+        },
+      ],
+    }
+  }
+
+  const parsed = tripMapSchema.safeParse(raw)
   if (!parsed.success) {
     return {
       ok: false,
@@ -63,6 +76,13 @@ export function parseTripMap(
   const issues = lintTripMap(map, deps)
   if (hasLintErrors(issues)) return { ok: false, map, issues }
   return { ok: true, map, hash: tripMapContentHash(map), issues }
+}
+
+/** A map that says it's another version: one clear error instead of a page of schema ones. */
+export function isOtherVersion(raw: unknown): boolean {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return false
+  const version = (raw as { schemaVersion?: unknown }).schemaVersion
+  return version !== undefined && version !== TRIP_MAP_SCHEMA_VERSION
 }
 
 function utf8Length(text: string): number {

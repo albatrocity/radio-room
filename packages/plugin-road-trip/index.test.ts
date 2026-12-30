@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest"
 import type { PluginContext, Poll } from "@repo/types"
 import {
+  mapSites,
   SAMPLE_BRANCH_MAP,
   SAMPLE_TRIP_MAP,
   USER_EFFECT_CATALOG,
@@ -22,8 +23,7 @@ const ADMIN = { userId: "host", username: "Host" }
 /** The Phase 1–2 sample trip: no Mechanic and no scripted events. */
 const BASE_MAP_JSON = JSON.stringify({
   ...SAMPLE_TRIP_MAP,
-  sites: SAMPLE_TRIP_MAP.sites.filter((site) => !site.services?.mechanic),
-  events: undefined,
+  stops: mapSites(SAMPLE_TRIP_MAP).filter((site) => !site.services?.mechanic),
 })
 
 type Schedule = { id: string; kind: string; at: number; payload: unknown }
@@ -58,7 +58,12 @@ function createHarness() {
     creator: "host",
     playbackMode: "app-controlled",
   }
-  type EnqueueResult = { success: boolean; message?: string; queued?: unknown[]; skipped?: unknown[] }
+  type EnqueueResult = {
+    success: boolean
+    message?: string
+    queued?: unknown[]
+    skipped?: unknown[]
+  }
   const queue = {
     enqueueTracks: vi.fn(
       async (..._args: unknown[]): Promise<EnqueueResult> => ({
@@ -223,15 +228,17 @@ function createHarness() {
         ]
         return { ok: true, modifierId: `mod-${modifier.name}` }
       }),
-      applyAmbientModifier: vi.fn(async (userId: string, _ms: number, modifier: any, options?: { count?: number }) => {
-        const count = Math.max(1, options?.count ?? 1)
-        const added = Array.from({ length: count }, (_, i) => ({
-          ...modifier,
-          id: `mod-${modifier.name}-${i}`,
-        }))
-        modifiers[userId] = [...(modifiers[userId] ?? []), ...added]
-        return { ok: true, modifierId: added.at(-1)!.id }
-      }),
+      applyAmbientModifier: vi.fn(
+        async (userId: string, _ms: number, modifier: any, options?: { count?: number }) => {
+          const count = Math.max(1, options?.count ?? 1)
+          const added = Array.from({ length: count }, (_, i) => ({
+            ...modifier,
+            id: `mod-${modifier.name}-${i}`,
+          }))
+          modifiers[userId] = [...(modifiers[userId] ?? []), ...added]
+          return { ok: true, modifierId: added.at(-1)!.id }
+        },
+      ),
       removeModifier: vi.fn(async (userId: string, modifierId: string) => {
         modifiers[userId] = (modifiers[userId] ?? []).filter((m) => m.id !== modifierId)
         return true
@@ -452,7 +459,9 @@ describe("RoadTripPlugin", () => {
         success: false,
         message: "Admin required",
       })
-      expect(await plugin.executeAction("setLayer", ADMIN, { layerId: "local-tips", unlocked: true })).toEqual({
+      expect(
+        await plugin.executeAction("setLayer", ADMIN, { layerId: "local-tips", unlocked: true }),
+      ).toEqual({
         success: false,
         message: "Admin required",
       })
@@ -582,7 +591,7 @@ describe("RoadTripPlugin", () => {
       offers: { definitionId: string; basePrice?: number; when?: { has: string } }[],
     ) {
       const branch = structuredClone(SAMPLE_BRANCH_MAP)
-      const gas = branch.sites.find((site) => site.id === "gas-stop")!
+      const gas = mapSites(branch).find((site) => site.id === "gas-stop")!
       gas.mandatory = true
       gas.shop = { offers }
       return JSON.stringify(branch)
@@ -714,7 +723,7 @@ describe("RoadTripPlugin", () => {
   it("hands a give-item outcome to every online traveler and registers key items (ADR 0230)", async () => {
     const { plugin, h } = await setup()
     const branch = structuredClone(SAMPLE_BRANCH_MAP)
-    branch.sites[0]!.beats!.push({
+    mapSites(branch)[0]!.beats!.push({
       at: "arrival",
       outcomes: [{ kind: "give-item", item: "road-trip:fix-a-flat", to: "everyone" }],
     })
@@ -735,7 +744,7 @@ describe("RoadTripPlugin", () => {
   it("credits give-coin to every online traveler from a story beat (ADR 0255)", async () => {
     const { plugin, h } = await setup()
     const branch = structuredClone(SAMPLE_BRANCH_MAP)
-    branch.sites[0]!.beats!.push({
+    mapSites(branch)[0]!.beats!.push({
       at: "arrival",
       outcomes: [{ kind: "give-coin", amount: 50, to: "everyone" }],
     })
@@ -762,7 +771,7 @@ describe("RoadTripPlugin", () => {
   it("credits give-coin to one random online traveler (ADR 0255)", async () => {
     const { plugin, h } = await setup()
     const branch = structuredClone(SAMPLE_BRANCH_MAP)
-    branch.sites[0]!.beats!.push({
+    mapSites(branch)[0]!.beats!.push({
       at: "arrival",
       outcomes: [{ kind: "give-coin", amount: 25, to: "random" }],
     })
@@ -789,9 +798,11 @@ describe("RoadTripPlugin", () => {
   it("applies ambient interface-blur stacks to every online traveler from a story beat (ADR 0247)", async () => {
     const { plugin, h } = await setup()
     const branch = structuredClone(SAMPLE_BRANCH_MAP)
-    branch.sites[0]!.beats!.push({
+    mapSites(branch)[0]!.beats!.push({
       at: "arrival",
-      outcomes: [{ kind: "apply-effect", effect: "interface-blur", minutes: 2, stacks: 4, to: "everyone" }],
+      outcomes: [
+        { kind: "apply-effect", effect: "interface-blur", minutes: 2, stacks: 4, to: "everyone" },
+      ],
     })
     await plugin.executeAction("loadMap", ADMIN, { mapJson: JSON.stringify(branch) })
     await plugin.executeAction("depart", ADMIN)
@@ -805,7 +816,14 @@ describe("RoadTripPlugin", () => {
         expect.objectContaining({
           name: "trip-interface-blur",
           stackBehavior: "stack",
-          effects: [expect.objectContaining({ type: "flag", name: "interface_blur", value: true, intent: "negative" })],
+          effects: [
+            expect.objectContaining({
+              type: "flag",
+              name: "interface_blur",
+              value: true,
+              intent: "negative",
+            }),
+          ],
         }),
         { count: 4 },
       )
@@ -818,7 +836,7 @@ describe("RoadTripPlugin", () => {
   it("applies item text effects with the item's flag and the effect's default stacks (ADR 0249)", async () => {
     const { plugin, h } = await setup()
     const branch = structuredClone(SAMPLE_BRANCH_MAP)
-    branch.sites[0]!.beats!.push({
+    mapSites(branch)[0]!.beats!.push({
       at: "arrival",
       outcomes: [{ kind: "apply-effect", effect: "text-caps", minutes: 1, to: "everyone" }],
     })
@@ -836,7 +854,10 @@ describe("RoadTripPlugin", () => {
       { count: 1 },
     )
     expect(h.signs).toContainEqual(
-      expect.objectContaining({ title: "ALL CAPS (1 min)", body: "Everyone's chat messages are affected." }),
+      expect.objectContaining({
+        title: "ALL CAPS (1 min)",
+        body: "Everyone's chat messages are affected.",
+      }),
     )
   })
 
@@ -847,7 +868,9 @@ describe("RoadTripPlugin", () => {
       "interface-groove": INTERFACE_GROOVE_FLAG,
       "interface-dark": INTERFACE_DARK_FLAG,
     }
-    const interfaceKinds = USER_EFFECT_KINDS.filter((k) => USER_EFFECT_CATALOG[k].group === "interface")
+    const interfaceKinds = USER_EFFECT_KINDS.filter(
+      (k) => USER_EFFECT_CATALOG[k].group === "interface",
+    )
     expect(interfaceKinds.sort()).toEqual(Object.keys(flags).sort())
     for (const kind of interfaceKinds) expect(USER_EFFECT_CATALOG[kind].flag).toBe(flags[kind])
   })
@@ -872,7 +895,7 @@ describe("RoadTripPlugin", () => {
       return { ok: true, provider: "item-shops", value: { ok: true } }
     })
     const branch = structuredClone(SAMPLE_BRANCH_MAP)
-    branch.sites[0]!.beats = [
+    mapSites(branch)[0]!.beats = [
       {
         at: "arrival",
         outcomes: [
@@ -892,12 +915,10 @@ describe("RoadTripPlugin", () => {
     await plugin.executeAction("loadMap", ADMIN, { mapJson: JSON.stringify(branch) })
     await plugin.executeAction("depart", ADMIN)
     await runUntil(plugin, h, T0 + 4 * MIN)
-    expect(baseRequest).toHaveBeenCalledWith(
-      "room-1",
-      "shopAccess",
-      "resolvePhysicalMediaGive",
-      { mode: "library", library: { formats: ["LP"] } },
-    )
+    expect(baseRequest).toHaveBeenCalledWith("room-1", "shopAccess", "resolvePhysicalMediaGive", {
+      mode: "library",
+      library: { formats: ["LP"] },
+    })
     const giveItem = h.context.inventory.giveItem as Mock
     expect(giveItem.mock.calls).toHaveLength(2)
     const givenIds = giveItem.mock.calls.map((c) => c[1])
@@ -905,9 +926,7 @@ describe("RoadTripPlugin", () => {
     expect(giveItem.mock.calls[0]![3]).toEqual({
       pluginData: { "item-shops": { physicalMediaFrame: { condition: "good" } } },
     })
-    expect(h.signs).toContainEqual(
-      expect.objectContaining({ title: "Everyone got a record" }),
-    )
+    expect(h.signs).toContainEqual(expect.objectContaining({ title: "Everyone got a record" }))
   })
 
   it("hands a physicalMedia pick to every online traveler (ADR 0246)", async () => {
@@ -942,7 +961,7 @@ describe("RoadTripPlugin", () => {
       return { ok: true, provider: "item-shops", value: { ok: true } }
     })
     const branch = structuredClone(SAMPLE_BRANCH_MAP)
-    branch.sites[0]!.beats = [
+    mapSites(branch)[0]!.beats = [
       {
         at: "arrival",
         outcomes: [
@@ -958,12 +977,10 @@ describe("RoadTripPlugin", () => {
     await plugin.executeAction("loadMap", ADMIN, { mapJson: JSON.stringify(branch) })
     await plugin.executeAction("depart", ADMIN)
     await runUntil(plugin, h, T0 + 4 * MIN)
-    expect(baseRequest).toHaveBeenCalledWith(
-      "room-1",
-      "shopAccess",
-      "resolvePhysicalMediaGive",
-      { mode: "pick", pick },
-    )
+    expect(baseRequest).toHaveBeenCalledWith("room-1", "shopAccess", "resolvePhysicalMediaGive", {
+      mode: "pick",
+      pick,
+    })
     const giveItem = h.context.inventory.giveItem as Mock
     expect(giveItem.mock.calls).toEqual([
       [
@@ -1104,10 +1121,10 @@ describe("RoadTripPlugin", () => {
     const opened = h.shopCalls.filter((c) => c[2] === "openRoomShop")
     expect(opened[0]?.[3]).toEqual({
       scopeId: expect.stringContaining(":site:gas-n-go"),
-      offers: SAMPLE_TRIP_MAP.sites.find((s) => s.id === "gas-n-go")!.shop!.offers,
+      offers: mapSites(SAMPLE_TRIP_MAP).find((s) => s.id === "gas-n-go")!.shop!.offers,
       title: "Gas 'n' Go counter",
     })
-    const market = SAMPLE_TRIP_MAP.sites.find((s) => s.id === "farmers-market")!.shop!
+    const market = mapSites(SAMPLE_TRIP_MAP).find((s) => s.id === "farmers-market")!.shop!
     expect(opened[1]).toEqual([
       "room-1",
       "shopAccess",
@@ -1197,9 +1214,11 @@ describe("RoadTripPlugin", () => {
     const narrative =
       "In 1960, Alex Jordan opened his dream house built atop a chimney of rock to the public."
     const map = JSON.parse(BASE_MAP_JSON) as typeof SAMPLE_TRIP_MAP
-    const record = map.sites.find((site) => site.id === "record-store")!
-    record.narrative = narrative
-    record.narrativeVariant = "site"
+    const record = mapSites(map).find((site) => site.id === "record-store")!
+    record.beats = [
+      ...(record.beats ?? []).filter((b) => b.at !== "arrival"),
+      { at: "arrival", narrative, narrativeVariant: "site" },
+    ]
     const { plugin, h } = await setup()
     await plugin.executeAction("loadMap", ADMIN, { mapJson: JSON.stringify(map) })
     expect(await plugin.executeAction("depart", ADMIN)).toMatchObject({ success: true })
@@ -1230,7 +1249,7 @@ describe("RoadTripPlugin", () => {
     const arrive = "https://cdn.listeningroom.club/assets/maps/sounds/arrive.mp3"
     const map = JSON.parse(BASE_MAP_JSON) as typeof SAMPLE_TRIP_MAP
     map.narrativeSounds = [{ trigger: "departure", url: go }]
-    map.sites.find((site) => site.id === "record-store")!.narrativeSounds = [
+    mapSites(map).find((site) => site.id === "record-store")!.narrativeSounds = [
       { trigger: "arrival", url: arrive },
     ]
     const { plugin, h } = await setup()
@@ -1306,10 +1325,62 @@ describe("RoadTripPlugin", () => {
     expect(h.api.queueSoundEffect).not.toHaveBeenCalled()
   })
 
+  it("keeps asking a busy room for a story poll without publishing each try", async () => {
+    const map = structuredClone(JSON.parse(BASE_MAP_JSON)) as typeof SAMPLE_TRIP_MAP
+    map.stops.push({
+      kind: "event",
+      id: "donut",
+      name: "Donut",
+      icon: "🍩",
+      mile: 0.5,
+      beats: [
+        {
+          at: "arrival",
+          outcomes: [
+            {
+              kind: "poll",
+              id: "offer",
+              question: "Offer a donut?",
+              minutes: 2,
+              default: "no",
+              options: [
+                { id: "yes", label: "Yes" },
+                { id: "no", label: "No" },
+              ],
+            },
+          ],
+        },
+      ],
+    })
+    const { plugin, h } = await setup()
+    await plugin.executeAction("loadMap", ADMIN, { mapJson: JSON.stringify(map) })
+    await plugin.executeAction("depart", ADMIN)
+    const hostPoll = await h.api.createPoll({
+      question: "Host poll",
+      options: [{ label: "a" }, { label: "b" }],
+      closesAt: T0 + 60 * MIN,
+    })
+    const asks = () =>
+      h.api.createPoll.mock.calls.filter((c) => c[0].question === "Offer a donut?").length
+
+    for (let at = T0; asks() === 0 && at < T0 + 2 * MIN; at += 1_000) await runUntil(plugin, h, at)
+    expect(asks()).toBe(1)
+    const published = h.emitted.length
+    await runUntil(plugin, h, Date.now() + 21_000)
+    expect(asks()).toBeGreaterThanOrEqual(4)
+    expect(h.emitted.length).toBe(published)
+
+    // Once the room is free the next try opens it, and players hear about that.
+    await h.api.closePoll({ pollId: hostPoll.poll!.id })
+    await runUntil(plugin, h, Date.now() + 6_000)
+    expect(h.activePoll?.question).toBe("Offer a donut?")
+    expect(h.emitted.length).toBeGreaterThan(published)
+  })
+
   it("holds the next site's sign and poll while pulling off just before it", async () => {
     const map = JSON.parse(BASE_MAP_JSON) as typeof SAMPLE_TRIP_MAP
     // Gas 'n' Go (mile 6) is 2 mi past the Record Store; sign it only 0.5 mi out.
-    map.sites.find((site) => site.id === "gas-n-go")!.revealMiles = 0.5
+    mapSites(map).find((site) => site.id === "gas-n-go")!.revealMiles = 0.5
     const { plugin, h } = await setup()
     await plugin.executeAction("loadMap", ADMIN, { mapJson: JSON.stringify(map) })
     await plugin.executeAction("depart", ADMIN)
@@ -1474,7 +1545,7 @@ describe("RoadTripPlugin", () => {
     it("registers the trip's maps before checking site shops, and a map unlocks its layers (ADR 0227)", async () => {
       const { plugin, h } = await setup()
       const branch = structuredClone(SAMPLE_BRANCH_MAP)
-      delete branch.sites[0]!.onVisit
+      delete mapSites(branch)[0]!.beats
       let registeredAtValidate: string[] = []
       h.api.requestCapability.mockImplementation(async (...args: unknown[]) => {
         if (args[2] === "validateShop" && registeredAtValidate.length === 0) {
@@ -1608,7 +1679,7 @@ describe("RoadTripPlugin", () => {
         incident: "flat-at-9",
         icon: "🛞",
       })
-      expect(h.schedules.has("incident:incident-1:0")).toBe(true)
+      expect(h.schedules.has("expire:challenge:event:flat-at-9:flat")).toBe(true)
       expect(h.api.sendUserSystemMessage).toHaveBeenCalledWith(
         "room-1",
         "ada",
@@ -1626,7 +1697,7 @@ describe("RoadTripPlugin", () => {
         consumed: true,
       })
       expect(lastTrip(h).live).toBeUndefined()
-      expect(h.schedules.has("incident:incident-1:0")).toBe(false)
+      expect(h.schedules.has("expire:challenge:event:flat-at-9:flat")).toBe(false)
     })
 
     it("host triggers an engine failure; skipping the tow fee refunds the levy; the tow can't be skipped", async () => {
@@ -1742,7 +1813,7 @@ describe("RoadTripPlugin", () => {
   describe("stop challenges", () => {
     const GATED_MAP_JSON = JSON.stringify({
       ...SAMPLE_TRIP_MAP,
-      sites: SAMPLE_TRIP_MAP.sites
+      stops: mapSites(SAMPLE_TRIP_MAP)
         .filter((site) => !site.services?.mechanic && !site.services?.gas)
         .map((site) =>
           site.id === "farmers-market"
@@ -1759,9 +1830,7 @@ describe("RoadTripPlugin", () => {
                         kind: "challenge",
                         id: "troll-song",
                         prompt: "Name the song stuck in my head",
-                        resolutions: [
-                          { kind: "answer", acceptedAnswers: ["Space Oddity"] },
-                        ],
+                        resolutions: [{ kind: "answer", acceptedAnswers: ["Space Oddity"] }],
                         onSolve: {
                           narrative: "The troll steps aside.",
                           outcomes: [
@@ -1784,7 +1853,6 @@ describe("RoadTripPlugin", () => {
               }
             : site,
         ),
-      events: undefined,
       route: { ...SAMPLE_TRIP_MAP.route, tanksPerTrip: 0.8 },
     })
 
@@ -1844,6 +1912,75 @@ describe("RoadTripPlugin", () => {
       expect(left.success).toBe(true)
       expect(h.queue.enqueueTracks).not.toHaveBeenCalled()
       expect(lastTrip(h).sites.find((site) => site.id === "farmers-market")?.state).toBe("visited")
+    })
+
+    /** Nothing on the road but a cop at mile 2 (ADR 0295). */
+    const COP_MAP_JSON = JSON.stringify({
+      ...SAMPLE_TRIP_MAP,
+      stops: [
+        ...mapSites(SAMPLE_TRIP_MAP).filter((site) => site.role === "destination"),
+        {
+          kind: "event",
+          id: "pulled-over",
+          name: "Pulled over",
+          icon: "🚓",
+          mile: 2,
+          beats: [
+            {
+              at: "arrival",
+              outcomes: [
+                {
+                  kind: "challenge",
+                  id: "papers",
+                  resolutions: [{ kind: "answer", acceptedAnswers: ["glovebox"] }],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+      route: { ...SAMPLE_TRIP_MAP.route, tanksPerTrip: 0.5 },
+    })
+
+    async function pulledOver() {
+      const { plugin, h } = await setup()
+      const loaded = await plugin.executeAction("loadMap", ADMIN, { mapJson: COP_MAP_JSON })
+      expect(loaded).toMatchObject({ success: true })
+      await plugin.executeAction("depart", ADMIN)
+      await runUntil(plugin, h, T0 + 5 * MIN)
+      expect(lastTrip(h).live).toMatchObject({ kind: "incident", eventName: "Pulled over" })
+      return { plugin, h }
+    }
+
+    it("a chat answer gets the van out of an event's challenge", async () => {
+      const { plugin, h } = await pulledOver()
+      const hit = await plugin.transformChatMessage("room-1", {
+        content: "Glovebox",
+        user: { userId: "ada", username: "Ada" },
+      } as never)
+      expect(hit).toEqual({ drop: true, reason: "road-trip-challenge" })
+      expect(lastTrip(h).live).toBeUndefined()
+      const after = await plugin.transformChatMessage("room-1", {
+        content: "Glovebox",
+        user: { userId: "bo", username: "Bo" },
+      } as never)
+      expect(after).toBeNull()
+    })
+
+    it.each(["leaveNow", "markSolved"])("%s releases an event's challenge", async (action) => {
+      const { plugin, h } = await pulledOver()
+      expect(await plugin.executeAction(action, ADMIN)).toMatchObject({ success: true })
+      expect(lastTrip(h).live).toBeUndefined()
+    })
+
+    it("refuses a map in the old format with one clear message", async () => {
+      const { plugin } = await setup()
+      const { stops: _stops, ...rest } = SAMPLE_TRIP_MAP
+      const result = await plugin.executeAction("loadMap", ADMIN, {
+        mapJson: JSON.stringify({ ...rest, schemaVersion: 1, sites: [], events: [] }),
+      })
+      expect(result).toMatchObject({ success: false })
+      expect(result.message).toContain("older format")
     })
 
     it("falls back to catalog search when the authored id fails to queue", async () => {

@@ -1,40 +1,35 @@
-import type {
-  IncidentStep,
-  IncidentStepContext,
-  NarrativeVariant,
-  TripEvent,
-  TriggerableIncidentId,
-} from "@repo/road-trip-map"
+import type { IncidentStep, TripEvent, TripStop, TriggerableIncidentId } from "@repo/road-trip-map"
 import {
-  bookAt,
-  bookCreditLine,
   builtInEvent,
-  compileEventSteps,
+  conditionChoses,
   conditionHolds,
+  conditionReadsSolved,
+  eventCanHold,
   eventTrigger,
-  knowledgeCredit,
-  eventChoice,
-  eventRefuels,
   FUND_PURPOSE_LABELS,
-  immunePart,
   isDestination,
+  mapEvents,
   mileEvents,
   nearestMechanicAhead,
+  outcomeSteps,
   roadTripItemId,
   siteShopTitle,
   sortedSites,
+  towTimeScale,
   TRIGGERABLE_INCIDENT_IDS,
-  vanConsumable,
   vanPart,
 } from "@repo/road-trip-map"
+import { openChallengeForItem } from "./challengeMatch"
 import { deliverBeat } from "./deliverBeat"
-import { flow, refresh, type Emit, type FlowHandler } from "./flow"
+import { dispatch, flow, refresh, type FlowAcc, type FlowHandler } from "./flow"
+import { gearCreditLine } from "./flow/entities/story"
 import { applyInstallPart } from "./parts"
+import { closePollEvents, dropRun, newRun, patchRun, runPending, withRun } from "./stay"
 import {
   ARRIVAL_MILE_EPSILON,
   BACK_ON_THE_ROAD,
-  armedElapsedBeatIndexes,
   beatNarrate,
+  findEvent,
   findSite,
   fundHoldMs,
   fundPoolTitle,
@@ -46,7 +41,6 @@ import {
   narrativeSounds,
   seededIndex,
   siteBeatNarrations,
-  waitingElapsedBeatIndexes,
   type Transition,
   type TransitionContext,
   type TransitionResult,
@@ -55,38 +49,37 @@ import {
 import {
   beatRunConditionFacts,
   conditionFacts,
+  findRun,
   gallonsLeft,
-  installedPartIds,
+  hasOpenPoll,
+  type BeatRun,
   type BeatRunTarget,
   liveBlockers,
   liveGrants,
-  readersAt,
+  openChallenges,
   refillShownAfterFill,
   vanKnowledge,
   type ActiveIncident,
   type Blocker,
   type FundPayment,
-  type IncidentSnapshot,
   type IncidentSource,
   type QueuedIncident,
   type TripFund,
   type TripLogEvent,
   type TripState,
-  type VanGrant,
 } from "./state"
 
 /**
- * The incident engine (M4): one incident at a time, one step at a time,
- * every step ending on its own (D22). Incidents start from trip events
- * compiled by `compileEventSteps` (ADR 0220). Pure, like `./transitions`.
- * Sites, junctions, layers, and votes change only through the trip flow
- * (ADR 0222): this module returns flow events for them, never writes them.
+ * The incident engine (M4, ADR 0295): one event holds the slot at a time and
+ * the rest queue. Its beats open challenges and polls and add steps (`charge`,
+ * `wait`, `tow`, `refuel`); steps run one at a time, once nothing it asked the
+ * room is still open. `settleIncident` is the one place that decides what
+ * happens next. Pure, like `./transitions`. Sites, junctions, layers, votes,
+ * and challenges change only through the trip flow (ADR 0222): this module
+ * returns flow events for them, never writes them.
  */
 
-/** A choice step's backstop: this long after its poll should have closed, the default applies. */
-export const CHOICE_GRACE_MS = 5_000
-
-type Acc = { next: TripState; log: TripLogEvent[]; effects: TripEffect[] }
+type Acc = FlowAcc
 
 type Traveler = { userId: string; name: string }
 
@@ -100,26 +93,14 @@ function eventFor(ctx: TransitionContext, queued: QueuedIncident): TripEvent | u
         ? builtInEvent(queued.incident as TriggerableIncidentId)
         : undefined
     case "scripted":
-      return ctx.map.events?.find((e) => e.id === (queued.eventId ?? queued.incident))
+      return mapEvents(ctx.map).find((e) => e.id === (queued.eventId ?? queued.incident))
     case "fuel":
+      if (queued.builtIn) return builtInEvent("out-of-gas")
       // The fuel event was picked (and its `when` checked) when the tank ran dry.
       return (
-        ctx.map.events?.find((e) => e.id === queued.incident && eventTrigger(e) === "fuel") ??
+        mapEvents(ctx.map).find((e) => e.id === queued.incident && eventTrigger(e) === "fuel") ??
         builtInEvent("out-of-gas")
       )
-  }
-}
-
-function snapshotOf(event: TripEvent): IncidentSnapshot {
-  const cleared = event.beats
-    ?.find((b) => b.at === "departure" && b.narrative?.trim())
-    ?.narrative?.trim()
-  return {
-    name: event.name,
-    icon: event.icon,
-    family: event.family ?? "none",
-    refuels: eventRefuels(event),
-    ...(cleared ? { clearedNarrative: cleared } : {}),
   }
 }
 
@@ -140,56 +121,20 @@ function incidentEntry(
   }
 }
 
-function prose(body: string | undefined, variant?: NarrativeVariant): TripEffect | null {
-  const text = body?.trim()
-  if (!text) return null
-  return { type: "narrate", body: text, ...(variant ? { variant } : {}) }
-}
-
-/** Arm a map event's elapsed beats (ADR 0245); `incidentId` drops them when that incident clears. */
-function startBeats(
-  state: TripState,
-  event: TripEvent,
-  now: number,
-  incidentId?: string,
-): TripState {
-  const facts = conditionFacts(state)
-  const armed = armedElapsedBeatIndexes(event.beats, facts)
-  const waiting = waitingElapsedBeatIndexes(event.beats, facts)
-  if (
-    (armed.length === 0 && waiting.length === 0) ||
-    state.beatRuns.some((run) => run.target.kind === "event" && run.target.id === event.id)
-  ) {
-    return state
-  }
-  return {
-    ...state,
-    beatRuns: [
-      ...state.beatRuns,
-      {
-        target: { kind: "event", id: event.id },
-        startedAt: now,
-        armed,
-        fired: [],
-        ...(waiting.length > 0 ? { waiting } : {}),
-        ...(incidentId ? { incidentId } : {}),
-      },
-    ],
-  }
+function eventTarget(incident: Pick<ActiveIncident, "incident">): BeatRunTarget {
+  return { kind: "event", id: incident.incident }
 }
 
 function holdId(incident: ActiveIncident): string {
   return `incident:${incident.id}`
 }
 
-/** Drop the incident's blocker and speed factor. */
+/** Drop the incident's blocker. */
 function release(state: TripState, incident: ActiveIncident): TripState {
   const id = holdId(incident)
-  return {
-    ...state,
-    blockers: state.blockers.filter((b) => b.id !== id),
-    speedFactors: state.speedFactors.filter((f) => f.id !== id),
-  }
+  return state.blockers.some((b) => b.id === id)
+    ? { ...state, blockers: state.blockers.filter((b) => b.id !== id) }
+    : state
 }
 
 /** Stop the van for the incident (no expiry: the incident threshold moves it on). */
@@ -200,20 +145,71 @@ function hold(state: TripState, incident: ActiveIncident, now: number): TripStat
   return { ...state, blockers: [...state.blockers, blocker] }
 }
 
+function parkedFor(incident: ActiveIncident, now: number): boolean {
+  return incident.parkUntil !== undefined && now < incident.parkUntil
+}
+
+/** An out-of-fuel event that hasn't brought any fuel: the van can't move. */
+function outOfFuel(state: TripState, incident: ActiveIncident): boolean {
+  return incident.source === "fuel" && !incident.refuels && state.fuelFlags.includes("empty")
+}
+
+/** Timed beats on the event that are still to fire. */
+function beatsToCome(state: TripState, target: BeatRunTarget): boolean {
+  const run = findRun(state, target)
+  return run?.armed.some((index) => !run.fired.includes(index)) ?? false
+}
+
+/**
+ * Whether the incident itself stops the van: its stop time, a poll while it's
+ * stopped, a step running or about to, or an empty tank. Challenges hold the
+ * van on their own.
+ */
+function stopsVan(state: TripState, incident: ActiveIncident, now: number): boolean {
+  if (incident.running) return incident.steps[incident.step]?.kind !== "tow"
+  if (incident.step < incident.steps.length || parkedFor(incident, now)) return true
+  if (incident.atSiteId || outOfFuel(state, incident)) return true
+  return incident.parks === true && !incident.leaving && hasOpenPoll(state, eventTarget(incident))
+}
+
+function syncHold(acc: Acc, ctx: TransitionContext): Acc {
+  const incident = acc.next.incident
+  if (!incident) return acc
+  const next = stopsVan(acc.next, incident, ctx.now)
+    ? hold(acc.next, incident, ctx.now)
+    : release(acc.next, incident)
+  return next === acc.next ? acc : { ...acc, next }
+}
+
 /** Parked at a site or paying for gas: incidents wait for the van to leave (M4). */
 function isStopped(state: TripState): boolean {
-  return state.fund !== undefined || state.blockers.some((b) => b.kind === "parked")
+  return (
+    state.fund !== undefined ||
+    state.blockers.some((b) => b.kind === "parked" || (b.kind === "challenge" && b.siteId))
+  )
 }
 
 function result(acc: Acc): TransitionResult {
   return { next: acc.next, log: acc.log, effects: acc.effects }
 }
 
-function itemNames(shortIds: readonly string[]): string {
-  return shortIds.map((id) => vanConsumable(id)?.name ?? id).join(" or ")
+function changed(before: TripState, acc: Acc): TransitionResult | null {
+  return acc.next === before && acc.log.length === 0 && acc.effects.length === 0
+    ? null
+    : result(acc)
 }
 
-/** Start now, or queue behind the incident or stop in progress. An empty tank cuts a slowdown short. */
+/** Only a crawl is left of the active event: nothing on it stops the van. */
+function onlyCrawling(state: TripState, incident: ActiveIncident, now: number): boolean {
+  const open = openChallenges(state, eventTarget(incident))
+  return (
+    open.some(({ runtime }) => runtime.crawls) &&
+    open.every(({ runtime }) => runtime.crawls) &&
+    !stopsVan(state, incident, now)
+  )
+}
+
+/** Start now, or queue behind the incident or stop in progress. An empty tank cuts a crawl short. */
 export function startOrQueueIncident(
   state: TripState,
   ctx: TransitionContext,
@@ -222,8 +218,8 @@ export function startOrQueueIncident(
   if (state.status !== "driving") return { next: state }
   let acc: Acc = { next: state, log: [], effects: [] }
   const active = state.incident
-  if (active && queued.source === "fuel" && active.steps[active.step]?.kind === "slow") {
-    acc = finishIncident(acc, ctx, active, { quiet: true, startQueue: false })
+  if (active && queued.source === "fuel" && onlyCrawling(state, active, ctx.now)) {
+    acc = finishIncident(acc, ctx, active, { quiet: "all", startQueue: false })
   } else if (active || isStopped(state)) {
     if (queued.eventId && state.incidentQueue.some((q) => q.eventId === queued.eventId)) {
       return { next: state }
@@ -233,12 +229,19 @@ export function startOrQueueIncident(
   return result(beginIncident(acc, ctx, queued))
 }
 
-/** Start the next queued incident once nothing else holds the van; null when none can start. */
+/**
+ * The van may move again: let the active event go on, or start the next queued
+ * one. Null when neither can.
+ */
 export function startQueuedIncident(
   state: TripState,
   ctx: TransitionContext,
 ): TransitionResult | null {
-  if (state.status !== "driving" || state.incident || isStopped(state)) return null
+  if (state.status !== "driving") return null
+  if (state.incident) {
+    return changed(state, settleIncident({ next: state, log: [], effects: [] }, ctx))
+  }
+  if (isStopped(state)) return null
   const [head, ...rest] = state.incidentQueue
   if (!head) return null
   return result(
@@ -256,22 +259,6 @@ function thenStartQueued(acc: Acc, ctx: TransitionContext): Acc {
         effects: [...acc.effects, ...(queuedNext.effects ?? [])],
       }
     : acc
-}
-
-/** Apply an event's arrival beat outcomes (ADR 0245) before anything is compiled from the path. */
-function applyStartOutcomes(acc: Acc, ctx: TransitionContext, event: TripEvent): Acc {
-  const arrivalBeats = matchingBeats(event.beats, "arrival", conditionFacts(acc.next))
-  let cur = acc
-  for (const beat of arrivalBeats) {
-    if (beat.outcomes?.length) {
-      cur = flow(cur, ctx, {
-        type: "APPLY_OUTCOMES",
-        outcomes: beat.outcomes,
-        source: { kind: "event", id: event.id },
-      })
-    }
-  }
-  return cur
 }
 
 /**
@@ -296,237 +283,348 @@ function settleForksForTow(acc: Acc, ctx: TransitionContext): Acc {
   return next
 }
 
+function newIncident(
+  state: TripState,
+  event: TripEvent,
+  source: IncidentSource,
+  now: number,
+): ActiveIncident {
+  return {
+    id: `incident-${state.incidentSeq + 1}`,
+    incident: event.id,
+    source,
+    name: event.name,
+    icon: event.icon,
+    startedAt: now,
+    steps: [],
+    step: 0,
+  }
+}
+
+/**
+ * Give a noted event the free slot once one of its later beats opens something
+ * (ADR 0295). With another event active this does nothing: its steps join that
+ * event's queue, and its challenges hold the van on their own.
+ */
+export function claimSlot(acc: Acc, ctx: TransitionContext, eventId: string): Acc {
+  const target: BeatRunTarget = { kind: "event", id: eventId }
+  const event = findEvent(acc.next, ctx.map, eventId)
+  if (acc.next.incident || !event || !findRun(acc.next, target)) return acc
+  const incident = newIncident(acc.next, event, "scripted", ctx.now)
+  return {
+    ...acc,
+    next: {
+      ...patchRun(acc.next, target, { incidentId: incident.id }),
+      incident,
+      incidentSeq: acc.next.incidentSeq + 1,
+    },
+    log: [...acc.log, incidentEntry(incident, "started")],
+  }
+}
+
+/** Add `line` to the event's opening sign, or post it on a sign of its own when that's gone. */
+export function tellEvent(
+  acc: Acc,
+  eventId: string,
+  stop: Pick<TripStop, "name" | "icon"> | undefined,
+  line: string,
+): Acc {
+  if (!line) return acc
+  const incident = acc.next.incident
+  if (incident?.notes && incident.incident === eventId) {
+    return {
+      ...acc,
+      next: { ...acc.next, incident: { ...incident, notes: [...incident.notes, line] } },
+    }
+  }
+  return {
+    ...acc,
+    effects: [
+      ...acc.effects,
+      {
+        type: "sign",
+        variant: "warning",
+        icon: stop?.icon ?? "⚠️",
+        title: stop?.name ?? "On the road",
+        body: line,
+      },
+    ],
+  }
+}
+
+/**
+ * An event's arrival beats: each line, then its outcomes, like a site's. A
+ * fitted part that shrugged the beat off speaks instead of its line.
+ */
+function runArrivalBeats(acc: Acc, ctx: TransitionContext, event: TripEvent): Acc {
+  let cur = acc
+  for (const beat of matchingBeats(event.beats, "arrival", conditionFacts(acc.next))) {
+    const applied = beat.outcomes?.length
+      ? flow({ next: cur.next, log: [], effects: [] }, ctx, {
+          type: "APPLY_OUTCOMES",
+          outcomes: beat.outcomes,
+          source: { kind: "event", id: event.id },
+        })
+      : { next: cur.next, log: [], effects: [] }
+    const shrugged = applied.log.some(
+      (entry) => entry.kind === "incident" && entry.step === "immune",
+    )
+    const line = shrugged ? null : beatNarrate(beat, event.icon, ctx.map.characters)
+    cur = {
+      next: applied.next,
+      log: [...cur.log, ...applied.log],
+      effects: [...cur.effects, ...(line ? [line] : []), ...applied.effects],
+    }
+  }
+  return cur
+}
+
 function beginIncident(acc: Acc, rawCtx: TransitionContext, queued: QueuedIncident): Acc {
   const event = eventFor(rawCtx, queued)
   if (!event) return thenStartQueued(acc, rawCtx)
-  acc = applyStartOutcomes(acc, rawCtx, event)
-  if (
-    (event.resolution ?? []).some((entry) => entry.kind === "tow") &&
-    event.effect?.kind === "stop"
-  ) {
-    acc = settleForksForTow(acc, refresh(rawCtx, acc.next))
+  const target: BeatRunTarget = { kind: "event", id: event.id }
+  const incident: ActiveIncident = {
+    ...newIncident(acc.next, event, queued.source, rawCtx.now),
+    ...(event.parkMinutes !== undefined
+      ? { parks: true, parkUntil: rawCtx.now + Math.round(event.parkMinutes * 60_000) }
+      : {}),
+    busy: true,
+    notes: [],
   }
-  const ctx = refresh(rawCtx, acc.next)
-  const state = acc.next
-  const snapshot = snapshotOf(event)
-  const named = { incident: event.id, source: queued.source, ...snapshot }
-  const seq = state.incidentSeq + 1
-  const parts = installedPartIds(state)
-  const grants = liveGrants(state, ctx.now)
-  const stepCtx = incidentStepContext(state, ctx.mile, ctx.now)
-  const steps = compileEventSteps(ctx.map, event, stepCtx)
-  if (steps.length === 0) {
-    const part = event.effect ? immunePart(parts, snapshot.family) : undefined
-    const grant =
-      event.effect && snapshot.family !== "none"
-        ? grants.find(
-            (g): g is VanGrant & { effect: "immune" } =>
-              g.effect === "immune" && g.family === snapshot.family,
-          )
-        : undefined
-    if (!part && !grant)
-      return thenStartQueued(noteEvent(acc, ctx, event, queued.source, true), ctx)
-    if (part) {
-      const copy = part.immuneCopy ?? {
-        title: `${part.name} to the rescue`,
-        body: `${snapshot.name}? Not with the ${part.name}.`,
-      }
-      return thenStartQueued(
-        {
-          next: { ...state, incidentSeq: seq },
-          log: [...acc.log, incidentEntry(named, "immune", { partId: part.shortId })],
-          effects: [
-            ...acc.effects,
-            { type: "sign", variant: "success", icon: part.emoji, ...copy },
-          ],
-        },
-        ctx,
-      )
-    }
-    const title = grant!.label ?? "Protected"
-    return thenStartQueued(
-      {
-        next: { ...state, incidentSeq: seq },
-        log: [...acc.log, incidentEntry(named, "immune")],
-        effects: [
-          ...acc.effects,
-          {
-            type: "sign",
-            variant: "success",
-            icon: "✨",
-            title,
-            body: `${snapshot.name}? Not with ${title}.`,
-          },
-        ],
+  const begun = runArrivalBeats(
+    {
+      next: {
+        ...withRun(acc.next, newRun(acc.next, target, event.beats, rawCtx.now, incident.id)),
+        incident,
+        incidentSeq: acc.next.incidentSeq + 1,
       },
+      log: [],
+      effects: [],
+    },
+    rawCtx,
+    event,
+  )
+  const ctx = refresh(rawCtx, begun.next)
+  const { busy: _busy, notes = [], ...live } = begun.next.incident!
+  const open = openChallenges(begun.next, target)
+  const polling = hasOpenPoll(begun.next, target)
+  if (
+    !live.parks &&
+    live.steps.length === 0 &&
+    open.length === 0 &&
+    !polling &&
+    !outOfFuel(begun.next, live)
+  ) {
+    const shrugged = begun.log.some((entry) => entry.kind === "incident")
+    return thenStartQueued(
+      noted(
+        {
+          next: { ...begun.next, incident: undefined },
+          log: [...acc.log, ...(shrugged ? [] : [incidentEntry(live, "noted")]), ...begun.log],
+          effects: [...acc.effects, ...begun.effects],
+        },
+        target,
+      ),
       ctx,
     )
   }
-  const incident: ActiveIncident = {
-    id: `incident-${seq}`,
-    ...named,
-    steps,
-    step: 0,
-    stepStartedAt: ctx.now,
-  }
-  const started: Acc = {
-    next: startBeats({ ...state, incidentSeq: seq, incident }, event, ctx.now, incident.id),
-    log: [...acc.log, incidentEntry(named, "started")],
-    effects: [],
-  }
-  const entered = enterStep(started, ctx, incident, 0, { announceFund: false })
-  const first = steps[0]!
-  const fund = entered.next.fund?.incidentId === incident.id ? entered.next.fund : undefined
-  const body = [bookCredit(state, ctx, event, stepCtx), startHint(first, fund)]
+  const stopped = stopsVan(begun.next, live, ctx.now) || open.some(({ runtime }) => !runtime.crawls)
+  const settled = settleIncident(
+    { next: { ...begun.next, incident: live }, log: [], effects: [] },
+    ctx,
+    { announceFund: false },
+  )
+  const fund = settled.next.fund?.incidentId === live.id ? settled.next.fund : undefined
+  const body = [
+    ...notes,
+    polling && stopped ? "The van waits while the room decides." : "",
+    fund && fund.purpose !== "gas"
+      ? `${FUND_PURPOSE_LABELS[fund.purpose]}: ${fund.cost} coins.`
+      : "",
+  ]
     .filter(Boolean)
     .join(" ")
   const sign: TripEffect = {
     type: "sign",
-    variant:
-      first.kind === "slow"
-        ? "warning"
-        : first.kind === "choice" && !first.holds
-          ? "info"
-          : "error",
-    icon: snapshot.icon,
-    title: snapshot.name,
+    variant: stopped ? "error" : open.length > 0 ? "warning" : "info",
+    icon: event.icon,
+    title: event.name,
     ...(body ? { body } : {}),
   }
-  const startNarrations = matchingBeats(event.beats, "arrival", conditionFacts(acc.next))
-    .map((beat) => beatNarrate(beat, undefined, ctx.map.characters))
-    .filter((e): e is TripEffect => e !== null)
   return {
-    next: entered.next,
-    log: entered.log,
-    effects: [...acc.effects, sign, ...startNarrations, ...entered.effects],
+    next: settled.next,
+    log: [...acc.log, incidentEntry(live, "started"), ...begun.log, ...settled.log],
+    effects: [...acc.effects, sign, ...begun.effects, ...settled.effects],
   }
 }
 
-/** An event that doesn't hold the van: its arrival beats and armed elapsed beats only. */
+/** An event that holds nothing lets go of the slot; its run stays while a beat can still fire. */
+function noted(acc: Acc, target: BeatRunTarget): Acc {
+  const run = findRun(acc.next, target)
+  if (!run) return acc
+  const { incidentId: _slot, ...free } = run
+  return {
+    ...acc,
+    next: runPending(run) ? withRun(acc.next, free) : dropRun(acc.next, target),
+  }
+}
+
+/** An event that can never hold anything: its arrival beats and armed elapsed beats only. */
 function noteEvent(
   acc: Acc,
   ctx: TransitionContext,
   event: TripEvent,
   source: IncidentSource,
-  outcomesApplied = false,
 ): Acc {
-  const facts = conditionFacts(acc.next)
-  const startNarrations = matchingBeats(event.beats, "arrival", facts)
-    .map((beat) => beatNarrate(beat, undefined, ctx.map.characters))
-    .filter((e): e is TripEffect => e !== null)
-  const armed = startBeats(acc.next, event, ctx.now)
-  let cur: Acc = { ...acc, next: armed }
-  if (!outcomesApplied) cur = applyStartOutcomes(cur, ctx, event)
+  const target: BeatRunTarget = { kind: "event", id: event.id }
+  const started = withRun(acc.next, newRun(acc.next, target, event.beats, ctx.now))
+  const told = runArrivalBeats({ ...acc, next: started }, ctx, event)
+  const entry = incidentEntry(
+    { incident: event.id, source, name: event.name, icon: event.icon },
+    "noted",
+  )
+  return noted({ ...told, log: [...told.log, entry] }, target)
+}
+
+/** EVENT_STEP: queue the steps a `charge`, `wait`, `tow`, or `refuel` outcome expands to. */
+export const eventStepHandler: FlowHandler = (acc, event, ctx) => {
+  if (event.type !== "EVENT_STEP" || event.by.kind !== "event") return acc
+  if (acc.next.status !== "driving" || !findRun(acc.next, event.by)) return acc
+  const { outcome } = event
+  let cur = claimSlot(acc, ctx, event.by.id)
+  if (cur.next.incident?.leaving) return acc
+  const knowledge = vanKnowledge(cur.next)
+  if (outcome.kind === "tow") {
+    cur = settleForksForTow(cur, refresh(ctx, cur.next))
+    const stop = findEvent(cur.next, ctx.map, event.by.id)
+    cur = tellEvent(
+      cur,
+      event.by.id,
+      stop,
+      gearCreditLine(cur.next, towTimeScale(outcome, knowledge).credit),
+    )
+  }
+  const incident = cur.next.incident
+  if (!incident) return cur
+  const steps = outcomeSteps(refresh(ctx, cur.next).map, outcome, { mile: ctx.mile, knowledge })
   return {
-    next: cur.next,
-    log: [
-      ...cur.log,
-      incidentEntry({ incident: event.id, source, name: event.name, icon: event.icon }, "noted"),
-    ],
-    effects: [...cur.effects, ...startNarrations],
+    ...cur,
+    next: {
+      ...cur.next,
+      incident: {
+        ...incident,
+        steps: [...incident.steps, ...steps],
+        ...(outcome.kind === "refuel" ? { refuels: true } : {}),
+      },
+    },
   }
 }
 
-/** "Doug read Defensive Driving, so the jam isn't quite so slow." when a van book changed the incident. */
-function bookCredit(
-  state: TripState,
-  ctx: TransitionContext,
-  event: TripEvent,
-  stepCtx: IncidentStepContext,
-): string {
-  const series = knowledgeCredit(ctx.map, event, stepCtx)
-  const level = series ? stepCtx.knowledge?.[series] : undefined
-  const book = series && level ? bookAt(series, level) : undefined
-  if (!series || !level || !book) return ""
-  return bookCreditLine(book, readersAt(state, series, level))
-}
-
-function startHint(step: IncidentStep, fund: TripFund | undefined): string {
-  switch (step.kind) {
-    case "slow": {
-      const items = step.resolvesWith ?? []
-      const teaser = items.map((id) => vanConsumable(id)?.hint).find(Boolean)
-      if (teaser) return teaser
-      return items.length > 0 ? `Got a ${itemNames(items)}? Use it from the Van tab.` : ""
+/** A `depart` outcome on an event: skip the rest of it. An open challenge still holds. */
+export function departEvent(acc: Acc, eventId: string): Acc {
+  const incident = acc.next.incident
+  if (!incident || incident.incident !== eventId) {
+    // It doesn't hold the slot, so all it has left is its timed beats.
+    const target: BeatRunTarget = { kind: "event", id: eventId }
+    const run = findRun(acc.next, target)
+    if (!run) return acc
+    const rest = { ...run, armed: run.fired, waiting: undefined }
+    return {
+      ...acc,
+      next: runPending(rest) ? withRun(acc.next, rest) : dropRun(acc.next, target),
     }
-    case "window":
-      return `Got a ${itemNames(step.resolvesWith)}? Use it from the Van tab.`
-    case "choice":
-      return step.holds ? "The van waits while the room decides." : ""
-    case "fund":
-      return fund ? `${FUND_PURPOSE_LABELS[step.purpose]}: ${fund.cost} coins.` : ""
-    default:
-      return ""
   }
+  return { ...acc, next: { ...acc.next, incident: cutShort(incident) } }
+}
+
+/** Drop the event's stop time and every step it hasn't started; a wait under way ends. */
+function cutShort(incident: ActiveIncident): ActiveIncident {
+  const { parkUntil: _park, parks: _parks, ...rest } = incident
+  const step = rest.steps[rest.step]
+  if (rest.running && step?.kind !== "wait") {
+    return { ...rest, leaving: true, steps: rest.steps.slice(0, rest.step + 1) }
+  }
+  const { running: _running, stepEndsAt: _ends, stepStartedAt: _started, ...idle } = rest
+  return { ...idle, leaving: true, steps: rest.steps.slice(0, rest.step) }
+}
+
+type SettleOptions = {
+  /** `sign`: no bare "Back on the road" (an item's sign said it). `all`: no closing line either. */
+  quiet?: "sign" | "all"
+  /** False when the event's opening sign already names the cost. */
+  announceFund?: boolean
+  /** The incident as its last step ended, for the refill the gauge already showed. */
+  prior?: ActiveIncident
+}
+
+/**
+ * What the active event does next: run its next step, wait for a challenge,
+ * poll, or its stop time, or end. Call it after anything on the event closed
+ * and after a whole outcome list applied, never in the middle of one.
+ */
+export function settleIncident(
+  acc: Acc,
+  rawCtx: TransitionContext,
+  options: SettleOptions = {},
+): Acc {
+  const incident = acc.next.incident
+  if (!incident || incident.busy || acc.next.status !== "driving") return acc
+  const ctx = refresh(rawCtx, acc.next)
+  if (incident.running) return syncHold(acc, ctx)
+  const target = eventTarget(incident)
+  const open = openChallenges(acc.next, target)
+  const polling = !incident.leaving && hasOpenPoll(acc.next, target)
+  const pending = incident.step < incident.steps.length
+  if (pending) {
+    // The van can be parked at a site when a passed event's later beat adds a step.
+    const elsewhere =
+      acc.next.fund !== undefined || acc.next.blockers.some((b) => b.kind === "parked")
+    if (!polling && !elsewhere && open.every(({ runtime }) => runtime.crawls)) {
+      return enterStep(acc, ctx, incident, options)
+    }
+    return syncHold(acc, ctx)
+  }
+  const mechanicAsks =
+    incident.atSiteId !== undefined &&
+    openChallenges(acc.next, { kind: "site", id: incident.atSiteId }).length > 0
+  if (open.length > 0 || polling || parkedFor(incident, ctx.now) || mechanicAsks) {
+    return syncHold(acc, ctx)
+  }
+  // One of its timed beats may still bring the fuel.
+  if (!incident.leaving && outOfFuel(acc.next, incident) && beatsToCome(acc.next, target)) {
+    return syncHold(acc, ctx)
+  }
+  return finishIncident(acc, ctx, incident, options)
+}
+
+/** The running step is done: on to the next. */
+function completeStep(acc: Acc, ctx: TransitionContext, options: SettleOptions = {}): Acc {
+  const prior = acc.next.incident
+  if (!prior) return acc
+  const { running: _running, stepEndsAt: _ends, stepStartedAt: _started, ...rest } = prior
+  return settleIncident(
+    { ...acc, next: { ...acc.next, incident: { ...rest, step: prior.step + 1 } } },
+    ctx,
+    { ...options, prior },
+  )
 }
 
 function enterStep(
   acc: Acc,
   ctx: TransitionContext,
   incident: ActiveIncident,
-  index: number,
-  options: { announceFund?: boolean } = {},
+  options: SettleOptions,
 ): Acc {
-  if (index >= incident.steps.length) return finishIncident(acc, ctx, incident)
-  const step = incident.steps[index]!
-  const current: ActiveIncident = {
-    ...incident,
-    step: index,
-    stepStartedAt: ctx.now,
-    stepEndsAt: undefined,
-  }
-  let state = acc.next
-  const effects: TripEffect[] = []
-  delete current.choice
-  const choice =
-    step.kind === "choice" ? step.choice : step.kind === "slow" ? step.choice : undefined
-  if (choice) {
-    // The room votes now; `CHOICE_DECIDED` resolves it (ADR 0222).
-    current.choice = { vote: { phase: "pending" } }
-    effects.push({
-      type: "open-vote",
-      target: { kind: "choice", incidentId: incident.id, step: index },
-    })
-  }
+  const step = incident.steps[incident.step]!
+  const current: ActiveIncident = { ...incident, running: true, stepStartedAt: ctx.now }
+  const running: Acc = { ...acc, next: { ...acc.next, incident: current } }
   switch (step.kind) {
-    case "choice":
-      current.stepEndsAt = ctx.now + step.choice.ms + CHOICE_GRACE_MS
-      if (step.holds) state = hold(state, incident, ctx.now)
-      else state = release(state, incident)
-      break
-    case "slow": {
-      const until = ctx.now + step.ms
-      current.stepEndsAt = until
-      const id = holdId(incident)
-      state = {
-        ...release(state, incident),
-        speedFactors: [
-          ...state.speedFactors.filter((f) => f.id !== id),
-          { id, factor: step.factor, until, source: incident.incident, label: incident.name },
-        ],
-      }
-      break
-    }
-    case "window":
-      current.stepEndsAt = ctx.now + step.ms
-      state = hold(state, incident, ctx.now)
-      effects.push({
-        type: "nudge-holders",
-        itemIds: step.resolvesWith.map(roadTripItemId),
-        message: `${incident.icon} ${incident.name}! You have a ${itemNames(step.resolvesWith)}: use it from the Van tab in the next ${Math.round(step.ms / 1000)}s.`,
-      })
-      break
     case "wait":
       current.stepEndsAt = ctx.now + step.ms
-      state = hold(state, incident, ctx.now)
-      break
+      return syncHold(running, ctx)
     case "fund":
       return openIncidentFund(
-        {
-          next: { ...hold(state, incident, ctx.now), incident: current },
-          log: acc.log,
-          effects: acc.effects,
-        },
+        syncHold(running, ctx),
         ctx,
         current,
         step,
@@ -534,29 +632,23 @@ function enterStep(
       )
     case "tow": {
       const site = findSite(ctx.map, step.siteId)
-      if (!site) return enterStep(acc, ctx, incident, index + 1)
+      if (!site) return completeStep(running, ctx, options)
       current.towFromMile = ctx.mile
-      const passed = towPast(
-        { next: release(state, incident), log: [], effects: [] },
-        ctx,
-        site.mile,
-      )
-      state = passed.next
-      acc = { ...acc, log: [...acc.log, ...passed.log] }
-      effects.push(...passed.effects, {
-        type: "sign",
-        variant: "info",
-        icon: "🚚",
-        title: `Towing to ${site.name}`,
-        body: `${milesLabel(Math.max(0, site.mile - ctx.mile))} on the hook.`,
-      })
-      break
+      const passed = towPast(syncHold(running, ctx), ctx, site.mile)
+      return {
+        ...passed,
+        effects: [
+          ...passed.effects,
+          {
+            type: "sign",
+            variant: "info",
+            icon: "🚚",
+            title: `Towing to ${site.name}`,
+            body: `${milesLabel(Math.max(0, site.mile - ctx.mile))} on the hook.`,
+          },
+        ],
+      }
     }
-  }
-  return {
-    next: { ...state, incident: current },
-    log: acc.log,
-    effects: [...acc.effects, ...effects],
   }
 }
 
@@ -602,31 +694,6 @@ function passOnTheHook(acc: Acc, ctx: TransitionContext): Acc {
   return next
 }
 
-/** Parts + live `van-effect` grants for `compileEventSteps` (ADR 0251). */
-function incidentStepContext(state: TripState, mile: number, now: number): IncidentStepContext {
-  const grants = liveGrants(state, now)
-  const immunities = grants
-    .filter((g): g is VanGrant & { effect: "immune" } => g.effect === "immune")
-    .map((g) => g.family)
-  const headways = grants.filter(
-    (g): g is VanGrant & { effect: "headway" } => g.effect === "headway",
-  )
-  const headway =
-    headways.length === 0
-      ? null
-      : {
-          factor: Math.max(...headways.map((g) => g.factor)),
-          durationScale: Math.min(...headways.map((g) => g.durationScale)),
-        }
-  return {
-    mile,
-    parts: installedPartIds(state),
-    knowledge: vanKnowledge(state),
-    ...(immunities.length > 0 ? { immunities } : {}),
-    ...(headway ? { headway } : {}),
-  }
-}
-
 function openIncidentFund(
   acc: Acc,
   ctx: TransitionContext,
@@ -639,7 +706,7 @@ function openIncidentFund(
   const feeGrant = liveGrants(state, ctx.now).find((g) => g.effect === "waive-fee")
   if (step.waivable && feeGrant) {
     const title = feeGrant.label ?? "Fees waived"
-    return enterStep(
+    return completeStep(
       {
         next: state,
         log: [...acc.log, incidentEntry(incident, "aaa")],
@@ -655,15 +722,13 @@ function openIncidentFund(
         ],
       },
       ctx,
-      incident,
-      incident.step + 1,
     )
   }
   const card = state.parts.membership
   if (step.waivable && card && vanPart(card.partId)?.waivesNextFee) {
     const parts = { ...state.parts }
     delete parts.membership
-    return enterStep(
+    return completeStep(
       {
         next: { ...state, parts },
         log: [
@@ -688,12 +753,10 @@ function openIncidentFund(
         ],
       },
       ctx,
-      incident,
-      incident.step + 1,
     )
   }
   const cost = Math.round(step.baseCost * ctx.costScale)
-  if (cost <= 0) return enterStep(acc, ctx, incident, incident.step + 1)
+  if (cost <= 0) return completeStep(acc, ctx)
   const mode = state.fundsMode
   const holdMs = fundHoldMs(mode, ctx.map)
   const gallons =
@@ -813,51 +876,69 @@ export function resolveIncidentFund(
     },
   ]
   if (!incident || incident.id !== fund.incidentId) return { next, log, effects }
-  return result(enterStep({ next, log, effects }, ctx, incident, incident.step + 1))
+  return result(completeStep({ next, log, effects }, ctx))
+}
+
+/**
+ * Timed beats that still post once the event cleared. One that reads how a poll
+ * or challenge went is a follow-up to it. A plain line describes the trouble
+ * ("Still crawling."), so it goes with it, unless the event only polled so far.
+ */
+function beatsAfterClear(event: TripEvent, incident: ActiveIncident, run: BeatRun): number[] {
+  const drivesOn =
+    event.parkMinutes === undefined &&
+    incident.steps.length === 0 &&
+    Object.keys(run.challenges ?? {}).length === 0
+  return run.armed.filter((index) => {
+    if (run.fired.includes(index)) return false
+    const when = event.beats?.[index]?.when
+    return (
+      drivesOn || (!!when && (conditionReadsSolved(when) || conditionChoses(when).length > 0))
+    )
+  })
 }
 
 function finishIncident(
   acc: Acc,
   ctx: TransitionContext,
   incident: ActiveIncident,
-  options: { quiet?: boolean; startQueue?: boolean } = {},
+  options: SettleOptions & { startQueue?: boolean } = {},
 ): Acc {
-  let cleared: Acc = {
-    next: release(acc.next, incident),
-    log: [...acc.log],
-    effects: [...acc.effects],
-  }
-  const event = ctx.map.events?.find((e) => e.id === incident.incident)
-  const eventRun = cleared.next.beatRuns.find(
-    (run) => run.target.kind === "event" && run.target.id === incident.incident,
+  const target = eventTarget(incident)
+  const event = findEvent(acc.next, ctx.map, incident.incident)
+  // Close open polls so departure beats see winners (ADR 0252), and let go of any challenge left.
+  const closed = flow(
+    {
+      ...acc,
+      next: {
+        ...release(acc.next, incident),
+        incident: { ...incident, busy: true, leaving: true },
+      },
+    },
+    ctx,
+    ...closePollEvents(acc.next, target),
+    { type: "CHALLENGE_ABANDONED", target },
   )
-  // Close open story polls so departure beats see winners (ADR 0252).
-  for (const [pollId, vote] of Object.entries(eventRun?.votes ?? {})) {
-    if (vote.phase === "open" || vote.phase === "pending") {
-      cleared = flow(cleared, ctx, {
-        type: "VOTE_CLOSED",
-        target: {
-          kind: "story",
-          target: { kind: "event", id: incident.incident },
-          pollId,
-        },
-      })
-    }
-  }
-  const departFacts = event
-    ? beatRunConditionFacts(cleared.next, { kind: "event", id: event.id })
-    : conditionFacts(cleared.next)
+  const departFacts = beatRunConditionFacts(closed.next, target)
+  const run = findRun(closed.next, target)
+  const stranded = outOfFuel(closed.next, incident)
+  const cut = incident.leaving || stranded || options.quiet === "all"
+  const followUps = event && run && !cut ? beatsAfterClear(event, incident, run) : []
   let state: TripState = {
-    ...cleared.next,
+    ...closed.next,
     incident: undefined,
-    beatRuns: cleared.next.beatRuns.filter((run) => run.incidentId !== incident.id),
+    beatRuns: closed.next.beatRuns.filter((run) => run.incidentId !== incident.id),
   }
-  const log: TripLogEvent[] = [...cleared.log]
-  const effects: TripEffect[] = [...cleared.effects]
+  const log: TripLogEvent[] = [...closed.log]
+  const effects: TripEffect[] = [...closed.effects]
   if (incident.refuels) {
     const preGallons = Math.max(0, gallonsLeft(state, ctx.gallonsUsed))
     const added = Math.max(0, state.tankGallons - preGallons)
-    const shown = refillShownAfterFill({ ...state, incident }, preGallons, ctx.now)
+    const shown = refillShownAfterFill(
+      { ...state, incident: options.prior ?? incident },
+      preGallons,
+      ctx.now,
+    )
     state = {
       ...state,
       lastFill: {
@@ -882,31 +963,35 @@ function finishIncident(
     if (site) log.push({ kind: "site", siteId: site.id, name: site.name, phase: "departed" })
   }
   log.push(incidentEntry(incident, "cleared", incident.refuels ? { refueled: true } : {}))
-  const departBeats = event ? matchingBeats(event.beats, "departure", departFacts) : []
+  const departBeats = run?.cleared ? [] : matchingBeats(event?.beats, "departure", departFacts)
   const unspokenDepart: typeof departBeats = []
   for (const beat of departBeats) {
     // Spoken departure lines post as dialogue bubbles; only narrator lines fill the sign (ADR 0254).
-    const spoken = beatNarrate(beat, undefined, ctx.map.characters)
-    if (spoken?.speaker) {
+    const spoken = beatNarrate(beat, incident.icon, ctx.map.characters)
+    if (spoken?.type === "narrate" && spoken.speaker) {
       effects.push(spoken)
     } else {
       unspokenDepart.push(beat)
     }
-    if (beat.outcomes?.length && event) {
+    if (beat.outcomes?.length) {
       const applied = flow({ next: state, log: [], effects: [] }, ctx, {
         type: "APPLY_OUTCOMES",
         outcomes: beat.outcomes,
-        source: { kind: "event", id: event.id },
+        source: { kind: "event", id: incident.incident },
       })
       state = applied.next
       log.push(...applied.log)
       effects.push(...applied.effects)
     }
   }
-  const clearedBody =
-    joinBeatNarratives(unspokenDepart, ctx.map.characters) ??
-    (event ? undefined : incident.clearedNarrative)
-  if (!options.quiet && state.status === "driving" && liveBlockers(state, ctx.now).length === 0) {
+  // Back only now, so its departure beats had no run to open anything on.
+  if (run && followUps.length > 0) {
+    const { incidentId: _ended, ...free } = run
+    state = withRun(state, { ...free, armed: [...run.fired, ...followUps], cleared: true })
+  }
+  const clearedBody = joinBeatNarratives(unspokenDepart, ctx.map.characters)
+  const quiet = stranded || options.quiet === "all" || (options.quiet === "sign" && !clearedBody)
+  if (!quiet && state.status === "driving" && liveBlockers(state, ctx.now).length === 0) {
     effects.push(
       clearedBody
         ? { ...BACK_ON_THE_ROAD, icon: incident.icon, body: clearedBody }
@@ -914,6 +999,14 @@ function finishIncident(
     )
   }
   const done: Acc = { next: state, log, effects }
+  if (stranded && state.status === "driving") {
+    // It ended without fuel, so the built-in event brings some. That one always does.
+    return beginIncident(done, refresh(ctx, state), {
+      incident: "out-of-gas",
+      source: "fuel",
+      builtIn: true,
+    })
+  }
   if (options.startQueue === false) return done
   return thenStartQueued(done, ctx)
 }
@@ -931,7 +1024,7 @@ export function triggerIncident(incident: TriggerableIncidentId): Transition {
   }
 }
 
-/** A mile event was reached (D23). One with no effect (and no choice) only narrates; it never queues. */
+/** A mile event was reached (D23). One that can't hold anything only narrates; it never queues. */
 export function fireScripted(eventId: string): Transition {
   return (state, ctx) => {
     if (state.status !== "driving" || state.scriptedFired.includes(eventId)) return null
@@ -940,8 +1033,7 @@ export function fireScripted(eventId: string): Transition {
     const next = { ...state, scriptedFired: [...state.scriptedFired, eventId] }
     // A gated event whose `when` fails is skipped for good, silently (ADR 0248).
     if (!conditionHolds(event.when, conditionFacts(state))) return { next }
-    // Narrative-only events never queue; one with a choice holds the incident slot (ADR 0222).
-    if (!event.effect && !eventChoice(event)) {
+    if (!eventCanHold(event)) {
       return result(noteEvent({ next, log: [], effects: [] }, ctx, event, "scripted"))
     }
     return startOrQueueIncident(next, ctx, {
@@ -956,119 +1048,31 @@ export function fireScripted(eventId: string): Transition {
 export function fireBeat(target: BeatRunTarget, index: number): Transition {
   return (state, ctx) => {
     const delivered = deliverBeat({ next: state, log: [], effects: [] }, ctx, target, index)
-    return delivered ? result(delivered) : null
-  }
-}
-
-/** A timed step ran out, or the tow reached its Mechanic. Idempotent on (incident, step). */
-export function advanceIncident(incidentId: string, step: number): Transition {
-  return (state, ctx) => {
-    const incident = state.incident
-    if (!incident || incident.id !== incidentId || incident.step !== step) return null
-    const current = incident.steps[step]
-    if (!current) return null
-    const acc: Acc = { next: state, log: [], effects: [] }
-    if (current.kind === "tow") return towArrived(acc, ctx, incident, current.siteId)
-    if (current.kind === "fund") return null
-    if (incident.stepEndsAt === undefined || ctx.now < incident.stepEndsAt) return null
-    const choice =
-      current.kind === "choice"
-        ? current.choice
-        : current.kind === "slow"
-          ? current.choice
-          : undefined
-    if (choice && incident.choice?.winner === undefined) {
-      const deadline = incident.stepStartedAt + choice.ms + CHOICE_GRACE_MS
-      if (current.kind === "slow" && ctx.now < deadline) {
-        // The slowdown ran out first: keep crawling until the vote closes.
-        return { next: extendSlow(state, incident, deadline) }
-      }
-      // Backstop: the poll should have closed by now. The tally or the default wins.
-      return result(flow(acc, ctx, { type: "VOTE_CLOSED", target: choiceTarget(incident) }))
-    }
-    const next = current.kind === "slow" ? release(state, incident) : state
-    return result(enterStep({ ...acc, next }, ctx, incident, step + 1))
-  }
-}
-
-function choiceTarget(incident: ActiveIncident) {
-  return { kind: "choice" as const, incidentId: incident.id, step: incident.step }
-}
-
-/** Keep a hosting slowdown going until `until` (its vote is still open). */
-function extendSlow(state: TripState, incident: ActiveIncident, until: number): TripState {
-  const id = holdId(incident)
-  return {
-    ...state,
-    incident: { ...incident, stepEndsAt: until },
-    speedFactors: state.speedFactors.map((f) => (f.id === id ? { ...f, until } : f)),
+    if (!delivered) return null
+    return result(target.kind === "event" ? settleIncident(delivered, ctx) : delivered)
   }
 }
 
 /**
- * CHOICE_DECIDED (flow handler): the winning option's outcomes and narrative
- * apply, then the step advances. A slowdown hosting the choice advances once
- * its own time is up too; an item that already ended it ends the incident.
+ * A timed step ran out, the tow reached its Mechanic, or the event's stop time
+ * passed. Idempotent on (incident, step).
  */
-export const choiceDecidedHandler: FlowHandler = (acc, event, ctx, emit: Emit) => {
-  if (event.type !== "CHOICE_DECIDED") return acc
-  const incident = acc.next.incident
-  if (!incident || incident.id !== event.incidentId || incident.step !== event.step) return acc
-  const step = incident.steps[incident.step]
-  const choice =
-    step?.kind === "choice" ? step.choice : step?.kind === "slow" ? step.choice : undefined
-  if (!choice || incident.choice?.winner !== undefined) return acc
-  const option = choice.options.find((o) => o.id === event.winner) ?? choice.options[0]!
-  const recorded: ActiveIncident = {
-    ...incident,
-    choice: {
-      ...(incident.choice ?? { vote: { phase: "decided" } }),
-      winner: option.id,
-      defaulted: event.defaulted,
-      ...(event.votes ? { votes: event.votes } : {}),
-    },
+export function advanceIncident(incidentId: string, step: number): Transition {
+  return (state, ctx) => {
+    const incident = state.incident
+    if (!incident || incident.id !== incidentId || incident.step !== step) return null
+    const acc: Acc = { next: state, log: [], effects: [] }
+    if (!incident.running) {
+      if (incident.parkUntil === undefined || ctx.now < incident.parkUntil) return null
+      const { parkUntil: _done, ...rest } = incident
+      return result(settleIncident({ ...acc, next: { ...state, incident: rest } }, ctx))
+    }
+    const current = incident.steps[step]
+    if (current?.kind === "tow") return towArrived(acc, ctx, incident, current.siteId)
+    if (current?.kind !== "wait") return null
+    if (incident.stepEndsAt === undefined || ctx.now < incident.stepEndsAt) return null
+    return result(completeStep(acc, ctx))
   }
-  const total = event.votes?.reduce((sum, n) => sum + n, 0) ?? 0
-  const body =
-    total === 0
-      ? `No votes. ${option.label}.`
-      : event.defaulted
-        ? `Tied. ${option.label}.`
-        : `The room voted ${option.label}.`
-  let next: Acc = {
-    next: { ...acc.next, incident: recorded },
-    log: [
-      ...acc.log,
-      {
-        kind: "choice",
-        eventId: incident.incident,
-        question: choice.question,
-        winner: option.id,
-        label: option.label,
-        ...(event.votes ? { votes: event.votes } : {}),
-        defaulted: event.defaulted,
-      },
-    ],
-    effects: [
-      ...acc.effects,
-      { type: "sign", variant: "info", icon: incident.icon, title: choice.question, body },
-      ...(option.narrative?.trim()
-        ? [{ type: "narrate" as const, body: option.narrative.trim() }]
-        : []),
-    ],
-  }
-  next = emit(next, {
-    type: "APPLY_OUTCOMES",
-    outcomes: option.outcomes,
-    source: { kind: "choice", eventId: incident.incident, optionId: option.id },
-  })
-  const live = next.next.incident
-  if (!live || live.id !== incident.id || live.step !== incident.step) return next
-  const liveCtx = refresh(ctx, next.next)
-  if (live.choice?.endAfter) return finishIncident(next, liveCtx, live, { quiet: true })
-  if (step!.kind === "slow" && ctx.now < incident.stepStartedAt + step!.ms) return next
-  const released = step!.kind === "slow" ? { ...next, next: release(next.next, live) } : next
-  return enterStep(released, liveCtx, live, live.step + 1)
 }
 
 function towArrived(
@@ -1118,89 +1122,74 @@ function towArrived(
   if (narrations.length) effects.push(...narrations)
   effects.push(...narrativeSounds(site, "arrival"))
   effects.push(...shop.open)
-  return result(enterStep({ next: state, log, effects }, ctx, atMechanic, incident.step + 1))
+  return result(completeStep({ next: state, log, effects }, ctx))
 }
 
-/** Whether `shortId` ends the current step: a window or slowdown that names it. */
-export function itemEndsCurrentStep(state: TripState, shortId: string): boolean {
-  const incident = state.incident
-  const step = incident?.steps[incident.step]
-  if (step?.kind !== "window" && step?.kind !== "slow") return false
-  return (step.resolvesWith ?? []).includes(shortId)
-}
-
-/** Fix-a-Flat / CB Radio: end the incident they resolve. Null when there's nothing to fix. */
+/** Fix-a-Flat / CB Radio: solve the open challenge that lists it. Null when there's nothing to fix. */
 export function useIncidentItem(shortId: string, user: Traveler): Transition {
   return (state, ctx) => {
-    const incident = state.incident
-    const item = vanConsumable(shortId)
-    if (!incident || !item || !itemEndsCurrentStep(state, shortId)) return null
-    const step = incident.steps[incident.step]
-    if (step?.kind === "slow" && step.choice && incident.choice?.winner === undefined) {
-      // The slowdown ends now; the event ends once the room's vote closes.
-      return {
-        next: {
-          ...release(state, incident),
-          incident: { ...incident, choice: { ...incident.choice!, endAfter: true } },
-        },
-        log: [
-          incidentEntry(incident, "resolved", {
-            resolvedBy: { userId: user.userId, name: user.name, itemId: roadTripItemId(shortId) },
-          }),
-        ],
-        effects: [
-          {
-            type: "sign",
-            variant: "success",
-            icon: item.emoji,
-            title: `${user.name} ${item.resolvedCopy.title}`,
-            body: item.resolvedCopy.body,
-          },
-        ],
-      }
-    }
-    const done = finishIncident(
-      {
-        next: state,
-        log: [
-          incidentEntry(incident, "resolved", {
-            resolvedBy: { userId: user.userId, name: user.name, itemId: roadTripItemId(shortId) },
-          }),
-        ],
-        effects: [
-          {
-            type: "sign",
-            variant: "success",
-            icon: item.emoji,
-            title: `${user.name} ${item.resolvedCopy.title}`,
-            body: item.resolvedCopy.body,
-          },
-        ],
-      },
-      ctx,
-      incident,
-      { quiet: true },
-    )
-    return result(done)
+    const open = openChallengeForItem(state, ctx.map, shortId)
+    if (!open) return null
+    return dispatch({
+      type: "CHALLENGE_SOLVED",
+      target: open.target,
+      id: open.id,
+      by: user.userId,
+      via: shortId,
+      itemUserName: user.name,
+    })(state, ctx)
   }
 }
 
-/** Host skips the current timed step (Quick Access). Fund steps are waived by the plugin; tows can't be skipped. */
+/**
+ * Host skips what the event is waiting on (Quick Access): its wait, a poll, a
+ * challenge's time limit, or its stop time. Fund steps are waived by the
+ * plugin; tows can't be skipped, and a challenge with no limit takes Leave now
+ * or Mark solved.
+ */
 export const skipIncidentStep: Transition = (state, ctx) => {
   const incident = state.incident
-  const step = incident?.steps[incident.step]
-  if (!incident || !step || step.kind === "fund" || step.kind === "tow") return null
-  let acc: Acc = { next: state, log: [incidentEntry(incident, "skipped")], effects: [] }
-  const hostsChoice = step.kind === "choice" || (step.kind === "slow" && step.choice)
-  if (hostsChoice && incident.choice?.winner === undefined) {
-    // A host skip closes the vote: the tally so far, or the default.
-    acc = flow(acc, ctx, { type: "VOTE_CLOSED", target: choiceTarget(incident) })
-    const live = acc.next.incident
-    if (!live || live.id !== incident.id || live.step !== incident.step) return result(acc)
+  if (!incident) return null
+  const acc: Acc = { next: state, log: [incidentEntry(incident, "skipped")], effects: [] }
+  if (incident.running) {
+    return incident.steps[incident.step]?.kind === "wait" ? result(completeStep(acc, ctx)) : null
   }
-  const live = acc.next.incident!
-  const next = step.kind === "slow" ? release(acc.next, live) : acc.next
-  return result(enterStep({ ...acc, next }, refresh(ctx, next), live, live.step + 1))
+  const target = eventTarget(incident)
+  const timed = openChallenges(state, target).find(({ runtime }) => runtime.endsAt !== undefined)
+  if (timed) {
+    return result(flow(acc, ctx, { type: "CHALLENGE_EXPIRED", target, id: timed.id }))
+  }
+  const polls = closePollEvents(state, target)
+  if (polls.length > 0) return result(flow(acc, ctx, polls[0]!))
+  if (!parkedFor(incident, ctx.now)) return null
+  const { parkUntil: _skipped, ...rest } = incident
+  return result(settleIncident({ ...acc, next: { ...state, incident: rest } }, ctx))
+}
+
+/**
+ * Host Leave now on an event (ADR 0295): give up its challenges and end it.
+ * Null when there's none, or while it's paying or towing (Skip step waives a fund).
+ */
+export const leaveEvent: Transition = (state, ctx) => {
+  const incident = state.incident
+  const running = incident?.running ? incident.steps[incident.step] : undefined
+  if (running && running.kind !== "wait") return null
+  const target = incident
+    ? eventTarget(incident)
+    : openChallenges(state).find((open) => open.target.kind === "event")?.target
+  if (!target) return null
+  let acc = flow({ next: state, log: [], effects: [] }, ctx, {
+    type: "CHALLENGE_ABANDONED",
+    target,
+  })
+  if (incident?.atSiteId) {
+    const site: BeatRunTarget = { kind: "site", id: incident.atSiteId }
+    acc = flow(acc, ctx, { type: "CHALLENGE_ABANDONED", target: site })
+  }
+  if (!acc.next.incident) return changed(state, acc)
+  return result(
+    settleIncident({ ...acc, next: { ...acc.next, incident: cutShort(acc.next.incident) } }, ctx),
+  )
 }
 
 /** Install a part (D20): one per slot, announced. Refused (null) for the same part twice or outside a trip. */

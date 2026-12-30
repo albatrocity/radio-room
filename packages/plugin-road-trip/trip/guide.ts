@@ -1,4 +1,5 @@
 import {
+  mapSites,
   isSecretSite,
   layersRevealedBy,
   tripGuideItem,
@@ -30,7 +31,7 @@ export function layersToUnlock(state: TripState, map: TripMap, shortId: string):
 
 /** Site ids a Trip Guide would reveal now: on the path ahead, unrevealed, not secret. */
 export function guideRevealTargets(state: TripState, ctx: TransitionContext): string[] {
-  return ctx.map.sites
+  return mapSites(ctx.map)
     .filter((site) => {
       const runtime = state.sites[site.id]
       if (!runtime || runtime.revealed || isSecretSite(site)) return false

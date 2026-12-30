@@ -46,8 +46,8 @@ import {
 import type { SiteAssetKind } from "../../tripMap/siteAssets"
 import type { InsertPlacement, TripEventDraft, TripSiteDraft } from "../../tripMap/tripMapDraft"
 import type { TripInsertActions } from "./TripInsertPanel"
-import type { IncidentId, SitePreset } from "@repo/road-trip-map"
-import {
+import type { SitePreset } from "@repo/road-trip-map"
+import { mapSites, mapEvents,
   GENERIC_SITE_PRESETS,
   MAIN_ROUTE_ID,
   TRIP_CHARACTERS_MAX,
@@ -59,15 +59,16 @@ import { toaster } from "../ui/toaster"
 import { useDebouncedValue } from "../../hooks/useDebouncedValue"
 import {
   DEFAULT_PREVIEW_WALLETS,
-  EVENT_PRESET_BUTTONS,
-  addBlankEvent,
+  EVENT_STARTER_BUTTONS,
+  addEventFromStarter,
+  readDraft,
+  oldDraft,
+  forgetOldDraft,
   addBlankSite,
-  addEventFromPreset,
   addSiteFromPreset,
   siteSlugFromName,
   draftRouteMiles,
   hasFuelEvent,
-  liftDraft,
   loadDraft,
   mapJson,
   moveEvent,
@@ -99,6 +100,7 @@ import {
   saveTripMapFile,
 } from "../../tripMap/tripMapFiles"
 import { isMapsMode } from "../../studio/studioMode"
+import { downloadText } from "../../tripMap/downloadText"
 import { downloadTripOverview, renderTripOverviewHtml } from "../../tripMap/tripOverview"
 import {
   addAltRoute,
@@ -313,9 +315,9 @@ function selectionStillExists(draft: TripMapInput, selection: MapSelection): boo
   if (!selection) return true
   switch (selection.kind) {
     case "site":
-      return draft.sites.some((s) => s.id === selection.id)
+      return mapSites(draft).some((s) => s.id === selection.id)
     case "event":
-      return (draft.events ?? []).some((e) => e.id === selection.id)
+      return mapEvents(draft).some((e) => e.id === selection.id)
     case "route":
       return (draft.routes ?? []).some((r) => r.id === selection.id)
     case "layer":
@@ -342,8 +344,9 @@ export function TripMapEditor() {
     canUndo,
     canRedo,
   } = useTripMapHistory(loadDraft)
+  const [setAside, setSetAside] = useState<string | null>(oldDraft)
   const [selection, setSelection] = useState<MapSelection>(null)
-  const [focusedRoute, setFocusedRoute] = useState(MAIN_ROUTE_ID)
+  const [focusedRoute, setFocusedRoute] = useState<string>(MAIN_ROUTE_ID)
   const [departAt, setDepartAt] = useState(() => Date.now())
   const [roomType, setRoomType] = useState<TripRoomType>("radio")
   const [importText, setImportText] = useState("")
@@ -463,7 +466,7 @@ export function TripMapEditor() {
     })
   }
   const selectedEventId = selection?.kind === "event" ? selection.id : null
-  const fuelEvents = (draft.events ?? []).filter((e) => eventTrigger(e) === "fuel")
+  const fuelEvents = mapEvents(draft).filter((e) => eventTrigger(e) === "fuel")
   const selectedLayer =
     selection?.kind === "layer" ? draft.layers?.find((l) => l.id === selection.id) : undefined
   const selectedMap =
@@ -493,13 +496,8 @@ export function TripMapEditor() {
     setDraft(next.draft)
     selectAndScroll({ kind: "site", id: next.siteId })
   })
-  const insertBlankEvent = useStableCallback((placement: InsertPlacement) => {
-    const next = addBlankEvent(draft, placement)
-    setDraft(next.draft)
-    selectAndScroll({ kind: "event", id: next.eventId })
-  })
-  const insertEventPreset = useStableCallback((presetId: IncidentId, placement: InsertPlacement) => {
-    const next = addEventFromPreset(draft, presetId, placement)
+  const insertEvent = useStableCallback((starterId: string, placement: InsertPlacement) => {
+    const next = addEventFromStarter(draft, starterId, placement)
     setDraft(next.draft)
     selectAndScroll({ kind: "event", id: next.eventId })
   })
@@ -512,11 +510,10 @@ export function TripMapEditor() {
     () => ({
       onInsertBlankSite: insertBlankSite,
       onInsertSitePreset: insertSitePreset,
-      onInsertBlankEvent: insertBlankEvent,
-      onInsertEventPreset: insertEventPreset,
+      onInsertEvent: insertEvent,
       onInsertBranch: insertBranch,
     }),
-    [insertBlankSite, insertSitePreset, insertBlankEvent, insertEventPreset, insertBranch],
+    [insertBlankSite, insertSitePreset, insertEvent, insertBranch],
   )
   const selectSite = (siteId: string | null) => {
     selectAndScroll(siteId ? { kind: "site", id: siteId } : null)
@@ -603,7 +600,12 @@ export function TripMapEditor() {
 
   const importJson = (text: string): boolean => {
     try {
-      setDraft(liftDraft(JSON.parse(text)))
+      const read = readDraft(JSON.parse(text))
+      if (!read.ok) {
+        toaster.create({ title: "Can't open that map", description: read.error, type: "error" })
+        return false
+      }
+      setDraft(read.draft)
       setSelection(null)
       setImportText("")
       return true
@@ -771,8 +773,7 @@ export function TripMapEditor() {
                       }
                       setDraft((current) => ({
                         ...current,
-                        sites: [],
-                        events: undefined,
+                        stops: [],
                         routes: undefined,
                         layers: undefined,
                         maps: undefined,
@@ -791,6 +792,40 @@ export function TripMapEditor() {
           </Menu.Root>
         </HStack>
       </HStack>
+
+      {setAside ? (
+        <HStack
+          gap="3"
+          wrap="wrap"
+          borderWidth="1px"
+          borderColor="orange.emphasized"
+          bg="orange.subtle"
+          borderRadius="md"
+          px="3"
+          py="2"
+        >
+          <Text fontSize="sm" flex="1" minW="240px">
+            Your last draft was in an older format that no longer opens, so this is the sample map.
+          </Text>
+          <Button
+            size="xs"
+            variant="outline"
+            onClick={() => downloadText("old-trip-map-draft.json", setAside)}
+          >
+            Download old draft
+          </Button>
+          <Button
+            size="xs"
+            variant="ghost"
+            onClick={() => {
+              forgetOldDraft()
+              setSetAside(null)
+            }}
+          >
+            Discard it
+          </Button>
+        </HStack>
+      ) : null}
 
       <SidebarSection
         title="Trip"
@@ -1176,34 +1211,27 @@ export function TripMapEditor() {
           <Portal>
             <Menu.Positioner>
               <Menu.Content minW="200px">
-                <Menu.Item
-                  value="blank-event"
-                  onClick={() => {
-                    const next = addBlankEvent(draft)
-                    setDraft(next.draft)
-                    selectEvent(next.eventId)
-                  }}
-                >
-                  ⚡ Blank event
-                </Menu.Item>
-                <Menu.Separator />
-                <Menu.ItemGroup>
-                  <Menu.ItemGroupLabel>Presets</Menu.ItemGroupLabel>
-                  {EVENT_PRESET_BUTTONS.map((preset) => (
-                    <Menu.Item
-                      key={preset.id}
-                      value={`event-preset:${preset.id}`}
-                      disabled={preset.fuel && hasFuelEvent(draft)}
-                      onClick={() => {
-                        const next = addEventFromPreset(draft, preset.id)
-                        setDraft(next.draft)
-                        selectEvent(next.eventId)
-                      }}
-                    >
-                      {preset.icon} {preset.name}
-                    </Menu.Item>
-                  ))}
-                </Menu.ItemGroup>
+                {EVENT_STARTER_BUTTONS.map((starter) => (
+                  <Menu.Item
+                    key={starter.id}
+                    value={`event:${starter.id}`}
+                    disabled={starter.fuel && hasFuelEvent(draft)}
+                    onClick={() => {
+                      const next = addEventFromStarter(draft, starter.id)
+                      setDraft(next.draft)
+                      selectEvent(next.eventId)
+                    }}
+                  >
+                    <Stack gap="0">
+                      <Text fontSize="sm">
+                        {starter.icon} {starter.label}
+                      </Text>
+                      <Text fontSize="xs" color="fg.muted">
+                        {starter.help}
+                      </Text>
+                    </Stack>
+                  </Menu.Item>
+                ))}
               </Menu.Content>
             </Menu.Positioner>
           </Portal>
@@ -1272,8 +1300,7 @@ export function TripMapEditor() {
             }}
             onInsertBlankSite={insertActions.onInsertBlankSite}
             onInsertSitePreset={insertActions.onInsertSitePreset}
-            onInsertBlankEvent={insertActions.onInsertBlankEvent}
-            onInsertEventPreset={insertActions.onInsertEventPreset}
+            onInsertEvent={insertActions.onInsertEvent}
             onFocusedRouteChange={setFocusedRoute}
           />
         </Box>
@@ -1333,8 +1360,8 @@ export function TripMapEditor() {
                   const isSelected =
                     selection?.kind === "layer" && selection.id === layer.id
                   const count =
-                    draft.sites.filter((s) => s.layer === layer.id).length +
-                    (draft.events ?? []).filter((e) => e.layer === layer.id).length
+                    mapSites(draft).filter((s) => s.layer === layer.id).length +
+                    mapEvents(draft).filter((e) => e.layer === layer.id).length
                   return (
                     <HStack
                       key={layer.id}

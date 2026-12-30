@@ -33,8 +33,14 @@ import {
   tripKeyItemFor,
   tripKeyItemShortId,
 } from "./tripKeyItems"
+import { mapEvents, mapSites } from "./stops"
 
 const TICKET: TripCondition = { has: "ticket" }
+
+/** Swap the map's events, keeping its sites. */
+function setEvents(m: TripMapInput, events: TripMapInput["stops"]): void {
+  m.stops = [...mapSites(m), ...events]
+}
 
 /** The branch sample plus a ticket the Gas Stop gives on departure and the Diner reads. */
 function keyedInput(): TripMapInput {
@@ -50,7 +56,7 @@ function keyedInput(): TripMapInput {
     },
     ...(input.keyItems ?? []),
   ]
-  for (const site of input.sites) {
+  for (const site of mapSites(input)) {
     if (site.id === "gas-stop") {
       site.beats = [{ at: "departure", outcomes: [{ kind: "give-key", key: "ticket" }] }]
     }
@@ -75,8 +81,8 @@ function keyedMap(input: TripMapInput = keyedInput()): TripMap {
   return tripMapSchema.parse(input)
 }
 
-const DINER = SAMPLE_BRANCH_MAP.sites.findIndex((s) => s.id === "diner")
-const GAS = SAMPLE_BRANCH_MAP.sites.findIndex((s) => s.id === "gas-stop")
+const DINER = SAMPLE_BRANCH_MAP.stops.findIndex((s) => s.id === "diner")
+const GAS = SAMPLE_BRANCH_MAP.stops.findIndex((s) => s.id === "gas-stop")
 
 function codes(map: TripMap): string[] {
   return lintTripMap(map).map((issue) => issue.code)
@@ -187,10 +193,18 @@ describe("condition grammar (ADR 0230)", () => {
       false,
     )
     expect(
-      describeCondition(choseYes, (id) => id, (_poll, option) => `"${option}"`),
+      describeCondition(
+        choseYes,
+        (id) => id,
+        (_poll, option) => `"${option}"`,
+      ),
     ).toBe('voted "yes"')
     expect(
-      describeCondition({ not: choseYes }, (id) => id, (_poll, option) => `"${option}"`),
+      describeCondition(
+        { not: choseYes },
+        (id) => id,
+        (_poll, option) => `"${option}"`,
+      ),
     ).toBe('did not vote "yes"')
   })
 
@@ -217,9 +231,12 @@ describe("condition grammar (ADR 0230)", () => {
         beatRunFacts([], undefined, { "troll-song": { phase: "solved", via: "title" } }),
       ),
     ).toBe(true)
-    expect(evaluateCondition({ not: solved }, beatRunFacts([], undefined, { "troll-song": { phase: "open" } }))).toBe(
-      true,
-    )
+    expect(
+      evaluateCondition(
+        { not: solved },
+        beatRunFacts([], undefined, { "troll-song": { phase: "open" } }),
+      ),
+    ).toBe(true)
     expect(describeCondition(solved)).toBe("solved troll-song")
     expect(describeCondition({ not: solved })).toBe("did not solve troll-song")
   })
@@ -228,7 +245,7 @@ describe("condition grammar (ADR 0230)", () => {
 describe("key item schema (ADR 0230)", () => {
   it("parses key items, the new outcome kinds, narrative cases, and offer conditions", () => {
     const input = keyedInput()
-    const gas = input.sites.find((s) => s.id === "gas-stop")!
+    const gas = mapSites(input).find((s) => s.id === "gas-stop")!
     gas.shop = { offers: [{ definitionId: "road-trip:map-local", when: { not: TICKET } }] }
     gas.beats = [
       ...(gas.beats ?? []),
@@ -244,7 +261,7 @@ describe("key item schema (ADR 0230)", () => {
     expect(result.ok).toBe(true)
     if (!result.ok) return
     expect(result.map.keyItems?.[0]).toMatchObject({ id: "ticket", icon: "🎟️", coinValue: 0 })
-    const diner = result.map.sites.find((s) => s.id === "diner")!
+    const diner = mapSites(result.map).find((s) => s.id === "diner")!
     expect(diner.beats?.[2]?.outcomes?.[1]).toEqual({
       kind: "give-item",
       item: "road-trip:map-local",
@@ -252,7 +269,7 @@ describe("key item schema (ADR 0230)", () => {
       qty: 1,
       when: { not: TICKET },
     })
-    expect(result.map.sites.find((s) => s.id === "gas-stop")?.shop?.offers?.[0]?.when).toEqual({
+    expect(mapSites(result.map).find((s) => s.id === "gas-stop")?.shop?.offers?.[0]?.when).toEqual({
       not: TICKET,
     })
   })
@@ -277,14 +294,14 @@ describe("key item schema (ADR 0230)", () => {
 
   it("rejects a too-deep condition anywhere in the map", () => {
     const input = keyedInput()
-    input.sites.find((s) => s.id === "diner")!.beats = [
+    mapSites(input).find((s) => s.id === "diner")!.beats = [
       { at: "arrival", when: nest(5), narrative: "Too deep" },
     ]
     const result = parseTripMap(input)
     expect(result.ok).toBe(false)
     expect(result.issues[0]).toMatchObject({
       code: "schema",
-      path: `sites.${DINER}.beats.0.when`,
+      path: `stops.${DINER}.beats.0.when`,
     })
   })
 
@@ -361,7 +378,7 @@ describe("conditional shop offers (ADR 0230)", () => {
 
   it("threads facts through the open-shop request", () => {
     const map = keyedMap()
-    const gas = { ...map.sites.find((s) => s.id === "gas-stop")! }
+    const gas = { ...mapSites(map).find((s) => s.id === "gas-stop")! }
     gas.shop = { offers: [{ definitionId: "road-trip:map-local", when: TICKET }] }
     expect(siteOpenRoomShopRequest(gas, "scope", NO_CONDITION_FACTS)).toBeNull()
     expect(siteOpenRoomShopRequest(gas, "scope", keyItemFacts(["ticket"]))?.offers).toEqual([
@@ -384,7 +401,7 @@ describe("key item lint (ADR 0230)", () => {
 
   it("flags unknown keys in give-key, take-key, give-item, conditions, and offers", () => {
     const input = keyedInput()
-    const diner = input.sites.find((s) => s.id === "diner")!
+    const diner = mapSites(input).find((s) => s.id === "diner")!
     diner.beats = [
       ...(diner.beats ?? []),
       {
@@ -402,22 +419,22 @@ describe("key item lint (ADR 0230)", () => {
     const unknown = lintTripMap(keyedMap(input)).filter((i) => i.code === "unknown-key")
     expect(unknown.every((i) => i.severity === "error")).toBe(true)
     expect(unknown.map((i) => i.path)).toEqual([
-      `sites.${DINER}.beats.3.outcomes.0.key`,
-      `sites.${DINER}.beats.3.outcomes.1.key`,
-      `sites.${DINER}.beats.3.outcomes.2.item`,
-      `sites.${DINER}.beats.3.when`,
-      `sites.${DINER}.shop.offers.0.definitionId`,
+      `stops.${DINER}.beats.3.outcomes.0.key`,
+      `stops.${DINER}.beats.3.outcomes.1.key`,
+      `stops.${DINER}.beats.3.outcomes.2.item`,
+      `stops.${DINER}.beats.3.when`,
+      `stops.${DINER}.shop.offers.0.definitionId`,
     ])
     expect(unknown[3]?.message).toMatch(/"wraith"/)
   })
 
   it("warns about a key nothing gives or sells, and counts a shop offer as a source", () => {
     const input = keyedInput()
-    input.sites.find((s) => s.id === "gas-stop")!.beats = undefined
+    mapSites(input).find((s) => s.id === "gas-stop")!.beats = undefined
     const issue = lintTripMap(keyedMap(input)).find((i) => i.code === "key-never-given")
     expect(issue).toMatchObject({ severity: "warning", path: "keyItems.0" })
 
-    input.sites.find((s) => s.id === "gas-stop")!.shop = {
+    mapSites(input).find((s) => s.id === "gas-stop")!.shop = {
       offers: [{ definitionId: "road-trip:key-ticket", basePrice: 5 }],
     }
     expect(codes(keyedMap(input))).not.toContain("key-never-given")
@@ -425,7 +442,7 @@ describe("key item lint (ADR 0230)", () => {
 
   it("warns when a condition reads a key changed earlier in the same list", () => {
     const input = keyedInput()
-    input.sites.find((s) => s.id === "gas-stop")!.beats = [
+    mapSites(input).find((s) => s.id === "gas-stop")!.beats = [
       {
         at: "departure",
         outcomes: [
@@ -437,13 +454,16 @@ describe("key item lint (ADR 0230)", () => {
     const issue = lintTripMap(keyedMap(input)).find(
       (i) => i.code === "condition-reads-same-list-grant",
     )
-    expect(issue).toMatchObject({ severity: "warning", path: `sites.${GAS}.beats.0.outcomes.1.when` })
+    expect(issue).toMatchObject({
+      severity: "warning",
+      path: `stops.${GAS}.beats.0.outcomes.1.when`,
+    })
     expect(issue?.message).toMatch(/Ticket Stub, which is given earlier/)
   })
 
   it("does not warn when the grant is in another list or after the reader", () => {
     const input = keyedInput()
-    input.sites.find((s) => s.id === "gas-stop")!.beats = [
+    mapSites(input).find((s) => s.id === "gas-stop")!.beats = [
       {
         at: "departure",
         outcomes: [
@@ -457,7 +477,7 @@ describe("key item lint (ADR 0230)", () => {
 
   it("warns for a take-key earlier in the same list too", () => {
     const input = keyedInput()
-    input.sites.find((s) => s.id === "diner")!.beats = [
+    mapSites(input).find((s) => s.id === "diner")!.beats = [
       {
         at: "departure",
         outcomes: [
@@ -496,35 +516,33 @@ describe("flow outline with conditions (ADR 0230)", () => {
 describe("key-item gated events (ADR 0248)", () => {
   it("parses an event-level when and lints its keys", () => {
     const input = keyedInput()
-    input.events = [
-      { id: "usher", name: "Usher", icon: "🎟️", mile: 2, when: TICKET },
-      { id: "ghost", name: "Ghost", icon: "👻", mile: 3, when: { has: "wraith" } },
-    ]
+    setEvents(input, [
+      { kind: "event", id: "usher", name: "Usher", icon: "🎟️", mile: 2, when: TICKET },
+      { kind: "event", id: "ghost", name: "Ghost", icon: "👻", mile: 3, when: { has: "wraith" } },
+    ])
     const map = keyedMap(input)
-    expect(map.events?.[0]?.when).toEqual(TICKET)
+    expect(mapEvents(map)[0]?.when).toEqual(TICKET)
     const unknown = lintTripMap(map).filter((i) => i.code === "unknown-key")
-    expect(unknown.map((i) => i.path)).toContain("events.1.when")
-    expect(describeTripFlow(map).keyItems.find((k) => k.id === "ticket")?.readBy).toContain(
-      "Usher",
-    )
+    expect(unknown.map((i) => i.path)).toContain("stops.9.when")
+    expect(describeTripFlow(map).keyItems.find((k) => k.id === "ticket")?.readBy).toContain("Usher")
   })
 
   it("allows several fuel events when earlier ones are gated, and picks the first that holds", () => {
     const gatedFuel = { ...eventFromPreset("out-of-gas", "can"), when: TICKET }
     const plainFuel = eventFromPreset("out-of-gas", "dry")
     const ok = keyedInput()
-    ok.events = [gatedFuel, plainFuel]
+    setEvents(ok, [gatedFuel, plainFuel])
     expect(codes(keyedMap(ok))).not.toContain("multiple-fuel-events")
 
     const shadowed = keyedInput()
-    shadowed.events = [plainFuel, gatedFuel]
+    setEvents(shadowed, [plainFuel, gatedFuel])
     const issue = lintTripMap(keyedMap(shadowed)).find((i) => i.code === "multiple-fuel-events")
-    expect(issue?.path).toBe("events.1")
+    expect(issue?.path).toBe("stops.9")
 
     const map = keyedMap(ok)
     expect(fuelEvent(map, keyItemFacts([])).id).toBe("dry")
     expect(fuelEvent(map, keyItemFacts(["ticket"])).id).toBe("can")
-    expect(fuelEvent({ events: [gatedFuel] }, keyItemFacts([])).id).toBe("out-of-gas")
+    expect(fuelEvent({ stops: [gatedFuel] }, keyItemFacts([])).id).toBe("out-of-gas")
   })
 })
 
@@ -544,7 +562,7 @@ describe("splitConditionalName", () => {
 describe("whenAt lint", () => {
   it("warns when whenAt is set on arrival, departure, or poll beats", () => {
     const input = keyedInput()
-    const diner = input.sites.find((s) => s.id === "diner")!
+    const diner = mapSites(input).find((s) => s.id === "diner")!
     diner.beats = [
       {
         at: "arrival",
@@ -590,9 +608,9 @@ describe("whenAt lint", () => {
     const warnings = lintTripMap(keyedMap(input)).filter((d) => d.code === "when-at-ignored")
     expect(warnings).toHaveLength(3)
     expect(warnings.map((d) => d.path)).toEqual([
-      `sites.${DINER}.beats.0.whenAt`,
-      `sites.${DINER}.beats.1.whenAt`,
-      `sites.${DINER}.beats.3.whenAt`,
+      `stops.${DINER}.beats.0.whenAt`,
+      `stops.${DINER}.beats.1.whenAt`,
+      `stops.${DINER}.beats.3.whenAt`,
     ])
   })
 })

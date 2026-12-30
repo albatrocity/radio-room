@@ -20,91 +20,299 @@
     "driveMinutes": 60,
     "tanksPerTrip": 1.8
   },
-  "sites": [
+  "title": "The journey to see Myhrr live in Concert",
+  "layers": [
     {
-      "id": "concert",
-      "icon": "🎸",
-      "mile": 60,
-      "name": "The Manger",
-      "role": "destination",
-      "presetId": "destination-venue",
-      "description": "Seeing Myrrh perform live is a once-in-a-lifetime experience!"
+      "id": "local-tips",
+      "icon": "💽",
+      "name": "Decrypted GPS Coordinates"
     },
     {
-      "id": "hanks-garage",
-      "icon": "🔧",
-      "mile": 43,
-      "name": "Hank's Garage",
-      "shop": {
-        "title": "Hank's parts counter",
-        "offers": [
-          {
-            "definitionId": "road-trip:turbocharger"
-          },
-          {
-            "definitionId": "road-trip:gas-canister"
-          },
-          {
-            "definitionId": "road-trip:aero-spoiler"
-          }
-        ]
-      },
-      "beats": [
-        {
-          "at": "arrival",
-          "narrative": "Hank is no longer with us, but his ghost is still overcharging for repairs.",
-          "narrativeVariant": "site"
-        }
+      "id": "local-tips-2",
+      "icon": "🌳",
+      "maps": [
+        "local-map"
       ],
-      "presetId": "mechanic",
-      "services": {
-        "mechanic": true
-      },
-      "description": "Nasty little auto shop"
+      "name": "Dispensaries"
     },
     {
-      "id": "gas-n-go-2",
-      "icon": "⛽",
-      "mile": 13.8,
-      "name": "Harmony Fuel",
+      "id": "local-tips-3",
+      "icon": "🗺️",
+      "name": "Señor Prawn's Shortcut"
+    },
+    {
+      "id": "local-tips-4",
+      "icon": "🍺🍸",
+      "maps": [
+        "local-map-2"
+      ],
+      "name": "Dive Bars"
+    }
+  ],
+  "routes": [
+    {
+      "id": "shortcut",
+      "end": {
+        "kind": "rejoin",
+        "mile": 29.2
+      },
+      "from": {
+        "mile": 24.7
+      },
+      "icon": "⛕",
+      "name": "Traffic Jam Reroute",
+      "entry": {
+        "kind": "vote",
+        "default": "stay",
+        "question": "GPS is incessantly trying to reroute around traffic"
+      },
+      "driveMinutes": 6
+    },
+    {
+      "id": "shortcut-2",
+      "end": {
+        "kind": "rejoin",
+        "mile": 47.9
+      },
+      "from": {
+        "mile": 37.8
+      },
+      "icon": "🛣️",
+      "name": "Señor Prawns Shortcut",
+      "entry": {
+        "kind": "vote",
+        "default": "stay"
+      },
+      "layer": "local-tips-3",
+      "driveMinutes": 5
+    }
+  ],
+  "tuning": {
+    "funds": {
+      "mode": "automatic",
+      "windowMinutes": 3
+    },
+    "skipPoll": {
+      "default": "skip",
+      "durationSec": 45,
+      "leadMinutes": 1.5
+    },
+    "lowFuelPct": 0.15,
+    "parkMinutes": 4,
+    "revealMiles": 3,
+    "tankGallons": 15,
+    "vanPlayback": {
+      "gentle": false,
+      "formats": [
+        "CD",
+        "TAPE"
+      ]
+    }
+  },
+  "keyItems": [
+    {
+      "id": "key-item",
+      "icon": "💽",
+      "name": "Encrypted CD",
+      "coinValue": 0,
+      "description": "Whatever's on this thing won't play on the van's stereo"
+    },
+    {
+      "id": "key-item-2",
+      "icon": "👃",
+      "name": "Delightful aroma",
+      "coinValue": 0
+    },
+    {
+      "id": "key-item-3",
+      "icon": "👕",
+      "name": "Soggy Toast Shirt",
+      "coinValue": 0,
+      "description": "A fairly unimaginative shirt with the words \"Soggy Toast\" across the front, as if that's supposed to mean anything to anyone."
+    },
+    {
+      "id": "key-item-4",
+      "icon": "🥨",
+      "name": "Snacks",
+      "coinValue": 0,
+      "description": "A duffel bag full of snacks"
+    },
+    {
+      "id": "key-item-5",
+      "icon": "🦏",
+      "name": "Mike's Appreciation",
+      "coinValue": 0
+    }
+  ],
+  "revision": 1,
+  "characters": [
+    {
+      "id": "character",
+      "icon": "🐌",
+      "name": "Jarvis",
+      "homeSiteId": "jarvis-electronics"
+    },
+    {
+      "id": "character-2",
+      "icon": "🦇",
+      "name": "Bertie"
+    },
+    {
+      "id": "character-3",
+      "icon": "🐌",
+      "name": "Emily",
+      "homeSiteId": "record-shop-3"
+    },
+    {
+      "id": "character-4",
+      "icon": "🦐",
+      "name": "Richard Prawn",
+      "homeSiteId": "richard-prawn-s-super-pawn"
+    },
+    {
+      "id": "character-5",
+      "icon": "🐀",
+      "name": "Sergio",
+      "homeSiteId": "garage-sale"
+    },
+    {
+      "id": "character-6",
+      "icon": "🦥",
+      "name": "Cliff",
+      "homeSiteId": "we-love-you-calyptus"
+    },
+    {
+      "id": "character-7",
+      "icon": "🦨",
+      "name": "Alice",
+      "homeSiteId": "hidden-forest-farms"
+    },
+    {
+      "id": "character-8",
+      "icon": "🐷",
+      "name": "Beatrice",
+      "homeSiteId": "sister-anne-s"
+    },
+    {
+      "id": "character-9",
+      "icon": "🐝",
+      "name": "Ben",
+      "homeSiteId": "the-daily-buzz"
+    },
+    {
+      "id": "character-10",
+      "icon": "🦛",
+      "name": "Grant",
+      "homeSiteId": "darby-s-snack-emporium"
+    },
+    {
+      "id": "character-11",
+      "icon": "🦎",
+      "name": "Sid",
+      "homeSiteId": "soggy-toast"
+    },
+    {
+      "id": "character-12",
+      "icon": "🦊",
+      "name": "Chuck",
+      "homeSiteId": "suds-with-buds"
+    },
+    {
+      "id": "character-13",
+      "icon": "🦏",
+      "name": "Mike",
+      "homeSiteId": "catalino-s-auto"
+    },
+    {
+      "id": "character-14",
+      "icon": "🐙",
+      "name": "Consuela",
+      "homeSiteId": "record-shop"
+    },
+    {
+      "id": "character-15",
+      "icon": "🦉",
+      "name": "Garrison",
+      "homeSiteId": "queen-s-pawn"
+    },
+    {
+      "id": "character-16",
+      "icon": "🪲",
+      "name": "Sandy",
+      "homeSiteId": "gas-n-go-3"
+    },
+    {
+      "id": "character-17",
+      "icon": "🐶",
+      "name": "Randy"
+    },
+    {
+      "id": "character-18",
+      "icon": "🐈",
+      "name": "Peepaw",
+      "homeSiteId": "peepaw-s-prepper-paradise"
+    },
+    {
+      "id": "character-19",
+      "icon": "🐆",
+      "name": "Damien",
+      "homeSiteId": "curveball-music-more"
+    },
+    {
+      "id": "character-20",
+      "icon": "🦧",
+      "name": "Big Terry",
+      "homeSiteId": "big-terry-s-truck-stop"
+    }
+  ],
+  "schemaVersion": 2,
+  "stops": [
+    {
+      "kind": "site",
+      "id": "the-daily-buzz",
+      "icon": "☕️",
+      "mile": 2.3,
+      "name": "The Daily Buzz",
       "shop": {
-        "title": "Harmony Convenience Counter",
         "offers": [
           {
-            "definitionId": "road-trip:fix-a-flat"
+            "basePrice": 10,
+            "definitionId": "item-shops:coffee"
           },
           {
-            "definitionId": "road-trip:aaa-card"
+            "basePrice": 10,
+            "definitionId": "item-shops:matcha-latte"
           },
           {
-            "definitionId": "item-shops:cold-beer"
-          },
-          {
+            "basePrice": 25,
             "definitionId": "item-shops:tour-laminate"
           },
           {
-            "definitionId": "item-shops:cd-cleaner"
+            "basePrice": 5,
+            "definitionId": "road-trip:investment-advice"
           },
           {
-            "definitionId": "item-shops:repulsive-seltzer"
+            "basePrice": 5,
+            "definitionId": "road-trip:negotiating-for-dummies"
           },
           {
-            "definitionId": "item-shops:coffee-pedal"
+            "basePrice": 5,
+            "definitionId": "road-trip:basics-of-automobile-mechanics"
           },
           {
-            "definitionId": "item-shops:private-bathroom"
+            "basePrice": 5,
+            "definitionId": "road-trip:advanced-automobile-mechanics"
           },
           {
-            "definitionId": "item-shops:pizza-slice"
+            "basePrice": 5,
+            "definitionId": "road-trip:defensive-driving"
           },
           {
-            "definitionId": "item-shops:potato-chips"
+            "basePrice": 5,
+            "definitionId": "road-trip:map-local-map"
           },
           {
-            "definitionId": "item-shops:beef-jerky"
-          },
-          {
-            "definitionId": "item-shops:antacid"
+            "definitionId": "road-trip:map-local-map-2"
           }
         ],
         "sample": {
@@ -112,20 +320,24 @@
           "weights": "rarity"
         }
       },
-      "presetId": "gas-station",
-      "services": {
-        "gas": {
-          "pricePerGallon": 8
+      "beats": [
+        {
+          "at": "arrival",
+          "speaker": "character-9",
+          "narrative": "omg omg omg I am so sorry, our espresso machine is broken and I've been flying around this place trying to figure out who can fix it. We've just got drip and matcha today. Really really sorry. Everything is marked down. God this is such a disaster."
+        },
+        {
+          "at": "departure",
+          "speaker": "character-9",
+          "narrative": "okay thank you so much, really sorry, please come again. Again, really sorry!"
         }
-      },
-      "skipPoll": {
-        "leadMinutes": 1
-      },
-      "description": "An opportunity to refuel body, mind, and van",
-      "parkMinutes": 2,
-      "revealMiles": 1
+      ],
+      "description": "A kitschy cafe with a modest book store",
+      "parkMinutes": 2.5,
+      "revealMiles": 2
     },
     {
+      "kind": "site",
       "id": "sister-anne-s",
       "icon": "🚜",
       "lore": "Built during the Great Depression, the barn that Record Barn operates out of has changed hands only one time throughout its history. The current owner doesn't give a rip about it, and leases it out to a small group of record store co-owners.",
@@ -344,6 +556,601 @@
       "revealMiles": 1
     },
     {
+      "kind": "site",
+      "id": "darby-s-snack-emporium",
+      "icon": "🥨",
+      "mile": 8.6,
+      "name": "Grant's Snack Emporium",
+      "shop": {
+        "offers": [
+          {
+            "definitionId": "item-shops:pizza-slice"
+          },
+          {
+            "definitionId": "item-shops:potato-chips"
+          },
+          {
+            "definitionId": "item-shops:beef-jerky"
+          },
+          {
+            "definitionId": "item-shops:neapolitan"
+          },
+          {
+            "definitionId": "item-shops:lemons"
+          },
+          {
+            "definitionId": "item-shops:cucumber-slices"
+          },
+          {
+            "definitionId": "item-shops:blueberries"
+          },
+          {
+            "definitionId": "item-shops:lychees"
+          },
+          {
+            "definitionId": "item-shops:green-peas"
+          },
+          {
+            "definitionId": "item-shops:tomatoes"
+          },
+          {
+            "definitionId": "item-shops:carrots"
+          },
+          {
+            "definitionId": "item-shops:cold-beer"
+          }
+        ]
+      },
+      "beats": [
+        {
+          "at": "arrival",
+          "speaker": "character-10",
+          "narrative": "heh heh you guys look hungry heh heh heh. buy someth'n heh heh. then you won't be hungry heh."
+        },
+        {
+          "at": 2,
+          "speaker": "character-10",
+          "outcomes": [
+            {
+              "id": "room-vote",
+              "kind": "poll",
+              "default": "no",
+              "minutes": 1,
+              "options": [
+                {
+                  "id": "yes",
+                  "label": "Yes"
+                },
+                {
+                  "id": "no",
+                  "label": "No"
+                }
+              ],
+              "question": "Take the snacks?"
+            }
+          ],
+          "narrative": "hey, you're headed up the road, yeah? would you mind delivering a package for me? It's uh...snacks...for my friend down at Catalino's Auto."
+        },
+        {
+          "at": 3,
+          "when": {
+            "chose": "room-vote",
+            "option": "yes"
+          },
+          "speaker": "character-10",
+          "outcomes": [
+            {
+              "key": "key-item-4",
+              "kind": "give-key",
+              "narrative": "Grant hands over the snacks."
+            },
+            {
+              "kind": "reveal",
+              "site": "catalino-s-auto"
+            }
+          ],
+          "narrative": "heh heh hell yeah. thanks. take these to Mike. i'll let him know you're coming."
+        },
+        {
+          "at": 3,
+          "when": {
+            "chose": "room-vote",
+            "option": "no"
+          },
+          "speaker": "character-10",
+          "narrative": "aw man okay that's cool, I get it, nobody wants to work anymore."
+        }
+      ],
+      "skipPoll": {
+        "leadMinutes": 1
+      },
+      "description": "A roadside snack shop for the travel-weary",
+      "parkMinutes": 3,
+      "revealMiles": 1
+    },
+    {
+      "kind": "site",
+      "id": "hidden-forest-farms",
+      "icon": "🌳",
+      "mile": 10.1,
+      "name": "Hidden Forest Farms",
+      "shop": {
+        "title": "Budtender counter",
+        "offers": [
+          {
+            "definitionId": "item-shops:preroll"
+          },
+          {
+            "definitionId": "item-shops:indica-gummies"
+          }
+        ]
+      },
+      "beats": [
+        {
+          "at": "arrival",
+          "narrative": "Plenty of parking at this small standalone building surrounded by trees. You enter and are welcomed by two skunk budtenders, happy to help. No digital kiosks, no driver's license scans, just great customer service. ",
+          "narrativeVariant": "site"
+        },
+        {
+          "at": "arrival",
+          "speaker": "character-7",
+          "narrative": "We just have the basics today, still working on beefing up our inventory."
+        },
+        {
+          "at": "departure",
+          "outcomes": [
+            {
+              "key": "key-item-2",
+              "kind": "give-key",
+              "narrative": "The van carries a certain atmosphere down the road"
+            }
+          ],
+          "narrativeVariant": "site"
+        }
+      ],
+      "layer": "local-tips-2",
+      "description": "Distribution outlet for an organic cannabis farm",
+      "parkMinutes": 3,
+      "revealMiles": 2
+    },
+    {
+      "kind": "site",
+      "id": "curveball-music-more",
+      "icon": "⚾️",
+      "mile": 11.5,
+      "name": "Curveball Music & More",
+      "shop": {
+        "offers": [
+          {
+            "definitionId": "item-shops:scratched-cd"
+          },
+          {
+            "definitionId": "item-shops:pencil"
+          },
+          {
+            "definitionId": "item-shops:vu-meter"
+          },
+          {
+            "definitionId": "item-shops:beat-detector"
+          },
+          {
+            "definitionId": "item-shops:chromatic-tuner"
+          },
+          {
+            "definitionId": "item-shops:analog-delay-pedal"
+          },
+          {
+            "definitionId": "item-shops:fuzz-pedal"
+          },
+          {
+            "definitionId": "item-shops:tube-overdrive"
+          },
+          {
+            "definitionId": "item-shops:compressor-pedal"
+          },
+          {
+            "definitionId": "item-shops:boost-pedal"
+          },
+          {
+            "definitionId": "item-shops:buffer-pedal"
+          },
+          {
+            "definitionId": "item-shops:gate"
+          },
+          {
+            "definitionId": "item-shops:sample-hold"
+          }
+        ],
+        "sample": {
+          "count": 4,
+          "weights": "rarity"
+        }
+      },
+      "beats": [
+        {
+          "at": 1,
+          "speaker": "character-19",
+          "narrative": "Hey are you guys headed to The Manger to see Myrrh? I'm so jealous. I couldn't get off work. \"King Herod\" is one of my favorite songs of all time! Dunno if they play it anymore, though."
+        }
+      ],
+      "services": {
+        "physicalMedia": {
+          "picks": [
+            {
+              "id": "1QaR10Cc6qccLW9HMOqWKh",
+              "lore": "It's unclear what this project is, or more importantly, why it exists.",
+              "title": "From the Dugout",
+              "artist": "Perfect Pitch",
+              "format": "CD",
+              "source": "local",
+              "trackCount": 21
+            },
+            {
+              "id": "1CiZxXHjsZTyJKy1pRd5gu",
+              "title": "The Love of the Game",
+              "artist": "Perfect Spiral",
+              "format": "CD",
+              "source": "local",
+              "trackCount": 13
+            },
+            {
+              "id": "6ewAAs1KtFK3KZMzmq4wmc",
+              "year": 2024,
+              "title": "Diamond Jubilee",
+              "artist": "Cindy Lee",
+              "format": "CD",
+              "source": "local",
+              "trackCount": 32
+            },
+            {
+              "id": "1tEPPVFx8gNy6OCp5oRH1p",
+              "year": 1970,
+              "title": "Fôrça Bruta",
+              "artist": "Jorge Ben",
+              "format": "TAPE",
+              "source": "local",
+              "trackCount": 10
+            },
+            {
+              "id": "26cW0NkZGF8fD9yhk5gR78",
+              "year": 1978,
+              "title": "Sgt. Pepper's Lonely Hearts Club Band (Original Motion Picture Soundtrack)",
+              "artist": "Various Artists",
+              "format": "TAPE",
+              "source": "local",
+              "trackCount": 29
+            }
+          ]
+        }
+      },
+      "skipPoll": {
+        "leadMinutes": 1
+      },
+      "description": "A confusing concept for a store",
+      "parkMinutes": 3,
+      "revealMiles": 2
+    },
+    {
+      "kind": "site",
+      "id": "soggy-toast",
+      "icon": "🍻",
+      "mile": 12.7,
+      "name": "Soggy Toast",
+      "shop": {
+        "offers": [
+          {
+            "definitionId": "item-shops:whiskey-shot"
+          },
+          {
+            "definitionId": "item-shops:tequila-shot"
+          },
+          {
+            "definitionId": "item-shops:gin-and-tonic"
+          },
+          {
+            "definitionId": "item-shops:draft-beer"
+          }
+        ]
+      },
+      "beats": [
+        {
+          "at": "arrival",
+          "narrative": "The van parks and we file in. It's a small building with an L-shaped bar. There are no TVs in sight. The bartender looks stunned to see so many people coming in at once.",
+          "narrativeVariant": "site"
+        },
+        {
+          "at": "arrival",
+          "speaker": "character-11",
+          "narrative": "Uh...what'll it be?"
+        },
+        {
+          "at": 2,
+          "narrative": "The bartender seems to have taken a liking to us.",
+          "narrativeVariant": "site"
+        },
+        {
+          "at": 2.2,
+          "speaker": "character-11",
+          "outcomes": [
+            {
+              "key": "key-item-3",
+              "kind": "give-key",
+              "narrative": "The van gains a Soggy Toast shirt."
+            }
+          ],
+          "narrative": "You guys are alright. Since it's your first time, and I'm feelin' pretty generous today, here's some merch. On the house. Guess you'll have to fight over it."
+        },
+        {
+          "at": "departure",
+          "speaker": "character-11",
+          "narrative": "See ya next time."
+        }
+      ],
+      "layer": "local-tips-4",
+      "skipPoll": {
+        "leadMinutes": 1
+      },
+      "description": "A real dive, not one of those new manufactured ones",
+      "parkMinutes": 3,
+      "revealMiles": 1
+    },
+    {
+      "kind": "site",
+      "id": "gas-n-go-2",
+      "icon": "⛽",
+      "mile": 13.8,
+      "name": "Harmony Fuel",
+      "shop": {
+        "title": "Harmony Convenience Counter",
+        "offers": [
+          {
+            "definitionId": "road-trip:fix-a-flat"
+          },
+          {
+            "definitionId": "road-trip:aaa-card"
+          },
+          {
+            "definitionId": "item-shops:cold-beer"
+          },
+          {
+            "definitionId": "item-shops:tour-laminate"
+          },
+          {
+            "definitionId": "item-shops:cd-cleaner"
+          },
+          {
+            "definitionId": "item-shops:repulsive-seltzer"
+          },
+          {
+            "definitionId": "item-shops:coffee-pedal"
+          },
+          {
+            "definitionId": "item-shops:private-bathroom"
+          },
+          {
+            "definitionId": "item-shops:pizza-slice"
+          },
+          {
+            "definitionId": "item-shops:potato-chips"
+          },
+          {
+            "definitionId": "item-shops:beef-jerky"
+          },
+          {
+            "definitionId": "item-shops:antacid"
+          }
+        ],
+        "sample": {
+          "count": 3,
+          "weights": "rarity"
+        }
+      },
+      "presetId": "gas-station",
+      "services": {
+        "gas": {
+          "pricePerGallon": 8
+        }
+      },
+      "skipPoll": {
+        "leadMinutes": 1
+      },
+      "description": "An opportunity to refuel body, mind, and van",
+      "parkMinutes": 2,
+      "revealMiles": 1
+    },
+    {
+      "kind": "site",
+      "id": "catalino-s-auto",
+      "icon": "🔧",
+      "mile": 15.3,
+      "name": "Catalino's Auto",
+      "shop": {
+        "offers": [
+          {
+            "definitionId": "road-trip:turbocharger"
+          },
+          {
+            "definitionId": "road-trip:aero-spoiler"
+          },
+          {
+            "definitionId": "road-trip:cb-radio"
+          }
+        ]
+      },
+      "beats": [
+        {
+          "at": "arrival",
+          "when": {
+            "not": {
+              "has": "key-item-4"
+            }
+          },
+          "narrative": "The van pulls up to a single-door garage in a strip mall. A rhino, wearing oil-stained bibs with a patch reading \"Hungry Mike\" steps out.",
+          "narrativeVariant": "site"
+        },
+        {
+          "at": "arrival",
+          "when": {
+            "not": {
+              "has": "key-item-4"
+            }
+          },
+          "speaker": "character-13",
+          "narrative": "Hey there. Van looks like it's in pretty good shape, not sure I can do much for ya."
+        },
+        {
+          "at": 2,
+          "when": {
+            "not": {
+              "has": "key-item-5"
+            }
+          },
+          "whenAt": "now",
+          "speaker": "character-13",
+          "outcomes": [
+            {
+              "id": "room-vote",
+              "kind": "poll",
+              "default": "no",
+              "minutes": 1,
+              "options": [
+                {
+                  "id": "yes",
+                  "label": "Yes"
+                },
+                {
+                  "id": "no",
+                  "label": "No"
+                }
+              ],
+              "question": "Leave?"
+            }
+          ],
+          "narrative": "For real...I don't think I can help you out with anything. You should probably get back on the road."
+        },
+        {
+          "at": 3,
+          "when": {
+            "chose": "room-vote",
+            "option": "yes"
+          },
+          "outcomes": [
+            {
+              "kind": "depart"
+            }
+          ],
+          "narrativeVariant": "site"
+        },
+        {
+          "at": 3.5,
+          "when": {
+            "chose": "room-vote",
+            "option": "no"
+          },
+          "speaker": "character-13",
+          "narrative": "Uh...okay. Guess you can hang out."
+        },
+        {
+          "at": "arrival",
+          "when": {
+            "has": "key-item-4"
+          },
+          "narrative": "The van pulls up to a single-door garage in a strip mall. A rhino, wearing oil-stained bibs with a patch reading \"Hungry Mike\" steps out. As a group, we deduce that this is the Mike that the snacks are meant for. We let him know we have something for him.",
+          "narrativeVariant": "site"
+        },
+        {
+          "at": 0.25,
+          "when": {
+            "has": "key-item-4"
+          },
+          "speaker": "character-13",
+          "outcomes": [
+            {
+              "key": "key-item-4",
+              "kind": "take-key"
+            },
+            {
+              "key": "key-item-5",
+              "kind": "give-key",
+              "narrative": "Mike really appreciates the delivery."
+            }
+          ],
+          "narrative": "Oh sick! I'm so hungry, but I bet you could have guessed that! ;)"
+        },
+        {
+          "at": 0.3,
+          "when": {
+            "has": "key-item-4"
+          },
+          "narrative": "Mike takes the bag to the back office before returning to the group."
+        },
+        {
+          "at": 0.75,
+          "when": {
+            "has": "key-item-4"
+          },
+          "speaker": "character-13",
+          "outcomes": [
+            {
+              "by": "Mike",
+              "kind": "install-part",
+              "part": "road-trip:road-grip-tires"
+            }
+          ],
+          "narrative": "You really did me a solid, there. Lemme hook you up with a set of tires for your van. Road's been crazy messed-up out there lately."
+        },
+        {
+          "at": "departure",
+          "speaker": "character-13",
+          "narrative": "See ya around."
+        }
+      ],
+      "services": {
+        "mechanic": true
+      },
+      "description": "A small auto shop offering basic repairs",
+      "parkMinutes": 4,
+      "revealMiles": 2
+    },
+    {
+      "kind": "event",
+      "id": "event",
+      "icon": "🚨",
+      "mile": 16.6,
+      "name": "Pulled off the shoulder",
+      "when": {
+        "has": "key-item-2"
+      },
+      "parkMinutes": 2,
+      "parkedStatus": "Freaking out",
+      "beats": [
+        {
+          "at": "arrival",
+          "narrative": "Uh oh...flashing blue and red lights behind us. The van pulls over and waits.",
+          "narrativeVariant": "warning"
+        },
+        {
+          "at": 0.5,
+          "narrative": "A bloodhound in a police uniform approaches."
+        },
+        {
+          "at": 0.51,
+          "speaker": "character-17",
+          "narrative": "*sniff sniff* Do you know why I pulled you over?"
+        },
+        {
+          "at": 0.55,
+          "narrative": "You can almost taste the fear in the air as we wait for a follow-up to that rhetorical question."
+        },
+        {
+          "at": 0.6,
+          "speaker": "character-17",
+          "narrative": "Well, I just thought the tunes I was hearin' from your car were so darn good, I just had to letcha know. You're free to go, have a good one!"
+        }
+      ]
+    },
+    {
+      "kind": "site",
       "id": "scenic-overlook",
       "icon": "🏞️",
       "mile": 18.6,
@@ -376,6 +1183,498 @@
       "revealMiles": 1
     },
     {
+      "kind": "site",
+      "id": "record-shop-2",
+      "icon": "🦇",
+      "lore": "Established by owner-operator Bertie Bat in 1996, rumors have it that the store still operates on the original inventory.",
+      "mile": 21,
+      "name": "Belfry Legacy Media",
+      "shop": {
+        "buybackRate": 0.1
+      },
+      "beats": [
+        {
+          "at": "arrival",
+          "narrative": "The van pulls up to the third unit in an otherwise abandoned strip mall. Sun-bleached promotional posters plaster the windows: most are over a decade old. We open the front door. Light spills in and illuminates Bertie, the manager, handing upside down from the ceiling. She hands out flashlights and encourages us to flip through her inventory.",
+          "narrativeVariant": "site"
+        },
+        {
+          "at": "arrival",
+          "speaker": "character-2",
+          "narrative": "Hey y'all, welcome in. Please pull the door closed behind you."
+        },
+        {
+          "at": 2,
+          "when": {
+            "has": "key-item-3"
+          },
+          "speaker": "character-2",
+          "narrative": "Oh hey, nice Soggy Toast shirt! You're liable to find me there after the shop closes most nights."
+        },
+        {
+          "at": 2.5,
+          "speaker": "character-2",
+          "narrative": "You wouldn't happen to be headed to that Myrrh concert, would you? Maybe I'll see you all there! _Really_ hoping they play \"Hay\". It's an all-timer."
+        },
+        {
+          "at": "departure",
+          "narrative": "Bertie waves goodbye, causing a gust of wind to rustle the posters clinging to the storefront windows.",
+          "narrativeVariant": "site"
+        }
+      ],
+      "presetId": "record-shop",
+      "services": {
+        "physicalMedia": {
+          "picks": [
+            {
+              "id": "26cW0NkZGF8fD9yhk5gR78",
+              "year": 1978,
+              "title": "Sgt. Pepper's Lonely Hearts Club Band (Original Motion Picture Soundtrack)",
+              "artist": "Various Artists",
+              "format": "CD",
+              "source": "local",
+              "trackCount": 29
+            },
+            {
+              "id": "1Cjr2G0pfPlbgT5OZJ1khp",
+              "year": 1993,
+              "title": "In Pieces",
+              "artist": "Garth Brooks",
+              "format": "CD",
+              "source": "local",
+              "trackCount": 10
+            },
+            {
+              "id": "4W9R09kR4KoFPt0UDWSadG",
+              "year": 1982,
+              "title": "Believercise",
+              "artist": "Believercise",
+              "format": "CD",
+              "source": "local",
+              "trackCount": 11
+            },
+            {
+              "id": "7MBffOYoRwkAV1sI9W5vb2",
+              "year": 2006,
+              "title": "21 Number Ones",
+              "artist": "Kenny Rogers",
+              "format": "CD",
+              "source": "local",
+              "trackCount": 22
+            }
+          ]
+        }
+      },
+      "description": "A quaint haunt specializing in CDs and Cassettes",
+      "parkMinutes": 3,
+      "revealMiles": 2
+    },
+    {
+      "kind": "site",
+      "id": "big-terry-s-truck-stop",
+      "icon": "🚛",
+      "mile": 22.8,
+      "name": "Big Terry's Truck Stop",
+      "shop": {
+        "title": "Big Terry's Truck Slop",
+        "offers": [
+          {
+            "definitionId": "road-trip:obnoxious-horn"
+          },
+          {
+            "definitionId": "road-trip:cb-radio"
+          },
+          {
+            "definitionId": "item-shops:private-bathroom"
+          },
+          {
+            "definitionId": "item-shops:rubber-band"
+          },
+          {
+            "definitionId": "item-shops:9v-battery"
+          },
+          {
+            "definitionId": "item-shops:lock-pick"
+          },
+          {
+            "definitionId": "item-shops:locksmiths-kit"
+          },
+          {
+            "definitionId": "item-shops:burner-phone"
+          },
+          {
+            "definitionId": "item-shops:tour-laminate"
+          },
+          {
+            "definitionId": "item-shops:trailer"
+          },
+          {
+            "definitionId": "item-shops:van-cubby"
+          },
+          {
+            "definitionId": "item-shops:road-case"
+          },
+          {
+            "definitionId": "item-shops:repulsive-seltzer"
+          },
+          {
+            "definitionId": "item-shops:warm-beer"
+          },
+          {
+            "definitionId": "item-shops:cold-beer"
+          },
+          {
+            "definitionId": "item-shops:pencil"
+          }
+        ],
+        "sample": {
+          "count": 3,
+          "weights": "rarity"
+        },
+        "buybackRate": 1,
+        "openingMessage": "A bunch of stuff for sale, not all of it's quality"
+      },
+      "beats": [
+        {
+          "at": "arrival",
+          "speaker": "character-20",
+          "narrative": "Sup"
+        },
+        {
+          "at": 1,
+          "speaker": "character-20",
+          "narrative": "You uh...need a shower?"
+        },
+        {
+          "at": "departure",
+          "speaker": "character-20",
+          "narrative": "Okay. See ya next time."
+        }
+      ],
+      "services": {
+        "gas": {
+          "pricePerGallon": 6
+        }
+      },
+      "description": "A clean rest stop with a never ending chorus of shower announcements over the PA",
+      "parkMinutes": 3,
+      "revealMiles": 1
+    },
+    {
+      "kind": "event",
+      "id": "traffic-jam",
+      "icon": "🚗",
+      "mile": 25.6,
+      "name": "Traffic jam",
+      "presetId": "traffic-jam",
+      "beats": [
+        {
+          "at": "arrival",
+          "narrative": "Looks like there's some construction up ahead that's taking things down to two lanes instead of three. Seems manageable.",
+          "narrativeVariant": "warning",
+          "outcomes": [
+            {
+              "kind": "challenge",
+              "id": "jam",
+              "label": "Moderate traffic",
+              "pace": 0.75,
+              "gear": [
+                "cb-radio",
+                "obnoxious-horn",
+                "defensive-driving"
+              ],
+              "holdUntilMinutes": 7
+            }
+          ]
+        },
+        {
+          "at": "departure",
+          "narrative": "Traffic clears. Back to cruising speed."
+        }
+      ]
+    },
+    {
+      "kind": "site",
+      "id": "jarvis-electronics",
+      "icon": "📟",
+      "mile": 27,
+      "name": "Jarvis' Electronics",
+      "shop": {
+        "offers": [
+          {
+            "definitionId": "item-shops:cd-player"
+          },
+          {
+            "definitionId": "item-shops:buffer-pedal"
+          },
+          {
+            "definitionId": "item-shops:x-ray"
+          },
+          {
+            "definitionId": "item-shops:burner-phone"
+          },
+          {
+            "definitionId": "item-shops:lock-pick"
+          },
+          {
+            "definitionId": "item-shops:locksmiths-kit"
+          },
+          {
+            "definitionId": "item-shops:9v-battery"
+          },
+          {
+            "definitionId": "item-shops:oscilloscope"
+          },
+          {
+            "definitionId": "item-shops:vu-meter"
+          },
+          {
+            "definitionId": "item-shops:beat-detector"
+          },
+          {
+            "definitionId": "item-shops:chromatic-tuner"
+          },
+          {
+            "definitionId": "road-trip:cb-radio"
+          },
+          {
+            "definitionId": "item-shops:tube-overdrive"
+          }
+        ],
+        "sample": {
+          "count": 3,
+          "weights": "rarity"
+        }
+      },
+      "beats": [
+        {
+          "at": "arrival",
+          "narrative": "The van pulls into one of the 50 available parking spaces. This lot is huge: it must be an artifact from a bygone era. As you step out of the van, you spot a 4' yellow and purple slug with probing antennae: it's Jarvis. He's ecstatic at the opportunity to sell you some electronics.",
+          "narrativeVariant": "site"
+        },
+        {
+          "at": 1.5,
+          "when": {
+            "has": "key-item"
+          },
+          "narrative": "Jarvis points to a CD that has fallen out of the van. We explain it's useless to us and his eyes light up.",
+          "narrativeVariant": "site"
+        },
+        {
+          "at": 1.5,
+          "when": {
+            "has": "key-item"
+          },
+          "speaker": "character",
+          "outcomes": [
+            {
+              "id": "room-vote",
+              "kind": "poll",
+              "default": "no",
+              "minutes": 1,
+              "options": [
+                {
+                  "id": "yes",
+                  "label": "Yes"
+                },
+                {
+                  "id": "no",
+                  "label": "No"
+                }
+              ],
+              "question": "Give Jarvis the Encrypted CD?"
+            }
+          ],
+          "narrative": "I bet I can figure out what's on it! Can I take a crack at it?"
+        },
+        {
+          "at": 2.5,
+          "when": {
+            "chose": "room-vote",
+            "option": "yes"
+          },
+          "speaker": "character",
+          "outcomes": [
+            {
+              "key": "key-item",
+              "kind": "take-key"
+            }
+          ],
+          "narrative": "Cool! I'll be right back!"
+        },
+        {
+          "at": 3,
+          "when": {
+            "chose": "room-vote",
+            "option": "yes"
+          },
+          "speaker": "character",
+          "outcomes": [
+            {
+              "kind": "unlock",
+              "layer": "local-tips"
+            },
+            {
+              "kind": "unlock",
+              "layer": "local-tips-4"
+            },
+            {
+              "kind": "unlock",
+              "layer": "local-tips-2"
+            }
+          ],
+          "narrative": "Got it! It was a bunch of encrypted GPS data. I went ahead and plotted them all out onto this map. Hope it's helpful to you!"
+        },
+        {
+          "at": "departure",
+          "narrative": "Jarvis waves his antennae as the van pulls away.",
+          "narrativeVariant": "site"
+        },
+        {
+          "at": "departure",
+          "speaker": "character",
+          "narrative": "Thanks, all, come again!"
+        }
+      ],
+      "description": "A stand-alone electronics shop somehow still in operation"
+    },
+    {
+      "kind": "site",
+      "id": "record-shop-3",
+      "icon": "🐌",
+      "mile": 30.4,
+      "name": "Slimeball Records",
+      "shop": {
+        "title": "Slimeball Records",
+        "buybackRate": 0.5,
+        "openingMessage": "It's what's on the inside that counts, which is good, because this stuff is covered in slime."
+      },
+      "beats": [
+        {
+          "at": "arrival",
+          "narrative": "The van pulls up and you enter the store. The air is thick with mold spores. A store attendant slides over, bewildered to encounter customers. A thick trail of slime trails behind her. Flustered, she addresses you, then disappears behind the counter.",
+          "narrativeVariant": "site"
+        },
+        {
+          "at": "arrival",
+          "speaker": "character-3",
+          "narrative": "Oh wow...uh...we weren't expecting any customers. We haven't even listed the store online yet. But you're here so you might as well look around, right?"
+        },
+        {
+          "at": 2,
+          "speaker": "character-3",
+          "outcomes": [
+            {
+              "to": "everyone",
+              "qty": 1,
+              "item": "item-shops:cd-cleaner",
+              "kind": "give-item"
+            }
+          ],
+          "narrative": "Okay so I just got off the phone with the owner and they said you guys can have this as like, an early bird door prize or something."
+        }
+      ],
+      "layer": "local-tips",
+      "presetId": "record-shop",
+      "services": {
+        "physicalMedia": {
+          "picks": [
+            {
+              "id": "2Efjv6apwWgrJvVMcpFLUf",
+              "year": 2024,
+              "title": "Kountry",
+              "artist": "Don QuiKoné",
+              "format": "CD",
+              "source": "local",
+              "trackCount": 2
+            },
+            {
+              "id": "0GbaOS1jmobBft46EJIBfL",
+              "year": 1999,
+              "title": "Memories",
+              "artist": "Tom Zart",
+              "format": "CD",
+              "source": "local",
+              "trackCount": 28
+            },
+            {
+              "id": "2ap3dPHnSyiKXeWVrwxa7G",
+              "year": 2023,
+              "title": "Goofin' Off session",
+              "artist": "Video Age",
+              "format": "CD",
+              "source": "local",
+              "trackCount": 3
+            },
+            {
+              "id": "1QaR10Cc6qccLW9HMOqWKh",
+              "title": "From the Dugout",
+              "artist": "Perfect Pitch",
+              "format": "CD",
+              "source": "local",
+              "trackCount": 21
+            },
+            {
+              "id": "19zVdepJExfXsfKGgqgw1x",
+              "title": "How It All Happened",
+              "artist": "The Experienced",
+              "format": "TAPE",
+              "source": "local",
+              "trackCount": 1
+            },
+            {
+              "id": "1YMBhlHTky4km7GoHVn5Ie",
+              "year": 2021,
+              "title": "I'd Wear That On a T-Shirt",
+              "artist": "Nika and Ross",
+              "format": "TAPE",
+              "source": "local",
+              "trackCount": 1
+            },
+            {
+              "id": "6Yk8JGGLYBQJluBXfaNZnD",
+              "year": 2020,
+              "title": "Back In My Day...",
+              "artist": "Simple Pleasures",
+              "format": "CD",
+              "source": "local",
+              "trackCount": 1
+            },
+            {
+              "id": "5czdXwtyb6fA8QclPEfjye",
+              "title": "Pre-Shy Boys Demos",
+              "artist": "Tooty",
+              "format": "CD",
+              "source": "local",
+              "trackCount": 8
+            },
+            {
+              "id": "22HmSjOgx9VKCbaspSPpkZ",
+              "year": 2020,
+              "title": "Summer Camp",
+              "artist": "Summer Camp",
+              "format": "CD",
+              "source": "local",
+              "trackCount": 1
+            },
+            {
+              "id": "2elyHdqAB7ECdiXN0LujHi",
+              "year": 2020,
+              "title": "2020 - 2022 Rejects",
+              "artist": "Fullbloods",
+              "format": "CD",
+              "source": "local",
+              "trackCount": 8
+            }
+          ]
+        }
+      },
+      "description": "Rarities and one-offs. Everything is wet.",
+      "parkMinutes": 3,
+      "revealMiles": 1
+    },
+    {
+      "kind": "site",
       "id": "gas-n-go",
       "icon": "⛽",
       "mile": 32.1,
@@ -542,382 +1841,104 @@
       "revealMiles": 1
     },
     {
-      "id": "gas-n-go-3",
-      "icon": "⛽",
-      "mile": 55.6,
-      "name": "Stinker's Gas",
+      "kind": "site",
+      "id": "suds-with-buds",
+      "icon": "🍻",
+      "mile": 34,
+      "name": "Suds with Buds",
       "shop": {
-        "title": "Stinker's Convenience",
+        "title": "Suds Bar",
         "offers": [
           {
-            "definitionId": "item-shops:cold-beer"
+            "definitionId": "item-shops:margarita"
           },
           {
-            "definitionId": "item-shops:coffee"
+            "definitionId": "item-shops:tequila-shot"
           },
           {
-            "definitionId": "item-shops:matcha-latte"
+            "definitionId": "item-shops:whiskey-shot"
           },
           {
-            "definitionId": "item-shops:beef-jerky"
+            "definitionId": "item-shops:gin-and-tonic"
           },
           {
-            "definitionId": "item-shops:potato-chips"
+            "definitionId": "item-shops:rumplemintz-shot"
           },
           {
-            "definitionId": "item-shops:pizza-slice"
+            "definitionId": "item-shops:red-wine"
           },
           {
-            "definitionId": "item-shops:antacid"
+            "definitionId": "item-shops:martini"
+          },
+          {
+            "definitionId": "item-shops:draft-beer"
           }
-        ]
-      },
-      "beats": [
-        {
-          "at": "arrival",
-          "speaker": "character-16",
-          "narrative": "Pump 9 is out of order, but you probably already saw that. "
-        },
-        {
-          "at": 2,
-          "when": {
-            "has": "key-item-2"
-          },
-          "speaker": "character-16",
-          "narrative": "Crazy smell coming from your van. Y'all been hitting up the dispensaries or..."
-        }
-      ],
-      "presetId": "gas-station",
-      "services": {
-        "gas": {
-          "pricePerGallon": 8
-        }
-      },
-      "description": "The smelliest gas in town",
-      "parkMinutes": 2.5,
-      "revealMiles": 1
-    },
-    {
-      "id": "record-shop",
-      "icon": "🦑",
-      "mile": 45.7,
-      "name": "Love Lagoon",
-      "shop": {
-        "buybackRate": 0.1
+        ],
+        "buybackRate": 0
       },
       "beats": [
         {
           "at": "arrival",
           "when": {
-            "has": "key-item-4"
+            "has": "key-item-3"
           },
-          "narrative": "We enter Love Lagoon. The staff is busy sorting and pricing records. One of them glides towards you and eyes 🦛 Grant's duffel bag.",
-          "narrativeVariant": "site"
-        },
-        {
-          "at": 0.2,
-          "when": {
-            "has": "key-item-4"
-          },
-          "speaker": "character-14",
-          "narrative": "Hey, is that my CrunchCannon order? I'm starving."
+          "speaker": "character-12",
+          "outcomes": [
+            {
+              "kind": "depart"
+            }
+          ],
+          "narrative": "Oh hell no. Anybody who associates with that asshole Sid is _not_ welcome here. Beat it."
         },
         {
           "at": "arrival",
           "when": {
             "not": {
-              "has": "key-item-4"
+              "has": "key-item-3"
             }
           },
-          "narrative": "We enter Love Lagoon. The staff is busy sorting and pricing records.",
-          "narrativeVariant": "site"
+          "speaker": "character-12",
+          "narrative": "Lookin' good, fam. Belly up and I'll get your whistles wet."
         },
         {
-          "at": 0.22,
-          "when": {
-            "has": "key-item-4"
-          },
+          "at": 0.2,
+          "speaker": "character-12",
           "outcomes": [
             {
-              "key": "key-item-4",
-              "kind": "take-key"
+              "kind": "adjust-price",
+              "percent": -100
             }
           ],
-          "narrative": "Before we can react, the staff member grabs the duffel bag.",
-          "narrativeVariant": "site"
-        },
-        {
-          "at": 0.4,
-          "when": {
-            "has": "key-item-4"
-          },
-          "speaker": "character-14",
-          "outcomes": [
-            {
-              "to": "everyone",
-              "kind": "give-coin",
-              "amount": 20
-            }
-          ],
-          "narrative": "That was way faster than I expected. Lucky for you, I'm a good tipper!"
-        }
-      ],
-      "presetId": "record-shop",
-      "services": {
-        "physicalMedia": {
-          "picks": [
-            {
-              "id": "6ewAAs1KtFK3KZMzmq4wmc",
-              "year": 2024,
-              "title": "Diamond Jubilee",
-              "artist": "Cindy Lee",
-              "format": "CD",
-              "source": "local",
-              "trackCount": 32
-            },
-            {
-              "id": "5D10RdHxVxHAMAgjMz4Y0C",
-              "year": 2013,
-              "title": "Love U 2",
-              "artist": "GHOSTY",
-              "format": "TAPE",
-              "source": "local",
-              "trackCount": 1
-            },
-            {
-              "id": "1Cjr2G0pfPlbgT5OZJ1khp",
-              "year": 1993,
-              "title": "In Pieces",
-              "artist": "Garth Brooks",
-              "format": "CD",
-              "source": "local",
-              "trackCount": 10
-            },
-            {
-              "id": "4W9R09kR4KoFPt0UDWSadG",
-              "year": 1982,
-              "title": "Believercise",
-              "artist": "Believercise",
-              "format": "CD",
-              "source": "local",
-              "trackCount": 11
-            },
-            {
-              "id": "3mpqRqt87VVir01vfMljja",
-              "year": 2024,
-              "title": "Different Attitudes",
-              "artist": "Different Attitudes",
-              "format": "CD",
-              "source": "local",
-              "trackCount": 14
-            },
-            {
-              "id": "5nSvlgVvNLsumui3rY1ckL",
-              "year": 2008,
-              "title": "Warriors of Love",
-              "artist": "HannaH's Field",
-              "format": "CD",
-              "source": "local",
-              "trackCount": 13
-            }
-          ]
-        }
-      },
-      "description": "Long-standing record store run by aquatic lifeforms",
-      "parkMinutes": 3,
-      "revealMiles": 1.5
-    },
-    {
-      "id": "gas-n-go-5",
-      "icon": "⛽",
-      "mile": 39.2,
-      "name": "Blueberry Gas",
-      "shop": {
-        "title": "Gas 'n' Go counter",
-        "offers": [
-          {
-            "definitionId": "road-trip:fix-a-flat"
-          },
-          {
-            "definitionId": "road-trip:aaa-card"
-          },
-          {
-            "definitionId": "item-shops:blueberries"
-          }
-        ],
-        "buybackRate": 0.5
-      },
-      "presetId": "gas-station",
-      "services": {
-        "gas": {
-          "pricePerGallon": 8
-        }
-      },
-      "description": "A gas station attached to a blueberry field. Sells both.",
-      "parkMinutes": 2
-    },
-    {
-      "id": "big-terry-s-truck-stop",
-      "icon": "🚛",
-      "mile": 22.8,
-      "name": "Big Terry's Truck Stop",
-      "shop": {
-        "title": "Big Terry's Truck Slop",
-        "offers": [
-          {
-            "definitionId": "road-trip:obnoxious-horn"
-          },
-          {
-            "definitionId": "road-trip:cb-radio"
-          },
-          {
-            "definitionId": "item-shops:private-bathroom"
-          },
-          {
-            "definitionId": "item-shops:rubber-band"
-          },
-          {
-            "definitionId": "item-shops:9v-battery"
-          },
-          {
-            "definitionId": "item-shops:lock-pick"
-          },
-          {
-            "definitionId": "item-shops:locksmiths-kit"
-          },
-          {
-            "definitionId": "item-shops:burner-phone"
-          },
-          {
-            "definitionId": "item-shops:tour-laminate"
-          },
-          {
-            "definitionId": "item-shops:trailer"
-          },
-          {
-            "definitionId": "item-shops:van-cubby"
-          },
-          {
-            "definitionId": "item-shops:road-case"
-          },
-          {
-            "definitionId": "item-shops:repulsive-seltzer"
-          },
-          {
-            "definitionId": "item-shops:warm-beer"
-          },
-          {
-            "definitionId": "item-shops:cold-beer"
-          },
-          {
-            "definitionId": "item-shops:pencil"
-          }
-        ],
-        "sample": {
-          "count": 3,
-          "weights": "rarity"
-        },
-        "buybackRate": 1,
-        "openingMessage": "A bunch of stuff for sale, not all of it's quality"
-      },
-      "beats": [
-        {
-          "at": "arrival",
-          "speaker": "character-20",
-          "narrative": "Sup"
-        },
-        {
-          "at": 1,
-          "speaker": "character-20",
-          "narrative": "You uh...need a shower?"
+          "narrative": "Hang on, I just got off the phone with 🦏 Mike from Catalino Auto, you must be the crew that he was talkin' about. Any friend of Mike is a friend of mine! Drinks are on me!"
         },
         {
           "at": "departure",
-          "speaker": "character-20",
-          "narrative": "Okay. See ya next time."
+          "when": {
+            "not": {
+              "has": "key-item-3"
+            }
+          },
+          "speaker": "character-12",
+          "narrative": "Later."
         }
       ],
-      "services": {
-        "gas": {
-          "pricePerGallon": 6
-        }
+      "layer": "local-tips-4",
+      "skipPoll": {
+        "leadMinutes": 1
       },
-      "description": "A clean rest stop with a never ending chorus of shower announcements over the PA",
+      "description": "A watering hole of brotherly love",
       "parkMinutes": 3,
-      "revealMiles": 1
+      "revealMiles": 2
     },
     {
-      "id": "jarvis-electronics",
-      "icon": "📟",
-      "mile": 27,
-      "name": "Jarvis' Electronics",
-      "shop": {
-        "offers": [
-          {
-            "definitionId": "item-shops:cd-player"
-          },
-          {
-            "definitionId": "item-shops:buffer-pedal"
-          },
-          {
-            "definitionId": "item-shops:x-ray"
-          },
-          {
-            "definitionId": "item-shops:burner-phone"
-          },
-          {
-            "definitionId": "item-shops:lock-pick"
-          },
-          {
-            "definitionId": "item-shops:locksmiths-kit"
-          },
-          {
-            "definitionId": "item-shops:9v-battery"
-          },
-          {
-            "definitionId": "item-shops:oscilloscope"
-          },
-          {
-            "definitionId": "item-shops:vu-meter"
-          },
-          {
-            "definitionId": "item-shops:beat-detector"
-          },
-          {
-            "definitionId": "item-shops:chromatic-tuner"
-          },
-          {
-            "definitionId": "road-trip:cb-radio"
-          },
-          {
-            "definitionId": "item-shops:tube-overdrive"
-          }
-        ],
-        "sample": {
-          "count": 3,
-          "weights": "rarity"
-        }
-      },
+      "kind": "site",
+      "id": "kmart",
+      "icon": "𝐊",
+      "mile": 35,
+      "name": "Abandoned Kmart",
       "beats": [
         {
           "at": "arrival",
-          "narrative": "The van pulls into one of the 50 available parking spaces. This lot is huge: it must be an artifact from a bygone era. As you step out of the van, you spot a 4' yellow and purple slug with probing antennae: it's Jarvis. He's ecstatic at the opportunity to sell you some electronics.",
-          "narrativeVariant": "site"
-        },
-        {
-          "at": 1.5,
-          "when": {
-            "has": "key-item"
-          },
-          "narrative": "Jarvis points to a CD that has fallen out of the van. We explain it's useless to us and his eyes light up.",
-          "narrativeVariant": "site"
-        },
-        {
-          "at": 1.5,
-          "when": {
-            "has": "key-item"
-          },
-          "speaker": "character",
           "outcomes": [
             {
               "id": "room-vote",
@@ -934,180 +1955,79 @@
                   "label": "No"
                 }
               ],
-              "question": "Give Jarvis the Encrypted CD?"
+              "question": "Enter the Abandoned KMart?"
             }
           ],
-          "narrative": "I bet I can figure out what's on it! Can I take a crack at it?"
+          "narrative": "It's a wonder this hasn't been turned into a veterinarian office or a laser tag arena or something. We approach the front door, which has been left ajar.",
+          "narrativeVariant": "site"
         },
         {
-          "at": 2.5,
+          "at": 1,
           "when": {
             "chose": "room-vote",
             "option": "yes"
           },
-          "speaker": "character",
-          "outcomes": [
-            {
-              "key": "key-item",
-              "kind": "take-key"
-            }
-          ],
-          "narrative": "Cool! I'll be right back!"
+          "narrative": "We shuffle in through the front door. Dust hangs in the air. The shelves that haven't been toppled or destroyed stand empty. This place has been picked over. Light streams in from a skylight that hasn't been completely covered with debris and illuminates a single piece of junk in the center of the store. \n\nWait, it's not junk it's...",
+          "narrativeVariant": "site"
         },
         {
-          "at": 3,
+          "at": 1.1,
           "when": {
             "chose": "room-vote",
             "option": "yes"
           },
-          "speaker": "character",
           "outcomes": [
             {
-              "kind": "unlock",
-              "layer": "local-tips"
-            },
-            {
-              "kind": "unlock",
-              "layer": "local-tips-4"
-            },
-            {
-              "kind": "unlock",
-              "layer": "local-tips-2"
+              "to": "everyone",
+              "qty": 1,
+              "kind": "give-item",
+              "physicalMedia": {
+                "mode": "pick",
+                "pick": {
+                  "id": "0uRIApYrHrk7xyyCvCSUzw",
+                  "year": 2013,
+                  "title": "Kmart October 1989",
+                  "artist": "Kmart",
+                  "format": "LP",
+                  "source": "local",
+                  "trackCount": 57
+                },
+                "condition": "poor"
+              }
             }
           ],
-          "narrative": "Got it! It was a bunch of encrypted GPS data. I went ahead and plotted them all out onto this map. Hope it's helpful to you!"
+          "narrative": "...a Kmart mixtape!",
+          "narrativeVariant": "site"
         },
         {
-          "at": "departure",
-          "narrative": "Jarvis waves his antennae as the van pulls away.",
+          "at": 1,
+          "when": {
+            "chose": "room-vote",
+            "option": "no"
+          },
+          "outcomes": [
+            {
+              "kind": "depart"
+            }
+          ],
+          "narrative": "No sense sticking around here, then. ",
           "narrativeVariant": "site"
         },
         {
           "at": "departure",
-          "speaker": "character",
-          "narrative": "Thanks, all, come again!"
-        }
-      ],
-      "description": "A stand-alone electronics shop somehow still in operation"
-    },
-    {
-      "id": "peepaw-s-prepper-paradise",
-      "icon": "🏴‍☠️",
-      "mile": 5.6,
-      "name": "Peepaw's Prepper Paradise",
-      "shop": {
-        "offers": [
-          {
-            "definitionId": "item-shops:trailer"
-          },
-          {
-            "definitionId": "item-shops:road-case"
-          },
-          {
-            "definitionId": "item-shops:mars-egg"
-          },
-          {
-            "definitionId": "item-shops:lock-pick"
-          },
-          {
-            "definitionId": "item-shops:burner-phone"
-          },
-          {
-            "definitionId": "item-shops:x-ray"
-          },
-          {
-            "definitionId": "item-shops:disguise"
-          },
-          {
-            "definitionId": "item-shops:honeypot"
-          },
-          {
-            "definitionId": "item-shops:black-bag"
-          },
-          {
-            "definitionId": "item-shops:locksmiths-kit"
-          },
-          {
-            "definitionId": "item-shops:9v-battery"
-          },
-          {
-            "definitionId": "item-shops:rubber-band"
-          },
-          {
-            "definitionId": "item-shops:oscilloscope"
-          },
-          {
-            "definitionId": "item-shops:beat-detector"
-          },
-          {
-            "definitionId": "item-shops:vu-meter"
-          },
-          {
-            "definitionId": "item-shops:chromatic-tuner"
-          },
-          {
-            "definitionId": "road-trip:trip-guide"
-          },
-          {
-            "definitionId": "item-shops:merch-cash-box"
-          },
-          {
-            "definitionId": "item-shops:pencil"
-          },
-          {
-            "definitionId": "item-shops:tangled-tape"
-          },
-          {
-            "definitionId": "road-trip:cb-radio"
-          },
-          {
-            "definitionId": "road-trip:road-grip-tires"
-          },
-          {
-            "definitionId": "road-trip:obnoxious-horn"
-          },
-          {
-            "definitionId": "road-trip:aero-spoiler"
-          },
-          {
-            "definitionId": "item-shops:cold-beer"
-          }
-        ],
-        "sample": {
-          "count": 4,
-          "weights": "rarity"
-        }
-      },
-      "beats": [
-        {
-          "at": "arrival",
-          "narrative": "The van creeps up to the front of a giant warehouse. An elderly orange and white, long-haired cat sulks out of the front door. He's gruff on the inside and fluff on the outside. This must be Peepaw. He circles around the van, assessing its capabilities.",
+          "narrative": "This place is creepy. We leave feeling unsettled.",
           "narrativeVariant": "site"
-        },
-        {
-          "at": 0.2,
-          "speaker": "character-18",
-          "narrative": "Come inside. I've got what you need."
-        },
-        {
-          "at": "departure",
-          "speaker": "character-18",
-          "narrative": "Get lost."
         }
       ],
-      "route": "shortcut",
-      "services": {
-        "physicalMedia": {
-          "library": {
-            "formats": ["CD", "TAPE"]
-          }
-        }
+      "skipPoll": {
+        "leadMinutes": 1
       },
-      "description": "Your one-stop shop for the end of civilization",
-      "parkMinutes": 3,
-      "revealMiles": 1
+      "description": "A department store carcass off the highway.",
+      "parkMinutes": 2,
+      "revealMiles": 2
     },
     {
+      "kind": "site",
       "id": "richard-prawn-s-super-pawn",
       "icon": "🦐",
       "mile": 36.8,
@@ -1273,42 +2193,168 @@
       "description": "A roadside pawn shop"
     },
     {
-      "id": "record-shop-2",
-      "icon": "🦇",
-      "lore": "Established by owner-operator Bertie Bat in 1996, rumors have it that the store still operates on the original inventory.",
-      "mile": 21,
-      "name": "Belfry Legacy Media",
+      "kind": "site",
+      "id": "gas-n-go-5",
+      "icon": "⛽",
+      "mile": 39.2,
+      "name": "Blueberry Gas",
+      "shop": {
+        "title": "Gas 'n' Go counter",
+        "offers": [
+          {
+            "definitionId": "road-trip:fix-a-flat"
+          },
+          {
+            "definitionId": "road-trip:aaa-card"
+          },
+          {
+            "definitionId": "item-shops:blueberries"
+          }
+        ],
+        "buybackRate": 0.5
+      },
+      "presetId": "gas-station",
+      "services": {
+        "gas": {
+          "pricePerGallon": 8
+        }
+      },
+      "description": "A gas station attached to a blueberry field. Sells both.",
+      "parkMinutes": 2
+    },
+    {
+      "kind": "event",
+      "id": "flat-at-9",
+      "icon": "🛞",
+      "mile": 40.8,
+      "name": "Blown tire",
+      "presetId": "blown-tire",
+      "beats": [
+        {
+          "at": "arrival",
+          "narrative": "BANG. The van starts to wobble. The sound of rubber slapping the road permeates the van. The front passenger side tire has blown.",
+          "outcomes": [
+            {
+              "kind": "challenge",
+              "id": "flat",
+              "gear": [
+                "fix-a-flat",
+                "road-grip-tires"
+              ],
+              "holdUntilMinutes": 1,
+              "onExpire": {
+                "outcomes": [
+                  {
+                    "kind": "tow",
+                    "towCost": 300,
+                    "repairCost": 75,
+                    "repairMinutes": 1,
+                    "towWaitMinutes": 2
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "site",
+      "id": "hanks-garage",
+      "icon": "🔧",
+      "mile": 43,
+      "name": "Hank's Garage",
+      "shop": {
+        "title": "Hank's parts counter",
+        "offers": [
+          {
+            "definitionId": "road-trip:turbocharger"
+          },
+          {
+            "definitionId": "road-trip:gas-canister"
+          },
+          {
+            "definitionId": "road-trip:aero-spoiler"
+          }
+        ]
+      },
+      "beats": [
+        {
+          "at": "arrival",
+          "narrative": "Hank is no longer with us, but his ghost is still overcharging for repairs.",
+          "narrativeVariant": "site"
+        }
+      ],
+      "presetId": "mechanic",
+      "services": {
+        "mechanic": true
+      },
+      "description": "Nasty little auto shop"
+    },
+    {
+      "kind": "site",
+      "id": "record-shop",
+      "icon": "🦑",
+      "mile": 45.7,
+      "name": "Love Lagoon",
       "shop": {
         "buybackRate": 0.1
       },
       "beats": [
         {
           "at": "arrival",
-          "narrative": "The van pulls up to the third unit in an otherwise abandoned strip mall. Sun-bleached promotional posters plaster the windows: most are over a decade old. We open the front door. Light spills in and illuminates Bertie, the manager, handing upside down from the ceiling. She hands out flashlights and encourages us to flip through her inventory.",
+          "when": {
+            "has": "key-item-4"
+          },
+          "narrative": "We enter Love Lagoon. The staff is busy sorting and pricing records. One of them glides towards you and eyes 🦛 Grant's duffel bag.",
           "narrativeVariant": "site"
+        },
+        {
+          "at": 0.2,
+          "when": {
+            "has": "key-item-4"
+          },
+          "speaker": "character-14",
+          "narrative": "Hey, is that my CrunchCannon order? I'm starving."
         },
         {
           "at": "arrival",
-          "speaker": "character-2",
-          "narrative": "Hey y'all, welcome in. Please pull the door closed behind you."
-        },
-        {
-          "at": 2,
           "when": {
-            "has": "key-item-3"
+            "not": {
+              "has": "key-item-4"
+            }
           },
-          "speaker": "character-2",
-          "narrative": "Oh hey, nice Soggy Toast shirt! You're liable to find me there after the shop closes most nights."
-        },
-        {
-          "at": 2.5,
-          "speaker": "character-2",
-          "narrative": "You wouldn't happen to be headed to that Myrrh concert, would you? Maybe I'll see you all there! _Really_ hoping they play \"Hay\". It's an all-timer."
-        },
-        {
-          "at": "departure",
-          "narrative": "Bertie waves goodbye, causing a gust of wind to rustle the posters clinging to the storefront windows.",
+          "narrative": "We enter Love Lagoon. The staff is busy sorting and pricing records.",
           "narrativeVariant": "site"
+        },
+        {
+          "at": 0.22,
+          "when": {
+            "has": "key-item-4"
+          },
+          "outcomes": [
+            {
+              "key": "key-item-4",
+              "kind": "take-key"
+            }
+          ],
+          "narrative": "Before we can react, the staff member grabs the duffel bag.",
+          "narrativeVariant": "site"
+        },
+        {
+          "at": 0.4,
+          "when": {
+            "has": "key-item-4"
+          },
+          "speaker": "character-14",
+          "outcomes": [
+            {
+              "to": "everyone",
+              "kind": "give-coin",
+              "amount": 20
+            }
+          ],
+          "narrative": "That was way faster than I expected. Lucky for you, I'm a good tipper!"
         }
       ],
       "presetId": "record-shop",
@@ -1316,13 +2362,22 @@
         "physicalMedia": {
           "picks": [
             {
-              "id": "26cW0NkZGF8fD9yhk5gR78",
-              "year": 1978,
-              "title": "Sgt. Pepper's Lonely Hearts Club Band (Original Motion Picture Soundtrack)",
-              "artist": "Various Artists",
+              "id": "6ewAAs1KtFK3KZMzmq4wmc",
+              "year": 2024,
+              "title": "Diamond Jubilee",
+              "artist": "Cindy Lee",
               "format": "CD",
               "source": "local",
-              "trackCount": 29
+              "trackCount": 32
+            },
+            {
+              "id": "5D10RdHxVxHAMAgjMz4Y0C",
+              "year": 2013,
+              "title": "Love U 2",
+              "artist": "GHOSTY",
+              "format": "TAPE",
+              "source": "local",
+              "trackCount": 1
             },
             {
               "id": "1Cjr2G0pfPlbgT5OZJ1khp",
@@ -1343,268 +2398,32 @@
               "trackCount": 11
             },
             {
-              "id": "7MBffOYoRwkAV1sI9W5vb2",
-              "year": 2006,
-              "title": "21 Number Ones",
-              "artist": "Kenny Rogers",
-              "format": "CD",
-              "source": "local",
-              "trackCount": 22
-            }
-          ]
-        }
-      },
-      "description": "A quaint haunt specializing in CDs and Cassettes",
-      "parkMinutes": 3,
-      "revealMiles": 2
-    },
-    {
-      "id": "record-shop-3",
-      "icon": "🐌",
-      "mile": 30.4,
-      "name": "Slimeball Records",
-      "shop": {
-        "title": "Slimeball Records",
-        "buybackRate": 0.5,
-        "openingMessage": "It's what's on the inside that counts, which is good, because this stuff is covered in slime."
-      },
-      "beats": [
-        {
-          "at": "arrival",
-          "narrative": "The van pulls up and you enter the store. The air is thick with mold spores. A store attendant slides over, bewildered to encounter customers. A thick trail of slime trails behind her. Flustered, she addresses you, then disappears behind the counter.",
-          "narrativeVariant": "site"
-        },
-        {
-          "at": "arrival",
-          "speaker": "character-3",
-          "narrative": "Oh wow...uh...we weren't expecting any customers. We haven't even listed the store online yet. But you're here so you might as well look around, right?"
-        },
-        {
-          "at": 2,
-          "speaker": "character-3",
-          "outcomes": [
-            {
-              "to": "everyone",
-              "qty": 1,
-              "item": "item-shops:cd-cleaner",
-              "kind": "give-item"
-            }
-          ],
-          "narrative": "Okay so I just got off the phone with the owner and they said you guys can have this as like, an early bird door prize or something."
-        }
-      ],
-      "layer": "local-tips",
-      "presetId": "record-shop",
-      "services": {
-        "physicalMedia": {
-          "picks": [
-            {
-              "id": "2Efjv6apwWgrJvVMcpFLUf",
+              "id": "3mpqRqt87VVir01vfMljja",
               "year": 2024,
-              "title": "Kountry",
-              "artist": "Don QuiKoné",
+              "title": "Different Attitudes",
+              "artist": "Different Attitudes",
               "format": "CD",
               "source": "local",
-              "trackCount": 2
+              "trackCount": 14
             },
             {
-              "id": "0GbaOS1jmobBft46EJIBfL",
-              "year": 1999,
-              "title": "Memories",
-              "artist": "Tom Zart",
+              "id": "5nSvlgVvNLsumui3rY1ckL",
+              "year": 2008,
+              "title": "Warriors of Love",
+              "artist": "HannaH's Field",
               "format": "CD",
               "source": "local",
-              "trackCount": 28
-            },
-            {
-              "id": "2ap3dPHnSyiKXeWVrwxa7G",
-              "year": 2023,
-              "title": "Goofin' Off session",
-              "artist": "Video Age",
-              "format": "CD",
-              "source": "local",
-              "trackCount": 3
-            },
-            {
-              "id": "1QaR10Cc6qccLW9HMOqWKh",
-              "title": "From the Dugout",
-              "artist": "Perfect Pitch",
-              "format": "CD",
-              "source": "local",
-              "trackCount": 21
-            },
-            {
-              "id": "19zVdepJExfXsfKGgqgw1x",
-              "title": "How It All Happened",
-              "artist": "The Experienced",
-              "format": "TAPE",
-              "source": "local",
-              "trackCount": 1
-            },
-            {
-              "id": "1YMBhlHTky4km7GoHVn5Ie",
-              "year": 2021,
-              "title": "I'd Wear That On a T-Shirt",
-              "artist": "Nika and Ross",
-              "format": "TAPE",
-              "source": "local",
-              "trackCount": 1
-            },
-            {
-              "id": "6Yk8JGGLYBQJluBXfaNZnD",
-              "year": 2020,
-              "title": "Back In My Day...",
-              "artist": "Simple Pleasures",
-              "format": "CD",
-              "source": "local",
-              "trackCount": 1
-            },
-            {
-              "id": "5czdXwtyb6fA8QclPEfjye",
-              "title": "Pre-Shy Boys Demos",
-              "artist": "Tooty",
-              "format": "CD",
-              "source": "local",
-              "trackCount": 8
-            },
-            {
-              "id": "22HmSjOgx9VKCbaspSPpkZ",
-              "year": 2020,
-              "title": "Summer Camp",
-              "artist": "Summer Camp",
-              "format": "CD",
-              "source": "local",
-              "trackCount": 1
-            },
-            {
-              "id": "2elyHdqAB7ECdiXN0LujHi",
-              "year": 2020,
-              "title": "2020 - 2022 Rejects",
-              "artist": "Fullbloods",
-              "format": "CD",
-              "source": "local",
-              "trackCount": 8
+              "trackCount": 13
             }
           ]
         }
       },
-      "description": "Rarities and one-offs. Everything is wet.",
+      "description": "Long-standing record store run by aquatic lifeforms",
       "parkMinutes": 3,
-      "revealMiles": 1
+      "revealMiles": 1.5
     },
     {
-      "id": "darby-s-snack-emporium",
-      "icon": "🥨",
-      "mile": 8.6,
-      "name": "Grant's Snack Emporium",
-      "shop": {
-        "offers": [
-          {
-            "definitionId": "item-shops:pizza-slice"
-          },
-          {
-            "definitionId": "item-shops:potato-chips"
-          },
-          {
-            "definitionId": "item-shops:beef-jerky"
-          },
-          {
-            "definitionId": "item-shops:neapolitan"
-          },
-          {
-            "definitionId": "item-shops:lemons"
-          },
-          {
-            "definitionId": "item-shops:cucumber-slices"
-          },
-          {
-            "definitionId": "item-shops:blueberries"
-          },
-          {
-            "definitionId": "item-shops:lychees"
-          },
-          {
-            "definitionId": "item-shops:green-peas"
-          },
-          {
-            "definitionId": "item-shops:tomatoes"
-          },
-          {
-            "definitionId": "item-shops:carrots"
-          },
-          {
-            "definitionId": "item-shops:cold-beer"
-          }
-        ]
-      },
-      "beats": [
-        {
-          "at": "arrival",
-          "speaker": "character-10",
-          "narrative": "heh heh you guys look hungry heh heh heh. buy someth'n heh heh. then you won't be hungry heh."
-        },
-        {
-          "at": 2,
-          "speaker": "character-10",
-          "outcomes": [
-            {
-              "id": "room-vote",
-              "kind": "poll",
-              "default": "no",
-              "minutes": 1,
-              "options": [
-                {
-                  "id": "yes",
-                  "label": "Yes"
-                },
-                {
-                  "id": "no",
-                  "label": "No"
-                }
-              ],
-              "question": "Take the snacks?"
-            }
-          ],
-          "narrative": "hey, you're headed up the road, yeah? would you mind delivering a package for me? It's uh...snacks...for my friend down at Catalino's Auto."
-        },
-        {
-          "at": 3,
-          "when": {
-            "chose": "room-vote",
-            "option": "yes"
-          },
-          "speaker": "character-10",
-          "outcomes": [
-            {
-              "key": "key-item-4",
-              "kind": "give-key",
-              "narrative": "Grant hands over the snacks."
-            },
-            {
-              "kind": "reveal",
-              "site": "catalino-s-auto"
-            }
-          ],
-          "narrative": "heh heh hell yeah. thanks. take these to Mike. i'll let him know you're coming."
-        },
-        {
-          "at": 3,
-          "when": {
-            "chose": "room-vote",
-            "option": "no"
-          },
-          "speaker": "character-10",
-          "narrative": "aw man okay that's cool, I get it, nobody wants to work anymore."
-        }
-      ],
-      "skipPoll": {
-        "leadMinutes": 1
-      },
-      "description": "A roadside snack shop for the travel-weary",
-      "parkMinutes": 3,
-      "revealMiles": 1
-    },
-    {
+      "kind": "site",
       "id": "garage-sale",
       "icon": "🏠",
       "mile": 49.9,
@@ -1762,868 +2581,33 @@
       "revealMiles": 2
     },
     {
-      "id": "hidden-forest-farms",
-      "icon": "🌳",
-      "mile": 10.1,
-      "name": "Hidden Forest Farms",
-      "shop": {
-        "title": "Budtender counter",
-        "offers": [
-          {
-            "definitionId": "item-shops:preroll"
-          },
-          {
-            "definitionId": "item-shops:indica-gummies"
-          }
-        ]
-      },
+      "kind": "event",
+      "id": "event-2",
+      "icon": "⛈️",
+      "mile": 51.6,
+      "name": "Downpour",
       "beats": [
         {
           "at": "arrival",
-          "narrative": "Plenty of parking at this small standalone building surrounded by trees. You enter and are welcomed by two skunk budtenders, happy to help. No digital kiosks, no driver's license scans, just great customer service. ",
-          "narrativeVariant": "site"
-        },
-        {
-          "at": "arrival",
-          "speaker": "character-7",
-          "narrative": "We just have the basics today, still working on beefing up our inventory."
-        },
-        {
-          "at": "departure",
-          "outcomes": [
-            {
-              "key": "key-item-2",
-              "kind": "give-key",
-              "narrative": "The van carries a certain atmosphere down the road"
-            }
-          ],
-          "narrativeVariant": "site"
-        }
-      ],
-      "layer": "local-tips-2",
-      "description": "Distribution outlet for an organic cannabis farm",
-      "parkMinutes": 3,
-      "revealMiles": 2
-    },
-    {
-      "id": "we-love-you-calyptus",
-      "icon": "🌳",
-      "mile": 58,
-      "name": "We Love You-calyptus",
-      "shop": {
-        "title": "Budtender counter",
-        "offers": [
-          {
-            "when": {
-              "has": "key-item-2"
-            },
-            "definitionId": "item-shops:caviar-joint"
-          },
-          {
-            "definitionId": "item-shops:preroll"
-          },
-          {
-            "definitionId": "item-shops:indica-gummies"
-          }
-        ]
-      },
-      "beats": [
-        {
-          "at": "arrival",
-          "narrative": "The van parks and we walk, single file, on the rope bridge that leads to a dimly-lit treehouse with a few shelves of product.\n\nThe sole bud tender notices you in the midst of operating a Volcano vaporizer. He struggles to get the bag on, leaving the vapor to spew in the air.",
-          "narrativeVariant": "site"
-        },
-        {
-          "at": "arrival",
-          "speaker": "character-6",
-          "narrative": "Oh hey. I'll be with you...real soon."
-        },
-        {
-          "at": 0.5,
-          "when": {
-            "has": "key-item-2"
-          },
-          "speaker": "character-6",
-          "narrative": "Hey you guys seem like real connoisseurs, you should check out the Caviar joints I just got in."
-        },
-        {
-          "at": 2,
-          "outcomes": [
-            {
-              "to": "everyone",
-              "kind": "apply-effect",
-              "effect": "interface-groove",
-              "stacks": 1,
-              "minutes": 3
-            }
-          ],
-          "narrative": "It's possible the shopkeeper forgot to turn the Volcano off, and the whole shop becomes saturated with vapor.",
-          "narrativeVariant": "site"
-        },
-        {
-          "at": "departure",
-          "speaker": "character-6",
-          "narrative": "Oh okay. Bye."
-        }
-      ],
-      "layer": "local-tips-2",
-      "services": {
-        "physicalMedia": {
-          "picks": [
-            {
-              "id": "7rqgm1BnAZ8I4d6hukpkdg",
-              "lore": "Released 1970 on Rhino/Warner Records. ℗ 2001 Warner Records Inc. Manufactured and Marketed by Warner Strategic Marketing.",
-              "year": 1970,
-              "title": "American Beauty",
-              "artist": "Grateful Dead",
-              "format": "CD",
-              "source": "spotify",
-              "imageUrl": "https://i.scdn.co/image/ab67616d0000b2732088112ea9cf2508ff950559",
-              "trackCount": 10
-            },
-            {
-              "id": "4jxokHekH1qSad1DcC82ku",
-              "lore": "Released 1970 on Rhino/Warner Records. ℗ 1970 Warner Records Inc. Marketed by Rhino Entertainment Company, a Warner Music Group Company.",
-              "year": 1970,
-              "title": "Workingman's Dead",
-              "artist": "Grateful Dead",
-              "format": "CD",
-              "source": "spotify",
-              "imageUrl": "https://i.scdn.co/image/ab67616d0000b2734d3659e33c2d63d5b54d1f2c",
-              "trackCount": 8
-            },
-            {
-              "id": "0MLCxvyIfAuh5xwPORv8p6",
-              "lore": "Released 1978 on Grateful Dead/Rhino. ℗ 1978 Grateful Dead Productions. Marketed by Rhino Entertainment Company, a Warner Music Group Company",
-              "year": 1978,
-              "title": "Shakedown Street",
-              "artist": "Grateful Dead",
-              "format": "CD",
-              "source": "spotify",
-              "imageUrl": "https://i.scdn.co/image/ab67616d0000b27342138ccd68ce6d0f04f5013d",
-              "trackCount": 10
-            }
-          ]
-        }
-      },
-      "description": "A mom and pop dispensary that moves at their own pace",
-      "parkMinutes": 3,
-      "revealMiles": 1.5
-    },
-    {
-      "id": "starfish-auto",
-      "icon": "⭐️🚘",
-      "mile": 1.3,
-      "name": "Starfish Auto",
-      "shop": {
-        "offers": [
-          {
-            "definitionId": "road-trip:aero-spoiler"
-          },
-          {
-            "definitionId": "road-trip:turbocharger"
-          },
-          {
-            "definitionId": "road-trip:road-grip-tires"
-          },
-          {
-            "definitionId": "road-trip:obnoxious-horn"
-          },
-          {
-            "definitionId": "road-trip:aaa-card"
-          },
-          {
-            "definitionId": "road-trip:fix-a-flat"
-          },
-          {
-            "definitionId": "road-trip:cb-radio"
-          },
-          {
-            "definitionId": "road-trip:gas-canister"
-          }
-        ]
-      },
-      "beats": [
-        {
-          "at": "arrival",
-          "narrative": "A mechanic at the nearest bay whistles as the van pulls up. \"Nice ride!\" \nWe are left wondering how a starfish can whistle.",
-          "narrativeVariant": "site"
-        },
-        {
-          "at": 0.5,
-          "outcomes": [
-            {
-              "id": "trainee-tuneup",
-              "kind": "poll",
-              "default": "no",
-              "minutes": 1,
-              "options": [
-                {
-                  "id": "yes",
-                  "label": "Yes"
-                },
-                {
-                  "id": "no",
-                  "label": "No"
-                }
-              ],
-              "question": "Let the trainee tune up the van?"
-            }
-          ],
-          "narrative": "\"Hey, proposition for ya: I've got a trainee I'm workin' with that needs a bit of experience with engine tuneups. It looks like yours could use a bit of servicing. If you'd be okay with letting me train him on your van, I'd waive the tuneup fee.\"",
-          "narrativeVariant": "site"
-        },
-        {
-          "at": 1.5,
-          "when": {
-            "chose": "trainee-tuneup",
-            "option": "yes"
-          },
-          "narrative": "\"Well alright, we appreciate it! Give us some time and we'll get this thing purring!\"",
-          "narrativeVariant": "site"
-        },
-        {
-          "at": 1.5,
-          "when": {
-            "chose": "trainee-tuneup",
-            "option": "no"
-          },
-          "narrative": "\"Hey no problem, I get it! Stop in the next time you pass through and say hi.\"",
-          "narrativeVariant": "site"
-        },
-        {
-          "at": 4,
-          "when": {
-            "chose": "trainee-tuneup",
-            "option": "no"
-          },
-          "outcomes": [
-            {
-              "kind": "depart"
-            }
-          ],
-          "narrative": "\"Take care, now. Keep that thing runnin'.\"",
-          "narrativeVariant": "site"
-        },
-        {
-          "at": 5,
-          "when": {
-            "chose": "trainee-tuneup",
-            "option": "yes"
-          },
           "outcomes": [
             {
               "kind": "van-effect",
-              "label": "Tuned up",
+              "label": "Driving cautiously",
               "effect": "speed",
-              "factor": 1.8,
-              "minutes": 10
+              "factor": 0.5,
+              "minutes": 5
             }
           ],
-          "narrative": "\"Alright! This thing is juiced up and good to go!\".",
-          "narrativeVariant": "site"
+          "narrative": "Out of nowhere the sky opens up and dumps. Diagonal rain. Visibility is significantly limited, the van slows."
         },
         {
-          "at": "departure",
-          "narrative": "\"Take care, now. Keep that thing runnin'.\"",
-          "narrativeVariant": "site"
+          "at": 5,
+          "narrative": "Looks like the storm has cleared up. Back to cruising speed."
         }
-      ],
-      "route": "shortcut-2",
-      "services": {
-        "gas": {
-          "pricePerGallon": 5
-        },
-        "mechanic": true
-      },
-      "description": "A full service auto shop specializing in large vehicle modifications",
-      "parkMinutes": 6
+      ]
     },
     {
-      "id": "the-daily-buzz",
-      "icon": "☕️",
-      "mile": 2.3,
-      "name": "The Daily Buzz",
-      "shop": {
-        "offers": [
-          {
-            "basePrice": 10,
-            "definitionId": "item-shops:coffee"
-          },
-          {
-            "basePrice": 10,
-            "definitionId": "item-shops:matcha-latte"
-          },
-          {
-            "basePrice": 25,
-            "definitionId": "item-shops:tour-laminate"
-          },
-          {
-            "basePrice": 5,
-            "definitionId": "road-trip:investment-advice"
-          },
-          {
-            "basePrice": 5,
-            "definitionId": "road-trip:negotiating-for-dummies"
-          },
-          {
-            "basePrice": 5,
-            "definitionId": "road-trip:basics-of-automobile-mechanics"
-          },
-          {
-            "basePrice": 5,
-            "definitionId": "road-trip:advanced-automobile-mechanics"
-          },
-          {
-            "basePrice": 5,
-            "definitionId": "road-trip:defensive-driving"
-          },
-          {
-            "basePrice": 5,
-            "definitionId": "road-trip:map-local-map"
-          },
-          {
-            "definitionId": "road-trip:map-local-map-2"
-          }
-        ],
-        "sample": {
-          "count": 3,
-          "weights": "rarity"
-        }
-      },
-      "beats": [
-        {
-          "at": "arrival",
-          "speaker": "character-9",
-          "narrative": "omg omg omg I am so sorry, our espresso machine is broken and I've been flying around this place trying to figure out who can fix it. We've just got drip and matcha today. Really really sorry. Everything is marked down. God this is such a disaster."
-        },
-        {
-          "at": "departure",
-          "speaker": "character-9",
-          "narrative": "okay thank you so much, really sorry, please come again. Again, really sorry!"
-        }
-      ],
-      "description": "A kitschy cafe with a modest book store",
-      "parkMinutes": 2.5,
-      "revealMiles": 2
-    },
-    {
-      "id": "soggy-toast",
-      "icon": "🍻",
-      "mile": 12.7,
-      "name": "Soggy Toast",
-      "shop": {
-        "offers": [
-          {
-            "definitionId": "item-shops:whiskey-shot"
-          },
-          {
-            "definitionId": "item-shops:tequila-shot"
-          },
-          {
-            "definitionId": "item-shops:gin-and-tonic"
-          },
-          {
-            "definitionId": "item-shops:draft-beer"
-          }
-        ]
-      },
-      "beats": [
-        {
-          "at": "arrival",
-          "narrative": "The van parks and we file in. It's a small building with an L-shaped bar. There are no TVs in sight. The bartender looks stunned to see so many people coming in at once.",
-          "narrativeVariant": "site"
-        },
-        {
-          "at": "arrival",
-          "speaker": "character-11",
-          "narrative": "Uh...what'll it be?"
-        },
-        {
-          "at": 2,
-          "narrative": "The bartender seems to have taken a liking to us.",
-          "narrativeVariant": "site"
-        },
-        {
-          "at": 2.2,
-          "speaker": "character-11",
-          "outcomes": [
-            {
-              "key": "key-item-3",
-              "kind": "give-key",
-              "narrative": "The van gains a Soggy Toast shirt."
-            }
-          ],
-          "narrative": "You guys are alright. Since it's your first time, and I'm feelin' pretty generous today, here's some merch. On the house. Guess you'll have to fight over it."
-        },
-        {
-          "at": "departure",
-          "speaker": "character-11",
-          "narrative": "See ya next time."
-        }
-      ],
-      "layer": "local-tips-4",
-      "skipPoll": {
-        "leadMinutes": 1
-      },
-      "description": "A real dive, not one of those new manufactured ones",
-      "parkMinutes": 3,
-      "revealMiles": 1
-    },
-    {
-      "id": "suds-with-buds",
-      "icon": "🍻",
-      "mile": 34,
-      "name": "Suds with Buds",
-      "shop": {
-        "title": "Suds Bar",
-        "offers": [
-          {
-            "definitionId": "item-shops:margarita"
-          },
-          {
-            "definitionId": "item-shops:tequila-shot"
-          },
-          {
-            "definitionId": "item-shops:whiskey-shot"
-          },
-          {
-            "definitionId": "item-shops:gin-and-tonic"
-          },
-          {
-            "definitionId": "item-shops:rumplemintz-shot"
-          },
-          {
-            "definitionId": "item-shops:red-wine"
-          },
-          {
-            "definitionId": "item-shops:martini"
-          },
-          {
-            "definitionId": "item-shops:draft-beer"
-          }
-        ],
-        "buybackRate": 0
-      },
-      "beats": [
-        {
-          "at": "arrival",
-          "when": {
-            "has": "key-item-3"
-          },
-          "speaker": "character-12",
-          "outcomes": [
-            {
-              "kind": "depart"
-            }
-          ],
-          "narrative": "Oh hell no. Anybody who associates with that asshole Sid is _not_ welcome here. Beat it."
-        },
-        {
-          "at": "arrival",
-          "when": {
-            "not": {
-              "has": "key-item-3"
-            }
-          },
-          "speaker": "character-12",
-          "narrative": "Lookin' good, fam. Belly up and I'll get your whistles wet."
-        },
-        {
-          "at": 0.2,
-          "speaker": "character-12",
-          "outcomes": [
-            {
-              "kind": "adjust-price",
-              "percent": -100
-            }
-          ],
-          "narrative": "Hang on, I just got off the phone with 🦏 Mike from Catalino Auto, you must be the crew that he was talkin' about. Any friend of Mike is a friend of mine! Drinks are on me!"
-        },
-        {
-          "at": "departure",
-          "when": {
-            "not": {
-              "has": "key-item-3"
-            }
-          },
-          "speaker": "character-12",
-          "narrative": "Later."
-        }
-      ],
-      "layer": "local-tips-4",
-      "skipPoll": {
-        "leadMinutes": 1
-      },
-      "description": "A watering hole of brotherly love",
-      "parkMinutes": 3,
-      "revealMiles": 2
-    },
-    {
-      "id": "curveball-music-more",
-      "icon": "⚾️",
-      "mile": 11.5,
-      "name": "Curveball Music & More",
-      "shop": {
-        "offers": [
-          {
-            "definitionId": "item-shops:scratched-cd"
-          },
-          {
-            "definitionId": "item-shops:pencil"
-          },
-          {
-            "definitionId": "item-shops:vu-meter"
-          },
-          {
-            "definitionId": "item-shops:beat-detector"
-          },
-          {
-            "definitionId": "item-shops:chromatic-tuner"
-          },
-          {
-            "definitionId": "item-shops:analog-delay-pedal"
-          },
-          {
-            "definitionId": "item-shops:fuzz-pedal"
-          },
-          {
-            "definitionId": "item-shops:tube-overdrive"
-          },
-          {
-            "definitionId": "item-shops:compressor-pedal"
-          },
-          {
-            "definitionId": "item-shops:boost-pedal"
-          },
-          {
-            "definitionId": "item-shops:buffer-pedal"
-          },
-          {
-            "definitionId": "item-shops:gate"
-          },
-          {
-            "definitionId": "item-shops:sample-hold"
-          }
-        ],
-        "sample": {
-          "count": 4,
-          "weights": "rarity"
-        }
-      },
-      "beats": [
-        {
-          "at": 1,
-          "speaker": "character-19",
-          "narrative": "Hey are you guys headed to The Manger to see Myrrh? I'm so jealous. I couldn't get off work. \"King Herod\" is one of my favorite songs of all time! Dunno if they play it anymore, though."
-        }
-      ],
-      "services": {
-        "physicalMedia": {
-          "picks": [
-            {
-              "id": "1QaR10Cc6qccLW9HMOqWKh",
-              "lore": "It's unclear what this project is, or more importantly, why it exists.",
-              "title": "From the Dugout",
-              "artist": "Perfect Pitch",
-              "format": "CD",
-              "source": "local",
-              "trackCount": 21
-            },
-            {
-              "id": "1CiZxXHjsZTyJKy1pRd5gu",
-              "title": "The Love of the Game",
-              "artist": "Perfect Spiral",
-              "format": "CD",
-              "source": "local",
-              "trackCount": 13
-            },
-            {
-              "id": "6ewAAs1KtFK3KZMzmq4wmc",
-              "year": 2024,
-              "title": "Diamond Jubilee",
-              "artist": "Cindy Lee",
-              "format": "CD",
-              "source": "local",
-              "trackCount": 32
-            },
-            {
-              "id": "1tEPPVFx8gNy6OCp5oRH1p",
-              "year": 1970,
-              "title": "Fôrça Bruta",
-              "artist": "Jorge Ben",
-              "format": "TAPE",
-              "source": "local",
-              "trackCount": 10
-            },
-            {
-              "id": "26cW0NkZGF8fD9yhk5gR78",
-              "year": 1978,
-              "title": "Sgt. Pepper's Lonely Hearts Club Band (Original Motion Picture Soundtrack)",
-              "artist": "Various Artists",
-              "format": "TAPE",
-              "source": "local",
-              "trackCount": 29
-            }
-          ]
-        }
-      },
-      "skipPoll": {
-        "leadMinutes": 1
-      },
-      "description": "A confusing concept for a store",
-      "parkMinutes": 3,
-      "revealMiles": 2
-    },
-    {
-      "id": "catalino-s-auto",
-      "icon": "🔧",
-      "mile": 15.3,
-      "name": "Catalino's Auto",
-      "beats": [
-        {
-          "at": "arrival",
-          "when": {
-            "not": {
-              "has": "key-item-4"
-            }
-          },
-          "narrative": "The van pulls up to a single-door garage in a strip mall. A rhino, wearing oil-stained bibs with a patch reading \"Hungry Mike\" steps out.",
-          "narrativeVariant": "site"
-        },
-        {
-          "at": "arrival",
-          "when": {
-            "not": {
-              "has": "key-item-4"
-            }
-          },
-          "speaker": "character-13",
-          "narrative": "Hey there. Van looks like it's in pretty good shape, not sure I can do much for ya."
-        },
-        {
-          "at": 2,
-          "when": {
-            "not": {
-              "has": "key-item-5"
-            }
-          },
-          "whenAt": "now",
-          "speaker": "character-13",
-          "outcomes": [
-            {
-              "id": "room-vote",
-              "kind": "poll",
-              "default": "no",
-              "minutes": 1,
-              "options": [
-                {
-                  "id": "yes",
-                  "label": "Yes"
-                },
-                {
-                  "id": "no",
-                  "label": "No"
-                }
-              ],
-              "question": "Leave?"
-            }
-          ],
-          "narrative": "For real...I don't think I can help you out with anything. You should probably get back on the road."
-        },
-        {
-          "at": 3,
-          "when": {
-            "chose": "room-vote",
-            "option": "yes"
-          },
-          "outcomes": [
-            {
-              "kind": "depart"
-            }
-          ],
-          "narrativeVariant": "site"
-        },
-        {
-          "at": 3.5,
-          "when": {
-            "chose": "room-vote",
-            "option": "no"
-          },
-          "speaker": "character-13",
-          "narrative": "Uh...okay. Guess you can hang out."
-        },
-        {
-          "at": "arrival",
-          "when": {
-            "has": "key-item-4"
-          },
-          "narrative": "The van pulls up to a single-door garage in a strip mall. A rhino, wearing oil-stained bibs with a patch reading \"Hungry Mike\" steps out. As a group, we deduce that this is the Mike that the snacks are meant for. We let him know we have something for him.",
-          "narrativeVariant": "site"
-        },
-        {
-          "at": 0.25,
-          "when": {
-            "has": "key-item-4"
-          },
-          "speaker": "character-13",
-          "outcomes": [
-            {
-              "key": "key-item-4",
-              "kind": "take-key"
-            },
-            {
-              "key": "key-item-5",
-              "kind": "give-key",
-              "narrative": "Mike really appreciates the delivery."
-            }
-          ],
-          "narrative": "Oh sick! I'm so hungry, but I bet you could have guessed that! ;)"
-        },
-        {
-          "at": 0.3,
-          "when": {
-            "has": "key-item-4"
-          },
-          "narrative": "Mike takes the bag to the back office before returning to the group."
-        },
-        {
-          "at": 0.75,
-          "when": {
-            "has": "key-item-4"
-          },
-          "speaker": "character-13",
-          "outcomes": [
-            {
-              "by": "Mike",
-              "kind": "install-part",
-              "part": "road-trip:road-grip-tires"
-            }
-          ],
-          "narrative": "You really did me a solid, there. Lemme hook you up with a set of tires for your van. Road's been crazy messed-up out there lately."
-        },
-        {
-          "at": "departure",
-          "speaker": "character-13",
-          "narrative": "See ya around."
-        }
-      ],
-      "services": {
-        "mechanic": true
-      },
-      "description": "A small auto shop offering basic repairs",
-      "parkMinutes": 4,
-      "revealMiles": 2,
-      "shop": {
-        "offers": [
-          {
-            "definitionId": "road-trip:turbocharger"
-          },
-          {
-            "definitionId": "road-trip:aero-spoiler"
-          },
-          {
-            "definitionId": "road-trip:cb-radio"
-          }
-        ]
-      }
-    },
-    {
-      "id": "kmart",
-      "icon": "𝐊",
-      "mile": 35,
-      "name": "Abandoned Kmart",
-      "beats": [
-        {
-          "at": "arrival",
-          "outcomes": [
-            {
-              "id": "room-vote",
-              "kind": "poll",
-              "default": "no",
-              "minutes": 1,
-              "options": [
-                {
-                  "id": "yes",
-                  "label": "Yes"
-                },
-                {
-                  "id": "no",
-                  "label": "No"
-                }
-              ],
-              "question": "Enter the Abandoned KMart?"
-            }
-          ],
-          "narrative": "It's a wonder this hasn't been turned into a veterinarian office or a laser tag arena or something. We approach the front door, which has been left ajar.",
-          "narrativeVariant": "site"
-        },
-        {
-          "at": 1,
-          "when": {
-            "chose": "room-vote",
-            "option": "yes"
-          },
-          "narrative": "We shuffle in through the front door. Dust hangs in the air. The shelves that haven't been toppled or destroyed stand empty. This place has been picked over. Light streams in from a skylight that hasn't been completely covered with debris and illuminates a single piece of junk in the center of the store. \n\nWait, it's not junk it's...",
-          "narrativeVariant": "site"
-        },
-        {
-          "at": 1.1,
-          "when": {
-            "chose": "room-vote",
-            "option": "yes"
-          },
-          "outcomes": [
-            {
-              "to": "everyone",
-              "qty": 1,
-              "kind": "give-item",
-              "physicalMedia": {
-                "mode": "pick",
-                "pick": {
-                  "id": "0uRIApYrHrk7xyyCvCSUzw",
-                  "year": 2013,
-                  "title": "Kmart October 1989",
-                  "artist": "Kmart",
-                  "format": "LP",
-                  "source": "local",
-                  "trackCount": 57
-                },
-                "condition": "poor"
-              }
-            }
-          ],
-          "narrative": "...a Kmart mixtape!",
-          "narrativeVariant": "site"
-        },
-        {
-          "at": 1,
-          "when": {
-            "chose": "room-vote",
-            "option": "no"
-          },
-          "outcomes": [
-            {
-              "kind": "depart"
-            }
-          ],
-          "narrative": "No sense sticking around here, then. ",
-          "narrativeVariant": "site"
-        },
-        {
-          "at": "departure",
-          "narrative": "This place is creepy. We leave feeling unsettled.",
-          "narrativeVariant": "site"
-        }
-      ],
-      "skipPoll": {
-        "leadMinutes": 1
-      },
-      "description": "A department store carcass off the highway.",
-      "parkMinutes": 2,
-      "revealMiles": 2
-    },
-    {
+      "kind": "site",
       "id": "queen-s-pawn",
       "icon": "♟️",
       "mile": 53.4,
@@ -2803,409 +2787,459 @@
       "description": "A pawn shop trying to be clever",
       "parkMinutes": 4,
       "revealMiles": 1
-    }
-  ],
-  "title": "The journey to see Myhrr live in Concert",
-  "events": [
-    {
-      "id": "flat-at-9",
-      "icon": "🛞",
-      "mile": 40.8,
-      "name": "Blown tire",
-      "beats": [
-        {
-          "at": "arrival",
-          "narrative": "BANG. The van starts to wobble. The sound of rubber slapping the road permeates the van. The front passenger side tire has blown."
-        }
-      ],
-      "effect": {
-        "kind": "stop"
-      },
-      "family": "flat",
-      "presetId": "blown-tire",
-      "resolution": [
-        {
-          "kind": "item",
-          "windowMinutes": 1
-        },
-        {
-          "kind": "tow",
-          "towCost": 300,
-          "repairCost": 75,
-          "repairMinutes": 1,
-          "towWaitMinutes": 2
-        }
-      ]
     },
     {
-      "id": "traffic-jam",
-      "icon": "🚗",
-      "mile": 25.6,
-      "name": "Traffic jam",
+      "kind": "site",
+      "id": "gas-n-go-3",
+      "icon": "⛽",
+      "mile": 55.6,
+      "name": "Stinker's Gas",
+      "shop": {
+        "title": "Stinker's Convenience",
+        "offers": [
+          {
+            "definitionId": "item-shops:cold-beer"
+          },
+          {
+            "definitionId": "item-shops:coffee"
+          },
+          {
+            "definitionId": "item-shops:matcha-latte"
+          },
+          {
+            "definitionId": "item-shops:beef-jerky"
+          },
+          {
+            "definitionId": "item-shops:potato-chips"
+          },
+          {
+            "definitionId": "item-shops:pizza-slice"
+          },
+          {
+            "definitionId": "item-shops:antacid"
+          }
+        ]
+      },
       "beats": [
         {
           "at": "arrival",
-          "narrative": "Looks like there's some construction up ahead that's taking things down to two lanes instead of three. Seems manageable.",
-          "narrativeVariant": "warning"
+          "speaker": "character-16",
+          "narrative": "Pump 9 is out of order, but you probably already saw that. "
+        },
+        {
+          "at": 2,
+          "when": {
+            "has": "key-item-2"
+          },
+          "speaker": "character-16",
+          "narrative": "Crazy smell coming from your van. Y'all been hitting up the dispensaries or..."
+        }
+      ],
+      "presetId": "gas-station",
+      "services": {
+        "gas": {
+          "pricePerGallon": 8
+        }
+      },
+      "description": "The smelliest gas in town",
+      "parkMinutes": 2.5,
+      "revealMiles": 1
+    },
+    {
+      "kind": "site",
+      "id": "we-love-you-calyptus",
+      "icon": "🌳",
+      "mile": 58,
+      "name": "We Love You-calyptus",
+      "shop": {
+        "title": "Budtender counter",
+        "offers": [
+          {
+            "when": {
+              "has": "key-item-2"
+            },
+            "definitionId": "item-shops:caviar-joint"
+          },
+          {
+            "definitionId": "item-shops:preroll"
+          },
+          {
+            "definitionId": "item-shops:indica-gummies"
+          }
+        ]
+      },
+      "beats": [
+        {
+          "at": "arrival",
+          "narrative": "The van parks and we walk, single file, on the rope bridge that leads to a dimly-lit treehouse with a few shelves of product.\n\nThe sole bud tender notices you in the midst of operating a Volcano vaporizer. He struggles to get the bag on, leaving the vapor to spew in the air.",
+          "narrativeVariant": "site"
+        },
+        {
+          "at": "arrival",
+          "speaker": "character-6",
+          "narrative": "Oh hey. I'll be with you...real soon."
+        },
+        {
+          "at": 0.5,
+          "when": {
+            "has": "key-item-2"
+          },
+          "speaker": "character-6",
+          "narrative": "Hey you guys seem like real connoisseurs, you should check out the Caviar joints I just got in."
+        },
+        {
+          "at": 2,
+          "outcomes": [
+            {
+              "to": "everyone",
+              "kind": "apply-effect",
+              "effect": "interface-groove",
+              "stacks": 1,
+              "minutes": 3
+            }
+          ],
+          "narrative": "It's possible the shopkeeper forgot to turn the Volcano off, and the whole shop becomes saturated with vapor.",
+          "narrativeVariant": "site"
         },
         {
           "at": "departure",
-          "narrative": "Traffic clears. Back to cruising speed."
+          "speaker": "character-6",
+          "narrative": "Oh okay. Bye."
         }
       ],
-      "effect": {
-        "kind": "slow",
-        "label": "Moderate traffic",
-        "factor": 0.75
+      "layer": "local-tips-2",
+      "services": {
+        "physicalMedia": {
+          "picks": [
+            {
+              "id": "7rqgm1BnAZ8I4d6hukpkdg",
+              "lore": "Released 1970 on Rhino/Warner Records. ℗ 2001 Warner Records Inc. Manufactured and Marketed by Warner Strategic Marketing.",
+              "year": 1970,
+              "title": "American Beauty",
+              "artist": "Grateful Dead",
+              "format": "CD",
+              "source": "spotify",
+              "imageUrl": "https://i.scdn.co/image/ab67616d0000b2732088112ea9cf2508ff950559",
+              "trackCount": 10
+            },
+            {
+              "id": "4jxokHekH1qSad1DcC82ku",
+              "lore": "Released 1970 on Rhino/Warner Records. ℗ 1970 Warner Records Inc. Marketed by Rhino Entertainment Company, a Warner Music Group Company.",
+              "year": 1970,
+              "title": "Workingman's Dead",
+              "artist": "Grateful Dead",
+              "format": "CD",
+              "source": "spotify",
+              "imageUrl": "https://i.scdn.co/image/ab67616d0000b2734d3659e33c2d63d5b54d1f2c",
+              "trackCount": 8
+            },
+            {
+              "id": "0MLCxvyIfAuh5xwPORv8p6",
+              "lore": "Released 1978 on Grateful Dead/Rhino. ℗ 1978 Grateful Dead Productions. Marketed by Rhino Entertainment Company, a Warner Music Group Company",
+              "year": 1978,
+              "title": "Shakedown Street",
+              "artist": "Grateful Dead",
+              "format": "CD",
+              "source": "spotify",
+              "imageUrl": "https://i.scdn.co/image/ab67616d0000b27342138ccd68ce6d0f04f5013d",
+              "trackCount": 10
+            }
+          ]
+        }
       },
-      "family": "jam",
-      "presetId": "traffic-jam",
-      "resolution": [
-        {
-          "kind": "item"
-        }
-      ],
-      "durationMinutes": 7
+      "description": "A mom and pop dispensary that moves at their own pace",
+      "parkMinutes": 3,
+      "revealMiles": 1.5
     },
     {
+      "kind": "site",
+      "id": "concert",
+      "icon": "🎸",
+      "mile": 60,
+      "name": "The Manger",
+      "role": "destination",
+      "presetId": "destination-venue",
+      "description": "Seeing Myrrh perform live is a once-in-a-lifetime experience!"
+    },
+    {
+      "kind": "event",
       "id": "traffic-jam-2",
       "icon": "🛻",
       "mile": 3.2,
       "name": "Stuck in the mud",
+      "route": "shortcut",
+      "presetId": "traffic-jam",
       "beats": [
         {
           "at": "arrival",
           "narrative": "For some reason, GPS routed the van through unmaintained county backroads. The van is stuck the muddy middle of a creek crossing. Some locals happen to be passing by and tow the van out with their rather large and impressive truck. They're friendly enough, but it's clear they're expecting some compensation.",
-          "narrativeVariant": "warning"
+          "narrativeVariant": "warning",
+          "outcomes": [
+            {
+              "kind": "charge",
+              "purpose": "roadside",
+              "baseCost": 200,
+              "provider": "Truck-driving locals",
+              "waivable": false
+            }
+          ]
         },
         {
           "at": "departure",
           "narrative": "Back on solid ground. The van returns to the highway."
         }
-      ],
-      "route": "shortcut",
-      "effect": {
-        "kind": "stop"
-      },
-      "presetId": "traffic-jam",
-      "resolution": [
-        {
-          "kind": "fund",
-          "purpose": "roadside",
-          "baseCost": 200,
-          "provider": "Truck-driving locals",
-          "waivable": false
-        }
-      ],
-      "durationMinutes": 8
+      ]
     },
     {
-      "id": "event",
-      "icon": "🚨",
-      "mile": 16.6,
-      "name": "Pulled off the shoulder",
-      "when": {
-        "has": "key-item-2"
+      "kind": "site",
+      "id": "peepaw-s-prepper-paradise",
+      "icon": "🏴‍☠️",
+      "mile": 5.6,
+      "name": "Peepaw's Prepper Paradise",
+      "shop": {
+        "offers": [
+          {
+            "definitionId": "item-shops:trailer"
+          },
+          {
+            "definitionId": "item-shops:road-case"
+          },
+          {
+            "definitionId": "item-shops:mars-egg"
+          },
+          {
+            "definitionId": "item-shops:lock-pick"
+          },
+          {
+            "definitionId": "item-shops:burner-phone"
+          },
+          {
+            "definitionId": "item-shops:x-ray"
+          },
+          {
+            "definitionId": "item-shops:disguise"
+          },
+          {
+            "definitionId": "item-shops:honeypot"
+          },
+          {
+            "definitionId": "item-shops:black-bag"
+          },
+          {
+            "definitionId": "item-shops:locksmiths-kit"
+          },
+          {
+            "definitionId": "item-shops:9v-battery"
+          },
+          {
+            "definitionId": "item-shops:rubber-band"
+          },
+          {
+            "definitionId": "item-shops:oscilloscope"
+          },
+          {
+            "definitionId": "item-shops:beat-detector"
+          },
+          {
+            "definitionId": "item-shops:vu-meter"
+          },
+          {
+            "definitionId": "item-shops:chromatic-tuner"
+          },
+          {
+            "definitionId": "road-trip:trip-guide"
+          },
+          {
+            "definitionId": "item-shops:merch-cash-box"
+          },
+          {
+            "definitionId": "item-shops:pencil"
+          },
+          {
+            "definitionId": "item-shops:tangled-tape"
+          },
+          {
+            "definitionId": "road-trip:cb-radio"
+          },
+          {
+            "definitionId": "road-trip:road-grip-tires"
+          },
+          {
+            "definitionId": "road-trip:obnoxious-horn"
+          },
+          {
+            "definitionId": "road-trip:aero-spoiler"
+          },
+          {
+            "definitionId": "item-shops:cold-beer"
+          }
+        ],
+        "sample": {
+          "count": 4,
+          "weights": "rarity"
+        }
       },
       "beats": [
         {
           "at": "arrival",
-          "narrative": "Uh oh...flashing blue and red lights behind us. The van pulls over and waits.",
-          "narrativeVariant": "warning"
+          "narrative": "The van creeps up to the front of a giant warehouse. An elderly orange and white, long-haired cat sulks out of the front door. He's gruff on the inside and fluff on the outside. This must be Peepaw. He circles around the van, assessing its capabilities.",
+          "narrativeVariant": "site"
+        },
+        {
+          "at": 0.2,
+          "speaker": "character-18",
+          "narrative": "Come inside. I've got what you need."
+        },
+        {
+          "at": "departure",
+          "speaker": "character-18",
+          "narrative": "Get lost."
+        }
+      ],
+      "route": "shortcut",
+      "services": {
+        "physicalMedia": {
+          "library": {
+            "formats": [
+              "CD",
+              "TAPE"
+            ]
+          }
+        }
+      },
+      "description": "Your one-stop shop for the end of civilization",
+      "parkMinutes": 3,
+      "revealMiles": 1
+    },
+    {
+      "kind": "site",
+      "id": "starfish-auto",
+      "icon": "⭐️🚘",
+      "mile": 1.3,
+      "name": "Starfish Auto",
+      "shop": {
+        "offers": [
+          {
+            "definitionId": "road-trip:aero-spoiler"
+          },
+          {
+            "definitionId": "road-trip:turbocharger"
+          },
+          {
+            "definitionId": "road-trip:road-grip-tires"
+          },
+          {
+            "definitionId": "road-trip:obnoxious-horn"
+          },
+          {
+            "definitionId": "road-trip:aaa-card"
+          },
+          {
+            "definitionId": "road-trip:fix-a-flat"
+          },
+          {
+            "definitionId": "road-trip:cb-radio"
+          },
+          {
+            "definitionId": "road-trip:gas-canister"
+          }
+        ]
+      },
+      "beats": [
+        {
+          "at": "arrival",
+          "narrative": "A mechanic at the nearest bay whistles as the van pulls up. \"Nice ride!\" \nWe are left wondering how a starfish can whistle.",
+          "narrativeVariant": "site"
         },
         {
           "at": 0.5,
-          "narrative": "A bloodhound in a police uniform approaches."
-        },
-        {
-          "at": 0.51,
-          "speaker": "character-17",
-          "narrative": "*sniff sniff* Do you know why I pulled you over?"
-        },
-        {
-          "at": 0.55,
-          "narrative": "You can almost taste the fear in the air as we wait for a follow-up to that rhetorical question."
-        },
-        {
-          "at": 0.6,
-          "speaker": "character-17",
-          "narrative": "Well, I just thought the tunes I was hearin' from your car were so darn good, I just had to letcha know. You're free to go, have a good one!"
-        }
-      ],
-      "effect": {
-        "kind": "stop"
-      },
-      "resolution": [
-        {
-          "kind": "wait",
-          "label": "Pulled over",
-          "status": "Freaking out",
-          "minutes": 2
-        }
-      ]
-    },
-    {
-      "id": "event-2",
-      "icon": "⛈️",
-      "mile": 51.6,
-      "name": "Downpour",
-      "beats": [
-        {
-          "at": "arrival",
           "outcomes": [
             {
-              "kind": "van-effect",
-              "label": "Driving cautiously",
-              "effect": "speed",
-              "factor": 0.5,
-              "minutes": 5
+              "id": "trainee-tuneup",
+              "kind": "poll",
+              "default": "no",
+              "minutes": 1,
+              "options": [
+                {
+                  "id": "yes",
+                  "label": "Yes"
+                },
+                {
+                  "id": "no",
+                  "label": "No"
+                }
+              ],
+              "question": "Let the trainee tune up the van?"
             }
           ],
-          "narrative": "Out of nowhere the sky opens up and dumps. Diagonal rain. Visibility is significantly limited, the van slows."
+          "narrative": "\"Hey, proposition for ya: I've got a trainee I'm workin' with that needs a bit of experience with engine tuneups. It looks like yours could use a bit of servicing. If you'd be okay with letting me train him on your van, I'd waive the tuneup fee.\"",
+          "narrativeVariant": "site"
+        },
+        {
+          "at": 1.5,
+          "when": {
+            "chose": "trainee-tuneup",
+            "option": "yes"
+          },
+          "narrative": "\"Well alright, we appreciate it! Give us some time and we'll get this thing purring!\"",
+          "narrativeVariant": "site"
+        },
+        {
+          "at": 1.5,
+          "when": {
+            "chose": "trainee-tuneup",
+            "option": "no"
+          },
+          "narrative": "\"Hey no problem, I get it! Stop in the next time you pass through and say hi.\"",
+          "narrativeVariant": "site"
+        },
+        {
+          "at": 4,
+          "when": {
+            "chose": "trainee-tuneup",
+            "option": "no"
+          },
+          "outcomes": [
+            {
+              "kind": "depart"
+            }
+          ],
+          "narrative": "\"Take care, now. Keep that thing runnin'.\"",
+          "narrativeVariant": "site"
         },
         {
           "at": 5,
-          "narrative": "Looks like the storm has cleared up. Back to cruising speed."
+          "when": {
+            "chose": "trainee-tuneup",
+            "option": "yes"
+          },
+          "outcomes": [
+            {
+              "kind": "van-effect",
+              "label": "Tuned up",
+              "effect": "speed",
+              "factor": 1.8,
+              "minutes": 10
+            }
+          ],
+          "narrative": "\"Alright! This thing is juiced up and good to go!\".",
+          "narrativeVariant": "site"
+        },
+        {
+          "at": "departure",
+          "narrative": "\"Take care, now. Keep that thing runnin'.\"",
+          "narrativeVariant": "site"
         }
-      ]
-    }
-  ],
-  "layers": [
-    {
-      "id": "local-tips",
-      "icon": "💽",
-      "name": "Decrypted GPS Coordinates"
-    },
-    {
-      "id": "local-tips-2",
-      "icon": "🌳",
-      "maps": ["local-map"],
-      "name": "Dispensaries"
-    },
-    {
-      "id": "local-tips-3",
-      "icon": "🗺️",
-      "name": "Señor Prawn's Shortcut"
-    },
-    {
-      "id": "local-tips-4",
-      "icon": "🍺🍸",
-      "maps": ["local-map-2"],
-      "name": "Dive Bars"
-    }
-  ],
-  "routes": [
-    {
-      "id": "shortcut",
-      "end": {
-        "kind": "rejoin",
-        "mile": 29.2
+      ],
+      "route": "shortcut-2",
+      "services": {
+        "gas": {
+          "pricePerGallon": 5
+        },
+        "mechanic": true
       },
-      "from": {
-        "mile": 24.7
-      },
-      "icon": "⛕",
-      "name": "Traffic Jam Reroute",
-      "entry": {
-        "kind": "vote",
-        "default": "stay",
-        "question": "GPS is incessantly trying to reroute around traffic"
-      },
-      "driveMinutes": 6
-    },
-    {
-      "id": "shortcut-2",
-      "end": {
-        "kind": "rejoin",
-        "mile": 47.9
-      },
-      "from": {
-        "mile": 37.8
-      },
-      "icon": "🛣️",
-      "name": "Señor Prawns Shortcut",
-      "entry": {
-        "kind": "vote",
-        "default": "stay"
-      },
-      "layer": "local-tips-3",
-      "driveMinutes": 5
+      "description": "A full service auto shop specializing in large vehicle modifications",
+      "parkMinutes": 6
     }
-  ],
-  "tuning": {
-    "funds": {
-      "mode": "automatic",
-      "windowMinutes": 3
-    },
-    "skipPoll": {
-      "default": "skip",
-      "durationSec": 45,
-      "leadMinutes": 1.5
-    },
-    "lowFuelPct": 0.15,
-    "parkMinutes": 4,
-    "revealMiles": 3,
-    "tankGallons": 15,
-    "vanPlayback": {
-      "gentle": false,
-      "formats": ["CD", "TAPE"]
-    }
-  },
-  "keyItems": [
-    {
-      "id": "key-item",
-      "icon": "💽",
-      "name": "Encrypted CD",
-      "coinValue": 0,
-      "description": "Whatever's on this thing won't play on the van's stereo"
-    },
-    {
-      "id": "key-item-2",
-      "icon": "👃",
-      "name": "Delightful aroma",
-      "coinValue": 0
-    },
-    {
-      "id": "key-item-3",
-      "icon": "👕",
-      "name": "Soggy Toast Shirt",
-      "coinValue": 0,
-      "description": "A fairly unimaginative shirt with the words \"Soggy Toast\" across the front, as if that's supposed to mean anything to anyone."
-    },
-    {
-      "id": "key-item-4",
-      "icon": "🥨",
-      "name": "Snacks",
-      "coinValue": 0,
-      "description": "A duffel bag full of snacks"
-    },
-    {
-      "id": "key-item-5",
-      "icon": "🦏",
-      "name": "Mike's Appreciation",
-      "coinValue": 0
-    }
-  ],
-  "revision": 1,
-  "characters": [
-    {
-      "id": "character",
-      "icon": "🐌",
-      "name": "Jarvis",
-      "homeSiteId": "jarvis-electronics"
-    },
-    {
-      "id": "character-2",
-      "icon": "🦇",
-      "name": "Bertie"
-    },
-    {
-      "id": "character-3",
-      "icon": "🐌",
-      "name": "Emily",
-      "homeSiteId": "record-shop-3"
-    },
-    {
-      "id": "character-4",
-      "icon": "🦐",
-      "name": "Richard Prawn",
-      "homeSiteId": "richard-prawn-s-super-pawn"
-    },
-    {
-      "id": "character-5",
-      "icon": "🐀",
-      "name": "Sergio",
-      "homeSiteId": "garage-sale"
-    },
-    {
-      "id": "character-6",
-      "icon": "🦥",
-      "name": "Cliff",
-      "homeSiteId": "we-love-you-calyptus"
-    },
-    {
-      "id": "character-7",
-      "icon": "🦨",
-      "name": "Alice",
-      "homeSiteId": "hidden-forest-farms"
-    },
-    {
-      "id": "character-8",
-      "icon": "🐷",
-      "name": "Beatrice",
-      "homeSiteId": "sister-anne-s"
-    },
-    {
-      "id": "character-9",
-      "icon": "🐝",
-      "name": "Ben",
-      "homeSiteId": "the-daily-buzz"
-    },
-    {
-      "id": "character-10",
-      "icon": "🦛",
-      "name": "Grant",
-      "homeSiteId": "darby-s-snack-emporium"
-    },
-    {
-      "id": "character-11",
-      "icon": "🦎",
-      "name": "Sid",
-      "homeSiteId": "soggy-toast"
-    },
-    {
-      "id": "character-12",
-      "icon": "🦊",
-      "name": "Chuck",
-      "homeSiteId": "suds-with-buds"
-    },
-    {
-      "id": "character-13",
-      "icon": "🦏",
-      "name": "Mike",
-      "homeSiteId": "catalino-s-auto"
-    },
-    {
-      "id": "character-14",
-      "icon": "🐙",
-      "name": "Consuela",
-      "homeSiteId": "record-shop"
-    },
-    {
-      "id": "character-15",
-      "icon": "🦉",
-      "name": "Garrison",
-      "homeSiteId": "queen-s-pawn"
-    },
-    {
-      "id": "character-16",
-      "icon": "🪲",
-      "name": "Sandy",
-      "homeSiteId": "gas-n-go-3"
-    },
-    {
-      "id": "character-17",
-      "icon": "🐶",
-      "name": "Randy"
-    },
-    {
-      "id": "character-18",
-      "icon": "🐈",
-      "name": "Peepaw",
-      "homeSiteId": "peepaw-s-prepper-paradise"
-    },
-    {
-      "id": "character-19",
-      "icon": "🐆",
-      "name": "Damien",
-      "homeSiteId": "curveball-music-more"
-    },
-    {
-      "id": "character-20",
-      "icon": "🦧",
-      "name": "Big Terry",
-      "homeSiteId": "big-terry-s-truck-stop"
-    }
-  ],
-  "schemaVersion": 1
+  ]
 }

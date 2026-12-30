@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest"
+import { parseTripMap, SAMPLE_TRIP_MAP } from "@repo/road-trip-map"
 import { AUTOMATIC_FUND_HOLD_MS, fundHoldMs, fundPoolTitle } from "./helpers"
 
+const parsed = parseTripMap(SAMPLE_TRIP_MAP)
+if (!parsed.ok) throw new Error("sample map")
 const map = {
-  tuning: { funds: { windowMinutes: 3 } },
-  sites: [{ id: "gas-n-go", name: "Gas 'n' Go" }],
+  tuning: { ...parsed.map.tuning, funds: { ...parsed.map.tuning.funds, windowMinutes: 3 } },
+  stops: parsed.map.stops,
 }
 
 describe("fund timing and titles", () => {

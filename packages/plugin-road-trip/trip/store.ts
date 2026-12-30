@@ -1,4 +1,5 @@
 import type { PluginStorage } from "@repo/types"
+import { isOtherVersion } from "@repo/road-trip-map"
 import type { Leg } from "./ledger"
 import {
   MAX_LEGS,
@@ -16,7 +17,9 @@ export class TripStorage {
   constructor(private readonly storage: PluginStorage) {}
 
   async readMap(): Promise<StoredTripMap | null> {
-    return (await this.storage.getJson<StoredTripMap>(KEYS.MAP)).value
+    const { value } = await this.storage.getJson<StoredTripMap>(KEYS.MAP)
+    // Only the current format runs (ADR 0295): an older stored map counts as none loaded.
+    return value && !isOtherVersion(value.map) ? value : null
   }
 
   async writeMap(stored: StoredTripMap): Promise<void> {

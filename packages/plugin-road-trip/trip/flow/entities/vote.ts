@@ -4,7 +4,6 @@ import {
   resolveSiteSettings,
   skipPollQuestion,
   storyPollsOnBeats,
-  type IncidentChoice,
   type StoryPollOutcome,
 } from "@repo/road-trip-map"
 import { skipPollPresentation } from "../../../presenters"
@@ -14,7 +13,7 @@ import {
   POLL_MIN_DURATION_MS,
   SKIP_POLL_OPTIONS,
 } from "../../../types"
-import { findSite, pullOffHold, type TransitionContext } from "../../helpers"
+import { findSite, findStop, pullOffHold, type TransitionContext } from "../../helpers"
 import { project, timeToMile, type Leg } from "../../ledger"
 import { gasUrgency, liveSkipDefault } from "../../siteRules"
 import type { TripState, VoteRuntime } from "../../state"
@@ -24,7 +23,7 @@ import { voteMachine, type VoteMachineEvent, type VotePhase } from "../machines"
 
 /**
  * One room poll's lifecycle for every vote target (ADR 0222): a site's exit,
- * a junction, an event choice. What differs per target lives in its
+ * a junction, a story poll. What differs per target lives in its
  * `VoteSpec`; adding a kind of vote means adding a spec, not a poll handler.
  */
 
@@ -231,88 +230,13 @@ const junctionSpec: VoteSpec = {
   ],
 }
 
-/** The active incident's choice for `target`, when it's still the current step. */
-export function choiceFor(state: TripState, target: VoteTarget): IncidentChoice | undefined {
-  if (target.kind !== "choice") return undefined
-  const incident = state.incident
-  if (!incident || incident.id !== target.incidentId || incident.step !== target.step)
-    return undefined
-  const step = incident.steps[incident.step]
-  if (step?.kind === "choice") return step.choice
-  if (step?.kind === "slow") return step.choice
-  return undefined
-}
-
-const choiceSpec: VoteSpec = {
-  read: (state, target) => {
-    if (!choiceFor(state, target)) return undefined
-    return state.incident?.choice?.vote ?? { phase: "pending" }
-  },
-  write: (state, target, vote) => {
-    const incident = state.incident
-    if (!incident || !choiceFor(state, target)) return state
-    return { ...state, incident: { ...incident, choice: { ...incident.choice, vote } } }
-  },
-  votable: (state, _ctx, target) =>
-    state.status === "driving" &&
-    choiceFor(state, target) !== undefined &&
-    state.incident?.choice?.winner === undefined,
-  options: (state, _ctx, target) => choiceFor(state, target)?.options.map((o) => o.id) ?? [],
-  defaultOption: (state, _ctx, target) => choiceFor(state, target)?.default ?? "",
-  prompt: (state, ctx, target) => {
-    const choice = choiceFor(state, target)
-    const incident = state.incident
-    if (!choice || !incident || state.incident?.choice?.vote.phase !== "pending") return null
-    const closesAt = incident.stepStartedAt + choice.ms
-    if (closesAt - ctx.now < POLL_MIN_DURATION_MS) return { kind: "default" }
-    return {
-      kind: "open",
-      question: choice.question,
-      options: choice.options.map((o) => o.label),
-      closesAt,
-      giveUpAt: closesAt - POLL_MIN_DURATION_MS,
-      presentation: {
-        theme: "road-trip",
-        variant: "warning",
-        headline: incident.name.toUpperCase().slice(0, 80),
-        icon: incident.icon,
-        body: choice.question,
-        footnote:
-          `No votes = ${choice.options.find((o) => o.id === choice.default)?.label ?? choice.default}`.slice(
-            0,
-            120,
-          ),
-        resultsInChat: true,
-      },
-    }
-  },
-  opened: () => [],
-  cancelled: () => [],
-  decided: (target, winner, counts, defaulted) =>
-    target.kind === "choice"
-      ? [
-          {
-            type: "CHOICE_DECIDED",
-            incidentId: target.incidentId,
-            step: target.step,
-            winner,
-            ...(counts ? { votes: counts } : {}),
-            defaulted,
-          },
-        ]
-      : [],
-}
-
 function storyPollOf(
   state: TripState,
   ctx: TransitionContext,
   target: VoteTarget,
 ): StoryPollOutcome | undefined {
   if (target.kind !== "story") return undefined
-  const beats =
-    target.target.kind === "site"
-      ? ctx.source.sites.find((s) => s.id === target.target.id)?.beats
-      : ctx.source.events?.find((e) => e.id === target.target.id)?.beats
+  const beats = findStop(state, ctx.source, target.target)?.beats
   return storyPollsOnBeats(beats).find((entry) => entry.poll.id === target.pollId)?.poll
 }
 
@@ -340,9 +264,7 @@ const storySpec: VoteSpec = {
     const votes = { ...run.votes, [target.pollId]: vote }
     return {
       ...state,
-      beatRuns: state.beatRuns.map((r) =>
-        r === run ? { ...r, votes } : r,
-      ),
+      beatRuns: state.beatRuns.map((r) => (r === run ? { ...r, votes } : r)),
     }
   },
   votable: (state, _ctx, target) => {
@@ -356,9 +278,7 @@ const storySpec: VoteSpec = {
     return (
       run.incidentId === undefined ||
       state.incident?.id === run.incidentId ||
-      state.beatRuns.some(
-        (r) => r.target.kind === "event" && r.target.id === target.target.id,
-      )
+      state.beatRuns.some((r) => r.target.kind === "event" && r.target.id === target.target.id)
     )
   },
   options: (state, ctx, target) => storyPollOf(state, ctx, target)?.options.map((o) => o.id) ?? [],
@@ -367,11 +287,14 @@ const storySpec: VoteSpec = {
     const poll = storyPollOf(state, ctx, target)
     const run = storyRun(state, target)
     if (target.kind !== "story" || !poll || !run) return null
-    if (run.votes?.[target.pollId]?.phase !== "pending") return null
-    const closesAt = ctx.now + Math.round(poll.minutes * 60_000)
+    const vote = run.votes?.[target.pollId]
+    if (vote?.phase !== "pending") return null
+    const closesAt = vote.closesAt ?? ctx.now + Math.round(poll.minutes * 60_000)
     if (closesAt - ctx.now < POLL_MIN_DURATION_MS) return { kind: "default" }
-    const defaultLabel =
-      poll.options.find((o) => o.id === poll.default)?.label ?? poll.default
+    // An event has no road sign, so its poll says what's going on.
+    const event =
+      target.target.kind === "event" ? findStop(state, ctx.source, target.target) : undefined
+    const defaultLabel = poll.options.find((o) => o.id === poll.default)?.label ?? poll.default
     return {
       kind: "open",
       question: poll.question,
@@ -380,10 +303,18 @@ const storySpec: VoteSpec = {
       giveUpAt: closesAt - POLL_MIN_DURATION_MS,
       presentation: {
         theme: "road-trip",
-        variant: "info",
-        eyebrow: "STORY",
-        headline: poll.question.toUpperCase().slice(0, 80),
-        icon: "🗳️",
+        ...(event
+          ? {
+              variant: "warning" as const,
+              headline: event.name.toUpperCase().slice(0, 80),
+              icon: event.icon,
+            }
+          : {
+              variant: "info" as const,
+              eyebrow: "STORY",
+              headline: poll.question.toUpperCase().slice(0, 80),
+              icon: "🗳️",
+            }),
         body: poll.question,
         footnote: `No votes = ${defaultLabel}`.slice(0, 120),
         resultsInChat: true,
@@ -410,12 +341,10 @@ const storySpec: VoteSpec = {
 export const VOTE_SPECS: Record<VoteTarget["kind"], VoteSpec> = {
   site: siteSpec,
   junction: junctionSpec,
-  choice: choiceSpec,
   story: storySpec,
 }
 
 export function targetKey(target: VoteTarget): string {
-  if (target.kind === "choice") return `choice:${target.incidentId}:${target.step}`
   if (target.kind === "story") {
     return `story:${target.target.kind}:${target.target.id}:${target.pollId}`
   }
@@ -426,16 +355,13 @@ export function parseTargetKey(key: string): VoteTarget | null {
   const parts = key.split(":")
   const [kind, id, third, fourth] = parts
   if (kind === "site" || kind === "junction") return id ? { kind, id } : null
-  if (kind === "choice" && id && third !== undefined) {
-    return { kind, incidentId: id, step: Number(third) }
-  }
   if (kind === "story" && (id === "site" || id === "event") && third && fourth) {
     return { kind: "story", target: { kind: id, id: third }, pollId: fourth }
   }
   return null
 }
 
-/** Every vote with a room poll open, in a stable order (sites, junctions, choice, story). */
+/** Every vote with a room poll open, in a stable order (sites, junctions, story). */
 export function openVoteTargets(state: TripState): VoteTarget[] {
   const targets: VoteTarget[] = []
   for (const [id, runtime] of Object.entries(state.sites)) {
@@ -443,10 +369,6 @@ export function openVoteTargets(state: TripState): VoteTarget[] {
   }
   for (const [id, runtime] of Object.entries(state.junctions ?? {})) {
     if (runtime.vote?.phase === "open") targets.push({ kind: "junction", id })
-  }
-  const incident = state.incident
-  if (incident?.choice?.vote.phase === "open") {
-    targets.push({ kind: "choice", incidentId: incident.id, step: incident.step })
   }
   for (const run of state.beatRuns) {
     for (const [pollId, vote] of Object.entries(run.votes ?? {})) {

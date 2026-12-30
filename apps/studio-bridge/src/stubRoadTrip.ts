@@ -13,7 +13,9 @@ import {
   baseGallonsPerMile,
   compileVan,
   gasCost,
-  itemsResolving,
+  beatOutcomes,
+  gearSolvingOnUse,
+  mapSites,
   mileEvents,
   roadTripItemId,
   routeMiles as mapRouteMiles,
@@ -33,9 +35,12 @@ const MIN = 60_000
 const SAMPLE_TRIP_MAP = tripMapSchema.parse(SAMPLE_TRIP_MAP_INPUT)
 const TANK = SAMPLE_TRIP_MAP.tuning.tankGallons
 const FLAT_EVENT = mileEvents(SAMPLE_TRIP_MAP)[0]!
+const FLAT_FIXES = beatOutcomes(FLAT_EVENT.beats)
+  .flatMap(({ outcome }) => (outcome.kind === "challenge" ? gearSolvingOnUse(outcome) : []))
+  .map(roadTripItemId)
 const GPM = baseGallonsPerMile(SAMPLE_TRIP_MAP)
 const GAS_SITE_ID = "gas-n-go"
-const GAS_SITE = SAMPLE_TRIP_MAP.sites.find((s) => s.id === GAS_SITE_ID)!
+const GAS_SITE = mapSites(SAMPLE_TRIP_MAP).find((s) => s.id === GAS_SITE_ID)!
 const POOL_WINDOW_MS = SAMPLE_TRIP_MAP.tuning.funds.windowMinutes * MIN
 
 export type RoadTripFixture =
@@ -91,10 +96,10 @@ function vanSheet(fixture: RoadTripFixture, at: number): TripStoreVanSheet {
       incident: FLAT_EVENT.id,
       name: FLAT_EVENT.name,
       icon: FLAT_EVENT.icon,
-      step: "Waiting on the shoulder",
-      stepKind: "window",
+      step: FLAT_EVENT.name,
+      stepKind: "challenge",
       endsAt: at + INCIDENT_TIMING.flatWindowMs,
-      resolvesWith: itemsResolving("flat").map(roadTripItemId),
+      resolvesWith: FLAT_FIXES,
     }
   }
   return sheet
@@ -137,7 +142,7 @@ function revealed(
   state: TripStoreSite["state"],
   extra: Partial<TripStoreSite> = {},
 ): TripStoreSite {
-  const site = SAMPLE_TRIP_MAP.sites.find((s) => s.id === siteId)!
+  const site = mapSites(SAMPLE_TRIP_MAP).find((s) => s.id === siteId)!
   return {
     id: site.id,
     mile: site.mile,
@@ -166,7 +171,7 @@ const PREVIEW_NARRATIVE: Record<string, string> = {
 }
 
 function loreFor(siteId: string): string | undefined {
-  return SAMPLE_TRIP_MAP.sites.find((s) => s.id === siteId)?.lore
+  return mapSites(SAMPLE_TRIP_MAP).find((s) => s.id === siteId)?.lore
 }
 
 /** Trip store snapshot for a fixture, anchored at `at` (departure = `at − elapsed`). */
@@ -213,7 +218,7 @@ function fixtureStore(entry: FixtureEntry): Omit<TripStore, "siteCount"> {
         name: FLAT_EVENT.name,
         icon: FLAT_EVENT.icon,
         endsAt: at + INCIDENT_TIMING.flatWindowMs,
-        resolvesWith: itemsResolving("flat").map(roadTripItemId),
+        resolvesWith: FLAT_FIXES,
       },
       departedAt,
       visitedCount: 2,

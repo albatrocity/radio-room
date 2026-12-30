@@ -1,6 +1,7 @@
 import {
   GENERIC_SITE_PRESETS,
-  INCIDENT_PRESETS,
+  EVENT_STARTERS,
+  TRIP_MAP_SCHEMA_VERSION,
   SAMPLE_TRIP_MAP,
   TRIP_BOOKS,
   TRIP_GUIDE_ITEMS,
@@ -11,10 +12,13 @@ import {
   gasCost,
   formatShare,
   eventCostEstimate,
-  eventFromPreset,
+  eventFromStarter,
   eventTrigger,
   levyRate,
-  liftLegacyTripMap,
+  isOtherVersion,
+  mapEvents,
+  mapSites,
+  sortStops,
   isDestination,
   linearize,
   MAIN_ROUTE_ID,
@@ -33,7 +37,6 @@ import {
   tripMapItemShortId,
   tripMapSchema,
   type IncidentCostLine,
-  type IncidentId,
   type ParseTripMapResult,
   type SiteShopRequest,
   type SitePreset,
@@ -59,8 +62,22 @@ import {
 import type { SiteShopSample } from "@repo/road-trip-map"
 
 const DRAFT_STORAGE_KEY = "game-studio:trip-map-draft"
+const OLD_DRAFT_STORAGE_KEY = "game-studio:trip-map-draft-old"
 
-export type TripSiteDraft = TripMapInput["sites"][number]
+export type TripStopDraft = TripMapInput["stops"][number]
+export type TripSiteDraft = Extract<TripStopDraft, { kind: "site" }>
+export type TripEventDraft = Extract<TripStopDraft, { kind: "event" }>
+
+/** `draft` with every site run through `change`; events keep their place in the list. */
+export function changeSites(
+  draft: TripMapInput,
+  change: (site: TripSiteDraft) => TripSiteDraft,
+): TripMapInput {
+  return {
+    ...draft,
+    stops: draft.stops.map((stop) => (stop.kind === "site" ? change(stop) : stop)),
+  }
+}
 
 /** Checkbox label for a format: "CDs", "Cassettes". */
 export function formatCheckLabel(format: PhysicalMediaFormat): string {
@@ -79,19 +96,55 @@ export { pickKey }
 /** studio-bridge base URL (`VITE_STUDIO_BRIDGE_URL`). */
 export { studioBridgeUrl } from "../studio/studioMode"
 
+export type ReadDraftResult = { ok: true; draft: TripMapInput } | { ok: false; error: string }
+
+/** JSON as an editable draft. Only the current format opens (ADR 0295); lint judges the rest. */
+export function readDraft(raw: unknown): ReadDraftResult {
+  if (isOtherVersion(raw)) {
+    return {
+      ok: false,
+      error: `This map is in an older format. The editor opens version ${TRIP_MAP_SCHEMA_VERSION}.`,
+    }
+  }
+  const map = raw as Partial<TripMapInput> | null
+  if (!map || typeof map !== "object" || !map.route || !Array.isArray(map.stops)) {
+    return { ok: false, error: "That isn't a trip map." }
+  }
+  return { ok: true, draft: raw as TripMapInput }
+}
+
+/** The saved draft, or the sample. A draft in an older format is set aside, not opened. */
 export function loadDraft(): TripMapInput {
   try {
-    const raw = localStorage.getItem(DRAFT_STORAGE_KEY)
-    if (raw) return liftDraft(JSON.parse(raw))
+    const text = localStorage.getItem(DRAFT_STORAGE_KEY)
+    const raw: unknown = text ? JSON.parse(text) : null
+    const read = readDraft(raw)
+    if (read.ok) return read.draft
+    if (text && isOtherVersion(raw)) {
+      localStorage.setItem(OLD_DRAFT_STORAGE_KEY, text)
+      localStorage.removeItem(DRAFT_STORAGE_KEY)
+    }
   } catch {
     // Corrupt draft: start from the sample.
   }
   return structuredClone(SAMPLE_TRIP_MAP)
 }
 
-/** Old `scriptedEvents` drafts become `events` (ADR 0228). */
-export function liftDraft(raw: unknown): TripMapInput {
-  return liftLegacyTripMap(raw) as TripMapInput
+/** The JSON of a draft `loadDraft` set aside, until the designer dismisses it. */
+export function oldDraft(): string | null {
+  try {
+    return localStorage.getItem(OLD_DRAFT_STORAGE_KEY)
+  } catch {
+    return null
+  }
+}
+
+export function forgetOldDraft(): void {
+  try {
+    localStorage.removeItem(OLD_DRAFT_STORAGE_KEY)
+  } catch {
+    // Storage disabled: there was nothing to forget.
+  }
 }
 
 export function saveDraft(draft: TripMapInput): void {
@@ -328,10 +381,7 @@ function roundMile(mile: number): number {
 /** Keep the destination pinned to the end of the route after route edits. */
 export function pinDestination(draft: TripMapInput): TripMapInput {
   const end = roundMile(draftRouteMiles(draft))
-  return {
-    ...draft,
-    sites: draft.sites.map((site) => (isDestination(site) ? { ...site, mile: end } : site)),
-  }
+  return changeSites(draft, (site) => (isDestination(site) ? { ...site, mile: end } : site))
 }
 
 export function updateRoute(
@@ -366,10 +416,7 @@ export function updateSite(
   siteId: string,
   patch: Partial<TripSiteDraft>,
 ): TripMapInput {
-  return {
-    ...draft,
-    sites: draft.sites.map((site) => (site.id === siteId ? { ...site, ...patch } : site)),
-  }
+  return changeSites(draft, (site) => (site.id === siteId ? { ...site, ...patch } : site))
 }
 
 /** A route's length in miles: the main road's, or an alternate's drive minutes at base speed (ADR 0222). */
@@ -380,14 +427,14 @@ export function routeLengthOf(draft: TripMapInput, routeId: string | undefined):
 
 /** Move a pin along its own route (miles are local to the route). */
 export function moveSite(draft: TripMapInput, siteId: string, mile: number): TripMapInput {
-  const site = draft.sites.find((s) => s.id === siteId)
+  const site = mapSites(draft).find((s) => s.id === siteId)
   if (!site || isDestination(site)) return draft
   const end = routeLengthOf(draft, site.route)
   return updateSite(draft, siteId, { mile: roundMile(Math.min(Math.max(0.1, mile), end - 0.1)) })
 }
 
 export function removeSite(draft: TripMapInput, siteId: string): TripMapInput {
-  return { ...draft, sites: draft.sites.filter((s) => s.id !== siteId) }
+  return { ...draft, stops: draft.stops.filter((s) => s.id !== siteId) }
 }
 
 const SITE_SLUG = /^[a-z0-9][a-z0-9-]*$/
@@ -401,9 +448,10 @@ export function siteSlugFromName(name: string): string {
     .slice(0, 64)
 }
 
-function uniqueSiteId(draft: TripMapInput, base: string): string {
-  const slug = siteSlugFromName(base) || "site"
-  const taken = new Set(draft.sites.map((s) => s.id))
+/** Sites and events share one id space (ADR 0295). */
+function uniqueStopId(draft: TripMapInput, base: string): string {
+  const slug = siteSlugFromName(base) || "stop"
+  const taken = new Set(draft.stops.map((s) => s.id))
   if (!taken.has(slug)) return slug
   for (let n = 2; ; n++) if (!taken.has(`${slug}-${n}`)) return `${slug}-${n}`
 }
@@ -411,7 +459,7 @@ function uniqueSiteId(draft: TripMapInput, base: string): string {
 /** Mile in the widest gap, so a new stop doesn't land on an existing pin. */
 function mileInWidestGap(draft: TripMapInput): number {
   const end = draftRouteMiles(draft)
-  const stops = [0, ...draft.sites.map((s) => s.mile).sort((a, b) => a - b), end]
+  const stops = [0, ...mapSites(draft).map((s) => s.mile).sort((a, b) => a - b), end]
   let best = { gap: -1, at: end / 2 }
   for (let i = 1; i < stops.length; i++) {
     const gap = stops[i]! - stops[i - 1]!
@@ -444,7 +492,7 @@ export function addSiteFromPreset(
 ): { draft: TripMapInput; siteId: string } {
   const route = normalizeRoute(placement?.route)
   const end = routeLengthOf(draft, route)
-  const id = uniqueSiteId(draft, preset.site.name)
+  const id = uniqueStopId(draft, preset.site.name)
   const mile = isDestination(preset.site)
     ? roundMile(end)
     : placement?.mile !== undefined
@@ -456,7 +504,7 @@ export function addSiteFromPreset(
     ...(route ? { route } : {}),
     ...(isDestination(preset.site) ? {} : layerOf(placement)),
   }
-  return { draft: { ...draft, sites: [...draft.sites, site] }, siteId: id }
+  return { draft: { ...draft, stops: [...draft.stops, site] }, siteId: id }
 }
 
 export type AddBlankSiteResult =
@@ -479,8 +527,8 @@ export function addBlankSite(
   if (slug.length > 64 || !SITE_SLUG.test(slug)) {
     return { ok: false, error: "Slug is lowercase letters, digits, and dashes." }
   }
-  if (draft.sites.some((site) => site.id === slug)) {
-    return { ok: false, error: "A site already uses that slug." }
+  if (draft.stops.some((stop) => stop.id === slug)) {
+    return { ok: false, error: "A site or event already uses that slug." }
   }
   const route = normalizeRoute(placement?.route)
   const end = routeLengthOf(draft, route)
@@ -489,6 +537,7 @@ export function addBlankSite(
       ? roundMile(Math.min(Math.max(0, placement.mile), end))
       : mileInWidestGap(draft)
   const site: TripSiteDraft = {
+    kind: "site",
     id: slug,
     name,
     description: "A stop along the route.",
@@ -497,7 +546,7 @@ export function addBlankSite(
     ...(route ? { route } : {}),
     ...layerOf(placement),
   }
-  return { ok: true, draft: { ...draft, sites: [...draft.sites, site] }, siteId: slug }
+  return { ok: true, draft: { ...draft, stops: [...draft.stops, site] }, siteId: slug }
 }
 
 export type TripProjection = {
@@ -544,7 +593,7 @@ export type FuelProjection = {
 export function projectFuel(source: TripMap, costScale: number): FuelProjection {
   const map = linearize(source, startView()).map
   const plan = fuelPlan(map)
-  const byId = new Map(map.sites.map((s) => [s.id, s]))
+  const byId = new Map(mapSites(map).map((s) => [s.id, s]))
   const stops = plan.gasStops.map((stop) => {
     const site = byId.get(stop.siteId)!
     return {
@@ -569,67 +618,42 @@ export function projectFuel(source: TripMap, costScale: number): FuelProjection 
   }
 }
 
-export type TripEventDraft = NonNullable<TripMapInput["events"]>[number]
-
-function uniqueEventId(draft: TripMapInput, base: string): string {
-  const taken = new Set([...(draft.events ?? []).map((e) => e.id)])
-  if (!taken.has(base)) return base
-  for (let n = 2; ; n++) if (!taken.has(`${base}-${n}`)) return `${base}-${n}`
-}
-
 /** Whether the map already replaces Out of Gas; a map holds one fuel event. */
 export function hasFuelEvent(draft: TripMapInput): boolean {
-  return (draft.events ?? []).some((e) => eventTrigger(e) === "fuel")
+  return mapEvents(draft).some((e) => eventTrigger(e) === "fuel")
 }
 
-/** Stamp a preset: mile events land mid-route (or at `placement`), the fuel event has no mile. */
-export function addEventFromPreset(
+/** What `+ Add event` offers (ADR 0295), in catalog order. */
+export const EVENT_STARTER_BUTTONS = EVENT_STARTERS.map(({ id, label, help, event }) => ({
+  id,
+  label,
+  help,
+  icon: event.icon,
+  fuel: eventTrigger(event) === "fuel",
+}))
+
+/** Stamp a starter: mile events land mid-route (or at `placement`), the fuel event has no mile. */
+export function addEventFromStarter(
   draft: TripMapInput,
-  presetId: IncidentId,
+  starterId: string,
   placement?: InsertPlacement,
 ): { draft: TripMapInput; eventId: string } {
-  const id = uniqueEventId(draft, presetId)
+  const starter = EVENT_STARTERS.find((s) => s.id === starterId) ?? EVENT_STARTERS[0]!
+  const id = uniqueStopId(draft, starter.id)
   const route = normalizeRoute(placement?.route)
   const end = routeLengthOf(draft, route)
   const mile =
     placement?.mile !== undefined
       ? roundMile(Math.min(Math.max(0, placement.mile), end))
       : roundMile(draftRouteMiles(draft) / 2)
-  const base = eventFromPreset(presetId, id, mile)
+  const base = eventFromStarter(starter, id, mile)
   const mileEvent = eventTrigger(base) === "mile"
   const event: TripEventDraft = {
     ...base,
     ...(route && mileEvent ? { route } : {}),
     ...(mileEvent ? layerOf(placement) : {}),
   }
-  return { draft: { ...draft, events: [...(draft.events ?? []), event] }, eventId: id }
-}
-
-/**
- * An event with no preset: narrative only at mid-route (or at `placement`). The editor adds an
- * effect, resolution, and beats.
- */
-export function addBlankEvent(
-  draft: TripMapInput,
-  placement?: InsertPlacement,
-): { draft: TripMapInput; eventId: string } {
-  const id = uniqueEventId(draft, "event")
-  const route = normalizeRoute(placement?.route)
-  const end = routeLengthOf(draft, route)
-  const mile =
-    placement?.mile !== undefined
-      ? roundMile(Math.min(Math.max(0, placement.mile), end))
-      : roundMile(draftRouteMiles(draft) / 2)
-  const event: TripEventDraft = {
-    id,
-    name: "Roadside event",
-    icon: "⚠️",
-    mile,
-    beats: [{ at: "arrival", narrative: "Something happens on the road." }],
-    ...(route ? { route } : {}),
-    ...layerOf(placement),
-  }
-  return { draft: { ...draft, events: [...(draft.events ?? []), event] }, eventId: id }
+  return { draft: { ...draft, stops: [...draft.stops, event] }, eventId: id }
 }
 
 /** `undefined` in `patch` clears that field. */
@@ -640,8 +664,8 @@ export function updateEvent(
 ): TripMapInput {
   return {
     ...draft,
-    events: (draft.events ?? []).map((e) => {
-      if (e.id !== eventId) return e
+    stops: draft.stops.map((e) => {
+      if (e.kind !== "event" || e.id !== eventId) return e
       const next: Record<string, unknown> = { ...e, ...patch }
       for (const key of Object.keys(next)) if (next[key] === undefined) delete next[key]
       return next as TripEventDraft
@@ -650,15 +674,13 @@ export function updateEvent(
 }
 
 export function moveEvent(draft: TripMapInput, eventId: string, mile: number): TripMapInput {
-  const event = draft.events?.find((e) => e.id === eventId)
+  const event = mapEvents(draft).find((e) => e.id === eventId)
   const end = routeLengthOf(draft, event?.route)
   return updateEvent(draft, eventId, { mile: roundMile(Math.min(Math.max(0, mile), end)) })
 }
 
 export function removeEvent(draft: TripMapInput, eventId: string): TripMapInput {
-  const events = (draft.events ?? []).filter((e) => e.id !== eventId)
-  const { events: _drop, ...rest } = draft
-  return events.length > 0 ? { ...rest, events } : rest
+  return { ...draft, stops: draft.stops.filter((e) => e.id !== eventId) }
 }
 
 export type EventEstimate = {
@@ -676,13 +698,13 @@ export function estimateEvent(
   costScale: number,
 ): EventEstimate | null {
   // Laid along the event's own route (ADR 0222), with every layer live.
-  const route = source.events?.find((e) => e.id === eventId)?.route
+  const route = mapEvents(source).find((e) => e.id === eventId)?.route
   const map = linearize(source, {
     ...startView(),
     layersActive: new Set((source.layers ?? []).map((l) => l.id)),
     junctionDecisions: route && route !== MAIN_ROUTE_ID ? { [route]: "take" } : {},
   }).map
-  const event = map.events?.find((e) => e.id === eventId)
+  const event = mapEvents(map).find((e) => e.id === eventId)
   if (!event) return null
   const mile =
     eventTrigger(event) === "fuel"
@@ -691,14 +713,6 @@ export function estimateEvent(
   const lines = eventCostEstimate(map, event, mile, costScale)
   return { lines, total: lines.reduce((sum, l) => sum + l.cost, 0) }
 }
-
-/** Preset buttons in catalog order. */
-export const EVENT_PRESET_BUTTONS = (Object.keys(INCIDENT_PRESETS) as IncidentId[]).map((id) => ({
-  id,
-  name: INCIDENT_PRESETS[id].name,
-  icon: INCIDENT_PRESETS[id].icon,
-  fuel: eventTrigger(INCIDENT_PRESETS[id]) === "fuel",
-}))
 
 /**
  * Default "room wallets" estimate for cost previews: 12 travelers × 500 coins.
@@ -731,9 +745,9 @@ export function tripShareLabel(totalCost: number, walletsTotal: number): string 
 export function siteArrivalEstimates(source: TripMap, departAt: number): Map<string, number> {
   const paths = new Map<string, TripMap>()
   const arrivals = new Map<string, number>()
-  for (const site of source.sites) {
+  for (const site of mapSites(source)) {
     const path = pathReaching(source, site, paths)
-    const placed = path.sites.find((s) => s.id === site.id)
+    const placed = mapSites(path).find((s) => s.id === site.id)
     if (!placed) continue
     arrivals.set(site.id, clockAt(path, placed.mile, departAt))
   }
@@ -750,14 +764,14 @@ export function eventArrivalEstimates(
 ): Map<string, number | null> {
   const paths = new Map<string, TripMap>()
   const arrivals = new Map<string, number | null>()
-  for (const event of source.events ?? []) {
+  for (const event of mapEvents(source)) {
     const path = pathReaching(source, event, paths)
     if (eventTrigger(event) === "fuel") {
       const dry = fuelPlan(path).emptyAtMile
       arrivals.set(event.id, dry === null ? null : clockAt(path, dry, departAt))
       continue
     }
-    const placed = path.events?.find((e) => e.id === event.id)
+    const placed = mapEvents(path).find((e) => e.id === event.id)
     if (placed?.mile === undefined) continue
     arrivals.set(event.id, clockAt(path, placed.mile, departAt))
   }
@@ -765,8 +779,8 @@ export function eventArrivalEstimates(
 }
 
 function clockAt(path: TripMap, mile: number, departAt: number): number {
-  const earlier = path.sites.filter((s) => s.mile < mile - 1e-9)
-  const parkMs = earlier.length === 0 ? 0 : parkPlan({ ...path, sites: earlier }).expectedMs
+  const earlier = mapSites(path).filter((s) => s.mile < mile - 1e-9)
+  const parkMs = earlier.length === 0 ? 0 : parkPlan({ ...path, stops: earlier }).expectedMs
   const driveMs = (mile / path.route.baseMph) * 3_600_000
   return Math.round((departAt + driveMs + parkMs) / 60_000) * 60_000
 }
@@ -824,9 +838,11 @@ export function projectTrip(source: TripMap, departAt: number): TripProjection {
 }
 
 export function siteById(map: TripMap | null, id: string | null): TripSite | undefined {
-  return id ? map?.sites.find((s) => s.id === id) : undefined
+  return id ? (map ? mapSites(map).find((s) => s.id === id) : undefined) : undefined
 }
 
+/** The map as saved: stops in road order, so the file reads like the trip (ADR 0295). */
 export function mapJson(draft: TripMapInput): string {
-  return `${JSON.stringify(draft, null, 2)}\n`
+  const stops = sortStops(draft as TripMap)
+  return `${JSON.stringify({ ...draft, stops }, null, 2)}\n`
 }

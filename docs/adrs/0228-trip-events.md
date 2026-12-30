@@ -1,7 +1,7 @@
 # 0228. Trip events: incidents composed from presets
 
 **Date:** 2026-10-24
-**Status:** Accepted
+**Status:** Superseded by [0295](0295-one-stop-list-and-event-challenges.md)
 
 ## Context
 
