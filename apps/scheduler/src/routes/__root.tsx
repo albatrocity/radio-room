@@ -1,4 +1,4 @@
-import { Outlet, Navigate, createRootRoute, useRouterState } from "@tanstack/react-router"
+import { Outlet, Navigate, createRootRoute, useMatch } from "@tanstack/react-router"
 import { Provider } from "../components/ui/provider"
 import { useSession } from "@repo/auth/client"
 import { Box, Spinner } from "@chakra-ui/react"
@@ -10,8 +10,10 @@ export const Route = createRootRoute({
 
 function RootComponent() {
   const { data: session, isPending } = useSession()
-  const pathname = useRouterState({ select: (s) => s.location.pathname })
-  const isLoginRoute = pathname === "/login"
+  // Use the rendered match, not `location.pathname`: the location changes first, so while going
+  // from "/" to "/login" the Outlet still holds the index route, whose own redirect to "/segments"
+  // would fight the one below in an endless loop.
+  const isLoginRoute = !!useMatch({ from: "/login", shouldThrow: false, select: () => true })
   const isAdmin = !!session && (session.user as any).role === "admin"
 
   if (isPending) {
