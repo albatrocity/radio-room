@@ -34,7 +34,7 @@ Alternatives considered:
 - Designers with an admin account open the editor in a browser. A merge that changes the editor or the item catalog is the release; there is no installer.
 - Local `make game-studio` still writes `apps/game-studio/maps` and still opens the room preview. Hosted sim has no listener-room window and empty library bins.
 - Applying `infra/cdn` (CORS + GetObject) and `infra/maps`, setting `MAPS_URL` on the API, running the migration, and a one-time import of existing map JSON are manual ops steps. See [infra/maps/README.md](../../infra/maps/README.md).
-- Moving the Heroku API, the scheduler, or listeningroom.club onto AWS is out of scope; this stack is the pattern those can follow later.
+- Moving the Heroku API, the scheduler, or listeningroom.club onto AWS is out of scope; this stack is the pattern those can follow later. *The scheduler, the web app and the archive followed in [0297](0297-static-sites-on-s3-and-cloudfront.md).*
 
 ## See also
 

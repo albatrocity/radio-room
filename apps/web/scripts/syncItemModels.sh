@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Publish item GLBs (Item Shops and Road Trip) to the asset CDN (ADR 0199, 0210).
-# Runs after the Netlify web build from the repo root; only production deploys
-# upload, so deploy previews and branch builds can never overwrite live models.
+# Runs from the repo root in the web deploy workflow (ADR 0297), which only runs
+# for main and brings its own role credentials. Until the web cutover, Netlify
+# production builds run it too, with ASSET_SYNC_* keys.
 # No --delete: removing a GLB from git leaves the CDN object in place. Both
 # plugins share the assets/items/<shortId>/ prefix; shortIds must not collide.
 set -euo pipefail
@@ -11,16 +12,21 @@ PREFIX="assets/items"
 
 log() { echo "[item-models] $*"; }
 
-if [[ "${CONTEXT:-}" != "production" ]]; then
-  log "skip: CONTEXT=${CONTEXT:-unset}"
-  exit 0
-fi
-for var in ASSET_S3_BUCKET ASSET_SYNC_AWS_ACCESS_KEY_ID ASSET_SYNC_AWS_SECRET_ACCESS_KEY; do
-  if [[ -z "${!var:-}" ]]; then
-    log "skip: $var is not set"
+if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then
+  : "${ASSET_S3_BUCKET:?is not set on the web environment}"
+else
+  # Netlify: remove this branch after the web cutover.
+  if [[ "${CONTEXT:-}" != "production" ]]; then
+    log "skip: CONTEXT=${CONTEXT:-unset}"
     exit 0
   fi
-done
+  for var in ASSET_S3_BUCKET ASSET_SYNC_AWS_ACCESS_KEY_ID ASSET_SYNC_AWS_SECRET_ACCESS_KEY; do
+    if [[ -z "${!var:-}" ]]; then
+      log "skip: $var is not set"
+      exit 0
+    fi
+  done
+fi
 if ! find "${ITEMS_DIRS[@]}" -name '*.glb' -print -quit | grep -q .; then
   log "skip: no .glb files under ${ITEMS_DIRS[*]}"
   exit 0
@@ -36,9 +42,11 @@ if ! command -v aws >/dev/null 2>&1; then
 fi
 
 # Netlify reserves the AWS_* names, so the credentials arrive under ASSET_SYNC_*.
-export AWS_ACCESS_KEY_ID="$ASSET_SYNC_AWS_ACCESS_KEY_ID"
-export AWS_SECRET_ACCESS_KEY="$ASSET_SYNC_AWS_SECRET_ACCESS_KEY"
-export AWS_REGION="${ASSET_SYNC_AWS_REGION:-us-east-1}"
+if [[ "${GITHUB_ACTIONS:-}" != "true" ]]; then
+  export AWS_ACCESS_KEY_ID="$ASSET_SYNC_AWS_ACCESS_KEY_ID"
+  export AWS_SECRET_ACCESS_KEY="$ASSET_SYNC_AWS_SECRET_ACCESS_KEY"
+  export AWS_REGION="${ASSET_SYNC_AWS_REGION:-us-east-1}"
+fi
 
 output=""
 for dir in "${ITEMS_DIRS[@]}"; do

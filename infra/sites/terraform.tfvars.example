@@ -1,0 +1,29 @@
+# Copy to terraform.tfvars and fill in values (terraform.tfvars is gitignored).
+
+aws_region  = "us-east-1"
+aws_profile = "lr-prod"
+
+# Root domain hosted on Netlify DNS
+domain = "listeningroom.club"
+
+github_repository         = "your-org/radio-room"
+archive_github_repository = "your-org/listening-room-archives"
+
+# From infra/cdn: terraform output
+asset_bucket_name         = "listening-room-assets"
+asset_cdn_distribution_id = "E123EXAMPLE"
+
+# Account-wide spend alert
+monthly_budget_usd = 20
+budget_alert_email = "you@example.com"
+
+# Cutover switches. Remove the hostname from its Netlify site first.
+dns_live = {
+  archive   = false
+  scheduler = false
+  web       = false
+  apex      = false
+}
+
+# Netlify personal access token (or export NETLIFY_API_TOKEN / TF_VAR_netlify_api_token)
+# netlify_api_token = "nfp_..."

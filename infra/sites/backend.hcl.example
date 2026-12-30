@@ -1,0 +1,3 @@
+# Copy to backend.hcl (gitignored), then: terraform init -backend-config=backend.hcl
+bucket  = "listening-room-terraform-state"
+profile = "lr-prod"

@@ -204,7 +204,7 @@ This directory contains Architectural Decision Records (ADRs) for the Listening 
 | [0196](0196-plugin-playback-timeline.md) | Plugin playback timeline (transport and playback-anchored schedules) | Partially superseded by [0201](0201-plugin-capability-interfaces.md) (playback host) |
 | [0197](0197-plugin-catalog-search.md) | Plugin catalog search (`searchTracks`) | Partially superseded by [0201](0201-plugin-capability-interfaces.md) (catalog host) |
 | [0198](0198-plugin-queue-blocks.md) | Plugin queue blocks and pins (`enqueueTracks`) | Partially superseded by [0200](0200-queue-follow-ups-before-queue-changed.md) (public `suppressQueueChanged` only). Queue host is [0201](0201-plugin-capability-interfaces.md) |
-| [0199](0199-item-models-and-lore.md) | Item 3D models (CDN GLB, `three` viewer) and lore | Accepted |
+| [0199](0199-item-models-and-lore.md) | Item 3D models (CDN GLB, `three` viewer) and lore | Accepted. Amended by [0297](0297-static-sites-on-s3-and-cloudfront.md) (models publish from the web workflow) |
 | [0200](0200-queue-follow-ups-before-queue-changed.md) | Queue follow-ups commit before `QUEUE_CHANGED` | Accepted |
 | [0201](0201-plugin-capability-interfaces.md) | Plugin capability interfaces (`context.polls`, `schedule`, `queue`, `playback`, `catalog`) | Accepted |
 | [0202](0202-plugin-registry-package-and-generic-settings-state.md) | Plugin registry package (`@repo/plugins`) and generic `settings.plugin` state | Accepted |
@@ -268,7 +268,7 @@ This directory contains Architectural Decision Records (ADRs) for the Listening 
 | [0260](0260-story-beat-van-parts.md) | Install and remove van parts from story beats (`install-part` / `remove-part`; lasting `TripState.parts`, Van-tab Mods credit; Deluxe Tires rename) | Accepted |
 | [0261](0261-beat-condition-moment.md) | When an elapsed beat's condition is checked (`whenAt`: arrival snapshot vs live keys at the minute; amends [0245](0245-story-beats.md)) | Accepted |
 | [0262](0262-story-beat-shop-price.md) | Adjust shop prices from a story beat (`adjust-price`: stay-scoped round scale; mark up, mark down, or free) | Accepted |
-| [0263](0263-hosted-trip-maps.md) | Hosted trip maps at maps.listeningroom.club (S3 + CloudFront, admin auth like scheduler, Postgres studio copies, API art publish) | Accepted. Amended by [0296](0296-reuse-from-saved-trip-maps.md) (saved maps are the reuse library) |
+| [0263](0263-hosted-trip-maps.md) | Hosted trip maps at maps.listeningroom.club (S3 + CloudFront, admin auth like scheduler, Postgres studio copies, API art publish) | Accepted. Amended by [0296](0296-reuse-from-saved-trip-maps.md) (saved maps are the reuse library), [0297](0297-static-sites-on-s3-and-cloudfront.md) (the other static sites followed) |
 | [0264](0264-browser-navidrome-sqlite.md) | Hosted maps open a designer-picked navidrome.db in-browser via sql.js; shared `@repo/navidrome-db` queries (amends 0230 / 0263) | Accepted |
 | [0265](0265-trip-character-cap.md) | Trip character roster cap is 24 (`TRIP_CHARACTERS_MAX`; amends [0254](0254-site-dialogue.md) decision 1) | Accepted |
 | [0266](0266-show-segment-trip-map.md) | Show-segment hosted Trip Map attachment (`trip_map_id` on placement; activation calls `loadMap`; amends [0263](0263-hosted-trip-maps.md) paste-only handoff) | Accepted |
@@ -302,6 +302,7 @@ This directory contains Architectural Decision Records (ADRs) for the Listening 
 | [0294](0294-final-mix-to-a-virtual-device.md) | The final mix can go to a virtual device | Accepted |
 | [0295](0295-one-stop-list-and-event-challenges.md) | One stop list (`map.stops` of sites and events, `schemaVersion` 2) and challenges on events (gear, `pace`, `onExpire`, step outcomes; supersedes 0228, amends 0215, 0231, 0245, 0248, 0251, 0252, 0274) | Accepted |
 | [0296](0296-reuse-from-saved-trip-maps.md) | Reuse sites and characters from saved trip maps (`libraryFromMap`, copies without story; amends 0215, 0263) | Accepted |
+| [0297](0297-static-sites-on-s3-and-cloudfront.md) | Web, scheduler and archive on S3 and CloudFront, deployed by GitHub Actions; DNS stays on Netlify (amends 0199 §5, 0263) | Accepted |
 
 ## Creating a New ADR
 
