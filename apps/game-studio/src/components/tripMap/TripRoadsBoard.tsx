@@ -93,6 +93,7 @@ type Props = {
     placement: InsertPlacement,
   ) => string | null
   onInsertSitePreset: (preset: SitePreset, placement: InsertPlacement) => void
+  onInsertSavedSite: (placement: InsertPlacement) => void
   onInsertEvent: (starterId: string, placement: InsertPlacement) => void
   /** Lane expanded on the board, so the diagram can mark that route. */
   onFocusedRouteChange?: (routeId: string) => void
@@ -111,6 +112,7 @@ function GapInsertControl({
   buttonLabel,
   onInsertBlankSite,
   onInsertSitePreset,
+  onInsertSavedSite,
   onInsertEvent,
 }: {
   draft: TripMapInput
@@ -152,6 +154,7 @@ function GapInsertControl({
                   actions={{
                     onInsertBlankSite,
                     onInsertSitePreset,
+                    onInsertSavedSite,
                     onInsertEvent,
                   }}
                   onDone={() => setOpen(false)}
@@ -192,6 +195,7 @@ export function TripRoadsBoard({
   onRemoveRoute,
   onInsertBlankSite,
   onInsertSitePreset,
+  onInsertSavedSite,
   onInsertEvent,
   onFocusedRouteChange,
 }: Props) {
@@ -623,6 +627,7 @@ export function TripRoadsBoard({
                         buttonLabel="+ Add site or event"
                         onInsertBlankSite={onInsertBlankSite}
                         onInsertSitePreset={onInsertSitePreset}
+                        onInsertSavedSite={onInsertSavedSite}
                         onInsertEvent={onInsertEvent}
                       />
                     </HStack>
@@ -679,6 +684,7 @@ export function TripRoadsBoard({
                                   nextMile={entry.mile}
                                   onInsertBlankSite={onInsertBlankSite}
                                   onInsertSitePreset={onInsertSitePreset}
+                                  onInsertSavedSite={onInsertSavedSite}
                                   onInsertEvent={onInsertEvent}
                                 />
                               ) : null}

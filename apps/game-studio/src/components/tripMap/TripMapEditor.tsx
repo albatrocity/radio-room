@@ -46,7 +46,7 @@ import {
 import type { SiteAssetKind } from "../../tripMap/siteAssets"
 import type { InsertPlacement, TripEventDraft, TripSiteDraft } from "../../tripMap/tripMapDraft"
 import type { TripInsertActions } from "./TripInsertPanel"
-import type { SitePreset } from "@repo/road-trip-map"
+import type { LibraryCharacter, LibrarySite, SitePreset } from "@repo/road-trip-map"
 import { mapSites, mapEvents,
   GENERIC_SITE_PRESETS,
   MAIN_ROUTE_ID,
@@ -129,6 +129,12 @@ import {
   type PendingNarrativeSounds,
   type SiteAssetStatus,
 } from "../../tripMap/siteAssets"
+import {
+  addCharacterFromLibrary,
+  addSiteFromLibrary,
+  describeAddedSite,
+} from "../../tripMap/libraryDraft"
+import { TripLibraryDialog, type TripLibraryTab } from "./TripLibraryDialog"
 import { useSiteAssetUpload } from "./useSiteAssetUpload"
 import { NarrativeSoundsEditor } from "./NarrativeSoundsEditor"
 import { TripFlowPanel } from "./TripFlowPanel"
@@ -456,6 +462,11 @@ export function TripMapEditor() {
   const [scrollNonce, setScrollNonce] = useState(0)
   const [hiddenLayers, setHiddenLayers] = useState<Set<string>>(() => new Set())
   const [blankSiteOpen, setBlankSiteOpen] = useState(false)
+  /** The saved-map picker (ADR 0296): what it opens on, and where a site will go. */
+  const [library, setLibrary] = useState<{
+    tab: TripLibraryTab
+    placement?: InsertPlacement
+  } | null>(null)
   const [referenceOpen, setReferenceOpen] = useState(false)
   const toggleLayerVisibility = (layerId: string) => {
     setHiddenLayers((prev) => {
@@ -496,6 +507,27 @@ export function TripMapEditor() {
     setDraft(next.draft)
     selectAndScroll({ kind: "site", id: next.siteId })
   })
+  const insertSavedSite = useCallback(
+    (placement: InsertPlacement) => setLibrary({ tab: "sites", placement }),
+    [],
+  )
+  const addLibrarySite = (entry: LibrarySite) => {
+    const next = addSiteFromLibrary(draft, entry, library?.placement)
+    setDraft(next.draft)
+    selectAndScroll({ kind: "site", id: next.siteId })
+    setLibrary(null)
+    toaster.create({
+      ...describeAddedSite(entry, next),
+      type: next.skipped.length > 0 ? "warning" : "success",
+    })
+  }
+  const addLibraryCharacter = (entry: LibraryCharacter) => {
+    const next = addCharacterFromLibrary(draft, entry)
+    setDraft(next.draft)
+    setSelection({ kind: "character", id: next.characterId })
+    setLibrary(null)
+    toaster.create({ title: `Added ${entry.name}`, type: "success" })
+  }
   const insertEvent = useStableCallback((starterId: string, placement: InsertPlacement) => {
     const next = addEventFromStarter(draft, starterId, placement)
     setDraft(next.draft)
@@ -510,10 +542,11 @@ export function TripMapEditor() {
     () => ({
       onInsertBlankSite: insertBlankSite,
       onInsertSitePreset: insertSitePreset,
+      onInsertSavedSite: insertSavedSite,
       onInsertEvent: insertEvent,
       onInsertBranch: insertBranch,
     }),
-    [insertBlankSite, insertSitePreset, insertEvent, insertBranch],
+    [insertBlankSite, insertSitePreset, insertSavedSite, insertEvent, insertBranch],
   )
   const selectSite = (siteId: string | null) => {
     selectAndScroll(siteId ? { kind: "site", id: siteId } : null)
@@ -1108,6 +1141,9 @@ export function TripMapEditor() {
                     <Menu.Item value="blank-site" onClick={() => setBlankSiteOpen(true)}>
                       📍 Blank site…
                     </Menu.Item>
+                    <Menu.Item value="saved-site" onClick={() => setLibrary({ tab: "sites" })}>
+                      📚 From a saved map…
+                    </Menu.Item>
                     <Menu.Separator />
                     <Menu.ItemGroup>
                       <Menu.ItemGroupLabel>Presets</Menu.ItemGroupLabel>
@@ -1194,6 +1230,13 @@ export function TripMapEditor() {
                   }}
                 >
                   🗣️ Character
+                </Menu.Item>
+                <Menu.Item
+                  value="saved-character"
+                  disabled={(draft.characters?.length ?? 0) >= TRIP_CHARACTERS_MAX}
+                  onClick={() => setLibrary({ tab: "characters" })}
+                >
+                  📚 Character from a saved map…
                 </Menu.Item>
               </Menu.Content>
             </Menu.Positioner>
@@ -1300,6 +1343,7 @@ export function TripMapEditor() {
             }}
             onInsertBlankSite={insertActions.onInsertBlankSite}
             onInsertSitePreset={insertActions.onInsertSitePreset}
+            onInsertSavedSite={insertActions.onInsertSavedSite}
             onInsertEvent={insertActions.onInsertEvent}
             onFocusedRouteChange={setFocusedRoute}
           />
@@ -1493,18 +1537,30 @@ export function TripMapEditor() {
             title={`Characters (${draft.characters?.length ?? 0})`}
             defaultOpen={(draft.characters?.length ?? 0) > 0}
             headerRight={
-              <Button
-                size="2xs"
-                variant="ghost"
-                disabled={(draft.characters?.length ?? 0) >= TRIP_CHARACTERS_MAX}
-                onClick={() => {
-                  const next = addCharacter(draft)
-                  setDraft(next.draft)
-                  setSelection({ kind: "character", id: next.characterId })
-                }}
-              >
-                + Add
-              </Button>
+              <HStack gap="0">
+                <Button
+                  size="2xs"
+                  variant="ghost"
+                  disabled={(draft.characters?.length ?? 0) >= TRIP_CHARACTERS_MAX}
+                  aria-label="Add a character from a saved map"
+                  title="Copy a character from a saved map"
+                  onClick={() => setLibrary({ tab: "characters" })}
+                >
+                  + From map
+                </Button>
+                <Button
+                  size="2xs"
+                  variant="ghost"
+                  disabled={(draft.characters?.length ?? 0) >= TRIP_CHARACTERS_MAX}
+                  onClick={() => {
+                    const next = addCharacter(draft)
+                    setDraft(next.draft)
+                    setSelection({ kind: "character", id: next.characterId })
+                  }}
+                >
+                  + Add
+                </Button>
+              </HStack>
             }
           >
             {(draft.characters?.length ?? 0) === 0 ? (
@@ -1919,6 +1975,16 @@ export function TripMapEditor() {
           </Dialog.Positioner>
         </Portal>
       </Dialog.Root>
+
+      {library ? (
+        <TripLibraryDialog
+          draft={draft}
+          initialTab={library.tab}
+          onAddSite={addLibrarySite}
+          onAddCharacter={addLibraryCharacter}
+          onClose={() => setLibrary(null)}
+        />
+      ) : null}
     </Stack>
     </TripMapHistoryContext.Provider>
   )

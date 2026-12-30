@@ -353,12 +353,15 @@ export function removeKeyItem(draft: TripMapInput, keyId: string): TripMapInput 
 export type TripCharacterDraft = NonNullable<TripMapInput["characters"]>[number]
 
 /** A named speaker for story-beat dialogue (ADR 0254). */
-export function addCharacter(draft: TripMapInput): { draft: TripMapInput; characterId: string } {
+export function addCharacter(
+  draft: TripMapInput,
+  from: Omit<TripCharacterDraft, "id"> = { name: "Character", icon: "🗣️" },
+): { draft: TripMapInput; characterId: string } {
   const id = uniqueId(
     (draft.characters ?? []).map((character) => character.id),
     "character",
   )
-  const character: TripCharacterDraft = { id, name: "Character", icon: "🗣️" }
+  const character: TripCharacterDraft = { id, ...from }
   return {
     draft: { ...draft, characters: [...(draft.characters ?? []), character] },
     characterId: id,
