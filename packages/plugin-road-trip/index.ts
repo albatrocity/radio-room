@@ -385,9 +385,13 @@ export class RoadTripPlugin extends BasePlugin<RoadTripConfig> {
   /**
    * Read → pure transition and leg commit inside one CAS → append leg history +
    * log → run effects once → settle (re-arm thresholds, publish). Returns null
-   * when the transition was a no-op.
+   * when the transition was a no-op. `unseen` marks a change players can't see:
+   * it re-arms thresholds but publishes only if the speed or log changed too.
    */
-  private async mutateTrip(transition: Transition): Promise<TripState | null> {
+  private async mutateTrip(
+    transition: Transition,
+    { unseen = false }: { unseen?: boolean } = {},
+  ): Promise<TripState | null> {
     if (!this.context) return null
     const before = await this.trips.readState()
     const stored = await this.mapFor(before)
@@ -415,7 +419,7 @@ export class RoadTripPlugin extends BasePlugin<RoadTripConfig> {
     for (const entry of result.log) await this.trips.appendLog(entry)
     this.challengeOpenHint = openChallenges(result.next).length > 0
     await this.runEffects(result.effects, stored.map, result.next)
-    await this.settle()
+    await this.settle(!unseen || result.appended !== null || result.log.length > 0)
     return result.next
   }
 
@@ -1343,6 +1347,7 @@ export class RoadTripPlugin extends BasePlugin<RoadTripConfig> {
       if (created.error.status === 409 && retryAt < prompt.giveUpAt) {
         await this.mutateTrip(
           this.forTrip(tripId, dispatch({ type: "VOTE_DEFERRED", target, retryAt })),
+          { unseen: true },
         )
       } else {
         await applyDefault()

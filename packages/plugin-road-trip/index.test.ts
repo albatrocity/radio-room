@@ -1325,6 +1325,58 @@ describe("RoadTripPlugin", () => {
     expect(h.api.queueSoundEffect).not.toHaveBeenCalled()
   })
 
+  it("keeps asking a busy room for a story poll without publishing each try", async () => {
+    const map = structuredClone(JSON.parse(BASE_MAP_JSON)) as typeof SAMPLE_TRIP_MAP
+    map.stops.push({
+      kind: "event",
+      id: "donut",
+      name: "Donut",
+      icon: "🍩",
+      mile: 0.5,
+      beats: [
+        {
+          at: "arrival",
+          outcomes: [
+            {
+              kind: "poll",
+              id: "offer",
+              question: "Offer a donut?",
+              minutes: 2,
+              default: "no",
+              options: [
+                { id: "yes", label: "Yes" },
+                { id: "no", label: "No" },
+              ],
+            },
+          ],
+        },
+      ],
+    })
+    const { plugin, h } = await setup()
+    await plugin.executeAction("loadMap", ADMIN, { mapJson: JSON.stringify(map) })
+    await plugin.executeAction("depart", ADMIN)
+    const hostPoll = await h.api.createPoll({
+      question: "Host poll",
+      options: [{ label: "a" }, { label: "b" }],
+      closesAt: T0 + 60 * MIN,
+    })
+    const asks = () =>
+      h.api.createPoll.mock.calls.filter((c) => c[0].question === "Offer a donut?").length
+
+    for (let at = T0; asks() === 0 && at < T0 + 2 * MIN; at += 1_000) await runUntil(plugin, h, at)
+    expect(asks()).toBe(1)
+    const published = h.emitted.length
+    await runUntil(plugin, h, Date.now() + 21_000)
+    expect(asks()).toBeGreaterThanOrEqual(4)
+    expect(h.emitted.length).toBe(published)
+
+    // Once the room is free the next try opens it, and players hear about that.
+    await h.api.closePoll({ pollId: hostPoll.poll!.id })
+    await runUntil(plugin, h, Date.now() + 6_000)
+    expect(h.activePoll?.question).toBe("Offer a donut?")
+    expect(h.emitted.length).toBeGreaterThan(published)
+  })
+
   it("holds the next site's sign and poll while pulling off just before it", async () => {
     const map = JSON.parse(BASE_MAP_JSON) as typeof SAMPLE_TRIP_MAP
     // Gas 'n' Go (mile 6) is 2 mi past the Record Store; sign it only 0.5 mi out.
