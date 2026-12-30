@@ -16,6 +16,7 @@ import type {
 } from "@repo/types"
 import { BasePlugin, EscrowPoolHelper, isSystemChatMessage } from "@repo/plugin-base"
 import {
+  mapSites,
   INCIDENT_PRESETS,
   isDestination,
   parseTripMap,
@@ -62,7 +63,8 @@ import { buildStatusLines, buildTripStore, type TripStatusLines } from "./trip/p
 import {
   conditionFacts,
   createTripState,
-  openChallengeBlockers,
+  currentIncidentStep,
+  openChallenges,
   TRIP_STORAGE_KEYS,
   type StoredTripMap,
   type TripState,
@@ -72,6 +74,7 @@ import {
   solveThresholds,
   thresholdId,
   thresholdTarget,
+  voteDueTarget,
   type ThresholdKind,
   type ThresholdPayload,
 } from "./trip/thresholds"
@@ -410,7 +413,7 @@ export class RoadTripPlugin extends BasePlugin<RoadTripConfig> {
 
     if (result.appended) await this.trips.appendLeg(result.appended)
     for (const entry of result.log) await this.trips.appendLog(entry)
-    this.challengeOpenHint = openChallengeBlockers(result.next).length > 0
+    this.challengeOpenHint = openChallenges(result.next).length > 0
     await this.runEffects(result.effects, stored.map, result.next)
     await this.settle()
     return result.next
@@ -450,7 +453,7 @@ export class RoadTripPlugin extends BasePlugin<RoadTripConfig> {
       const state = await this.trips.readState()
       const stored = await this.mapFor(state)
       if (!state || !stored) return
-      this.challengeOpenHint = openChallengeBlockers(state).length > 0
+      this.challengeOpenHint = openChallenges(state).length > 0
       const now = Date.now()
       await this.armThresholds(state, stored.map, now)
       const latest = await this.trips.readState()
@@ -595,15 +598,15 @@ export class RoadTripPlugin extends BasePlugin<RoadTripConfig> {
       this.challengeOpenHint = false
       return null
     }
-    this.challengeOpenHint = openChallengeBlockers(state).length > 0
+    this.challengeOpenHint = openChallenges(state).length > 0
     if (!this.challengeOpenHint) return null
     const matched = matchOpenChallenge(state, stored.map, message.content)
     if (!matched) return null
     await this.mutateTrip(
       dispatch({
         type: "CHALLENGE_SOLVED",
-        target: { kind: "site", id: matched.siteId },
-        id: matched.challengeId,
+        target: matched.target,
+        id: matched.id,
         by: message.user.userId,
         via: matched.via,
       }),
@@ -614,13 +617,11 @@ export class RoadTripPlugin extends BasePlugin<RoadTripConfig> {
   private async refreshChallengeHint(): Promise<void> {
     if (!this.context) return
     const state = await this.trips.readState()
-    this.challengeOpenHint = !!state && openChallengeBlockers(state).length > 0
+    this.challengeOpenHint = !!state && openChallenges(state).length > 0
   }
 
   /** Resolve a `TripTrackPick` and queue it after the CAS (ADR 0274). */
-  private async applyEnqueue(
-    effect: Extract<TripEffect, { type: "enqueue" }>,
-  ): Promise<void> {
+  private async applyEnqueue(effect: Extract<TripEffect, { type: "enqueue" }>): Promise<void> {
     if (!this.context) return
     const resolved = await this.resolveTrackPick(effect.track)
     if (!resolved) {
@@ -776,7 +777,10 @@ export class RoadTripPlugin extends BasePlugin<RoadTripConfig> {
       ),
     )
 
-    const names = effect.to === "everyone" ? recipients : [((await this.usernames(recipients)).get(recipients[0]!) ?? "Someone")]
+    const names =
+      effect.to === "everyone"
+        ? recipients
+        : [(await this.usernames(recipients)).get(recipients[0]!) ?? "Someone"]
     const sign = userEffectSign(effect, names)
     if (sign) await this.tripAnnounce(sign.variant, sign.title, sign.body, sign.icon)
   }
@@ -805,7 +809,9 @@ export class RoadTripPlugin extends BasePlugin<RoadTripConfig> {
           : { mode: "library", library: media.library },
       )
       if (!resolved.ok || !resolved.value.ok || resolved.value.candidates.length === 0) return
-      const distinct = Boolean(media.mode === "library" && media.distinct && effect.to === "everyone")
+      const distinct = Boolean(
+        media.mode === "library" && media.distinct && effect.to === "everyone",
+      )
       const picks = pickPhysicalMediaForRecipients(
         resolved.value.candidates,
         recipients,
@@ -839,7 +845,9 @@ export class RoadTripPlugin extends BasePlugin<RoadTripConfig> {
       }
       const chosen = got[0]!.candidate
       const usernames =
-        effect.to === "random" ? await this.usernames(got.map((g) => g.userId)) : new Map<string, string>()
+        effect.to === "random"
+          ? await this.usernames(got.map((g) => g.userId))
+          : new Map<string, string>()
       const names = got.map((g) => usernames.get(g.userId) ?? "Someone")
       const sign = giveItemsSign(
         effect,
@@ -894,10 +902,10 @@ export class RoadTripPlugin extends BasePlugin<RoadTripConfig> {
   private async skipIncidentStepAction(): Promise<ActionResult> {
     const state = await this.trips.readState()
     const incident = state?.incident
-    const step = incident?.steps[incident.step]
-    if (!state || !incident || !step) return { success: false, message: "No incident in progress." }
-    if (step.kind === "tow") return { success: false, message: "The tow can't be skipped." }
-    if (step.kind === "fund") {
+    if (!state || !incident) return { success: false, message: "No incident in progress." }
+    const step = currentIncidentStep(state)
+    if (step?.kind === "tow") return { success: false, message: "The tow can't be skipped." }
+    if (step?.kind === "fund") {
       const fund = state.fund
       if (!fund || fund.incidentId !== incident.id) {
         return { success: false, message: "No incident fund is open." }
@@ -906,8 +914,8 @@ export class RoadTripPlugin extends BasePlugin<RoadTripConfig> {
     }
     const saved = await this.mutateTrip(skipIncidentStep)
     return saved
-      ? { success: true, message: `Skipped: ${step.label}.` }
-      : { success: false, message: "Couldn't skip that step." }
+      ? { success: true, message: `Skipped: ${step?.label ?? incident.name}.` }
+      : { success: false, message: "Nothing to skip. Use Leave now or Mark solved." }
   }
 
   private async triggerIncidentAction(raw: unknown): Promise<ActionResult> {
@@ -1062,7 +1070,7 @@ export class RoadTripPlugin extends BasePlugin<RoadTripConfig> {
     scopeId: string,
   ): Promise<string | null> {
     if (!this.context) return null
-    const site = map.sites.find((s) => s.id === siteId)
+    const site = mapSites(map).find((s) => s.id === siteId)
     const state = await this.trips.readState()
     const priceScale = state?.sites[siteId]?.shopPriceScale
     const request = site
@@ -1126,7 +1134,7 @@ export class RoadTripPlugin extends BasePlugin<RoadTripConfig> {
   private async nudgeHost(map: TripMap, state: TripState): Promise<void> {
     if (!this.context) return
     const creator = await this.roomCreator()
-    const destination = map.sites.find(isDestination)
+    const destination = mapSites(map).find(isDestination)
     if (!creator || !destination) return
     await this.context.api.sendUserSystemMessage(
       this.context.roomId,
@@ -1186,7 +1194,7 @@ export class RoadTripPlugin extends BasePlugin<RoadTripConfig> {
     const warnings: string[] = []
     if (shopWarning) warnings.push(shopWarning)
     if (state.status === "arrived" || state.status === "late") {
-      const destination = map.sites.find(isDestination)
+      const destination = mapSites(map).find(isDestination)
       warnings.push(
         `Arrived${destination ? ` at ${destination.name}` : ""}: activate the next segment`,
       )
@@ -1228,8 +1236,10 @@ export class RoadTripPlugin extends BasePlugin<RoadTripConfig> {
     switch (kind) {
       case "vote-due":
       case "skip-poll":
-        if (routeId) await this.openVote(tripId, { kind: "junction", id: routeId })
-        else if (siteId) await this.openVote(tripId, { kind: "site", id: siteId })
+        {
+          const vote = voteDueTarget(payload)
+          if (vote) await this.openVote(tripId, vote)
+        }
         return
       case "junction":
         if (routeId)
@@ -1303,7 +1313,13 @@ export class RoadTripPlugin extends BasePlugin<RoadTripConfig> {
     const now = Date.now()
     const ctx = contextFor(state, stored.map, now, await this.costScale())
     const spec = VOTE_SPECS[target.kind]
-    if (spec.read(state, target)?.phase !== "pending" || !spec.votable(state, ctx, target)) return
+    const vote = spec.read(state, target)
+    // The room's own close never arrived; settle on whatever was tallied.
+    if (vote?.phase === "open" && vote.closesAt !== undefined && vote.closesAt <= now) {
+      await this.mutateTrip(this.forTrip(tripId, dispatch({ type: "VOTE_CLOSED", target })))
+      return
+    }
+    if (vote?.phase !== "pending" || !spec.votable(state, ctx, target)) return
     const prompt = spec.prompt(state, ctx, target, leg)
     if (!prompt) return
     const applyDefault = () =>
@@ -1452,7 +1468,10 @@ export class RoadTripPlugin extends BasePlugin<RoadTripConfig> {
     const stored = await this.mapFor(state)
     if (!state || !stored) return { success: false, message: "Load a map first." }
     if (!hostBoardCanEdit(state)) {
-      return { success: false, message: "Layers can only change while the trip is loaded or driving." }
+      return {
+        success: false,
+        message: "Layers can only change while the trip is loaded or driving.",
+      }
     }
     const layer = stored.map.layers?.find((entry) => entry.id === layerId)
     if (!layer) return { success: false, message: "That layer isn't on this map." }
@@ -1462,7 +1481,9 @@ export class RoadTripPlugin extends BasePlugin<RoadTripConfig> {
     if (currently === unlocked) {
       return {
         success: true,
-        message: unlocked ? `${layer.name} is already unlocked.` : `${layer.name} is already locked.`,
+        message: unlocked
+          ? `${layer.name} is already unlocked.`
+          : `${layer.name} is already locked.`,
       }
     }
     const saved = await this.mutateTrip(
@@ -1530,30 +1551,27 @@ export class RoadTripPlugin extends BasePlugin<RoadTripConfig> {
     }
   }
 
-  /** End the stop early, settling a gas fund that's still holding the van. */
+  /** End the stop or event early, settling a gas fund that's still holding the van. */
   private async leaveNow(): Promise<ActionResult> {
     const settledFund = await this.funds.settleOpenFund()
     const abandoned = await this.mutateTrip(abandonChallenges())
     const left = abandoned ? null : await this.mutateTrip(finishPark())
     return left || abandoned || settledFund
       ? { success: true, message: "Leaving now." }
-      : { success: false, message: "The van isn't parked at a site." }
+      : { success: false, message: "The van isn't stopped anywhere it can leave now." }
   }
 
   /** Host override: solve the open challenge and run onSolve, including enqueue. */
   private async markSolved(): Promise<ActionResult> {
     const state = await this.trips.readState()
     if (!state) return { success: false, message: "Load a map first." }
-    const parked = Object.entries(state.sites).find(([, runtime]) => runtime.phase === "parked")
-    if (!parked) return { success: false, message: "The van isn't parked at a site." }
-    const run = state.beatRuns.find((entry) => entry.target.kind === "site" && entry.target.id === parked[0])
-    const open = Object.entries(run?.challenges ?? {}).find(([, challenge]) => challenge.phase === "open")
+    const [open] = openChallenges(state)
     if (!open) return { success: false, message: "There's no open challenge." }
     const saved = await this.mutateTrip(
       dispatch({
         type: "CHALLENGE_SOLVED",
-        target: { kind: "site", id: parked[0] },
-        id: open[0],
+        target: open.target,
+        id: open.id,
         by: "host",
         via: "host",
       }),
@@ -1639,7 +1657,7 @@ export class RoadTripPlugin extends BasePlugin<RoadTripConfig> {
       ...parsed.issues.filter((i) => i.severity === "warning").map((i) => i.message),
       ...shopIssues.warnings,
     ]
-    const summary = `Loaded "${parsed.map.title}": ${fresh.routeMiles.toFixed(1)} mi, ${parsed.map.sites.length} sites.`
+    const summary = `Loaded "${parsed.map.title}": ${fresh.routeMiles.toFixed(1)} mi, ${mapSites(parsed.map).length} sites.`
     return {
       success: true,
       message:
@@ -1650,7 +1668,7 @@ export class RoadTripPlugin extends BasePlugin<RoadTripConfig> {
   private async validateSiteShops(map: TripMap): Promise<{ errors: string[]; warnings: string[] }> {
     const errors: string[] = []
     const warnings: string[] = []
-    for (const site of map.sites) {
+    for (const site of mapSites(map)) {
       const request = siteShopRequest(site)
       if (!request) continue
       const result = await this.context!.api.requestCapability(

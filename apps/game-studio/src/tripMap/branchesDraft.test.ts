@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import {
+import { mapSites, mapEvents, beatOutcomes,
   parseTripMap,
   SAMPLE_BRANCH_MAP,
   SAMPLE_TRIP_MAP,
@@ -54,7 +54,7 @@ describe("trip map drafts (ADR 0227)", () => {
     const draft = removeTripMap(structuredClone(SAMPLE_BRANCH_MAP), "local")
     expect(draft.maps).toBeUndefined()
     expect(draft.layers![0]!.maps).toBeUndefined()
-    expect(draft.sites.find((s) => s.id === "gas-stop")!.shop!.offers).toEqual([])
+    expect(mapSites(draft).find((s) => s.id === "gas-stop")!.shop!.offers).toEqual([])
   })
 })
 
@@ -75,9 +75,39 @@ describe("character drafts (ADR 0254)", () => {
     ).toEqual([])
     draft = removeCharacter(draft, added.characterId)
     expect(draft.characters).toBeUndefined()
-    const gas = draft.sites.find((site) => site.id === "gas-n-go")!
+    const gas = mapSites(draft).find((site) => site.id === "gas-n-go")!
     expect(gas.beats?.[0]?.speaker).toBeUndefined()
     expect(gas.beats?.[0]?.narrative).toBe("Hi.")
+  })
+
+  it("clears a removed character from challenge results too", () => {
+    const added = addCharacter(structuredClone(SAMPLE_TRIP_MAP))
+    const draft = updateSite(added.draft, "gas-n-go", {
+      beats: [
+        {
+          at: "arrival",
+          outcomes: [
+            {
+              kind: "challenge",
+              id: "papers",
+              holdUntilMinutes: 1,
+              resolutions: [{ kind: "answer", acceptedAnswers: ["glovebox"] }],
+              onSolve: { narrative: "Drive safe.", speaker: added.characterId },
+              onExpire: { narrative: "Move along.", speaker: added.characterId },
+            },
+          ],
+        },
+      ],
+    })
+    ok(draft)
+    const removed = removeCharacter(draft, added.characterId)
+    ok(removed)
+    const gas = mapSites(removed).find((site) => site.id === "gas-n-go")!
+    expect(gas.beats?.[0]?.outcomes?.[0]).toMatchObject({
+      onSolve: { narrative: "Drive safe." },
+      onExpire: { narrative: "Move along." },
+    })
+    expect(JSON.stringify(removed)).not.toContain(added.characterId)
   })
 })
 
@@ -99,7 +129,7 @@ describe("key item drafts (ADR 0230)", () => {
     ).toEqual([])
     draft = removeKeyItem(draft, added.keyId)
     expect(draft.keyItems).toBeUndefined()
-    const gas = draft.sites.find((site) => site.id === "gas-n-go")!
+    const gas = mapSites(draft).find((site) => site.id === "gas-n-go")!
     expect(gas.beats?.flatMap((b) => b.outcomes ?? [])).toEqual([])
     expect(gas.shop!.offers).toEqual([])
   })
@@ -128,7 +158,7 @@ describe("branch drafts (ADR 0222)", () => {
   it("clamps pins and handles to their own route", () => {
     let draft = structuredClone(SAMPLE_BRANCH_MAP)
     draft = moveSite(draft, "overlook", 40)
-    expect(draft.sites.find((s) => s.id === "overlook")!.mile).toBe(4.9)
+    expect(mapSites(draft).find((s) => s.id === "overlook")!.mile).toBe(4.9)
     draft = moveRouteFork(draft, "scenic-byway", 99)
     expect(draft.routes![0]!.from.mile).toBe(29.9)
   })
@@ -138,14 +168,16 @@ describe("branch drafts (ADR 0222)", () => {
     draft = updateAltRoute(draft, "scenic-byway", { end: { kind: "destination" } })
     draft = updateSite(draft, "overlook", { role: "destination" })
     draft = updateAltRoute(draft, "scenic-byway", { driveMinutes: 7 })
-    expect(draft.sites.find((s) => s.id === "overlook")!.mile).toBe(7)
+    expect(mapSites(draft).find((s) => s.id === "overlook")!.mile).toBe(7)
   })
 
   it("removing a route drops its content and the outcomes that divert to it", () => {
     const draft = removeAltRoute(structuredClone(SAMPLE_BRANCH_MAP), "detour")
     expect(draft.routes?.map((r) => r.id)).toEqual(["scenic-byway"])
-    const choice = draft.events!.find((e) => e.id === "road-closed")!.resolution![0]!
-    expect(choice.kind === "choice" && choice.options[0]!.outcomes).toEqual([])
+    const poll = beatOutcomes(mapEvents(draft).find((e) => e.id === "road-closed")!.beats).find(
+      ({ outcome }) => outcome.kind === "poll",
+    )!.outcome
+    expect(poll.kind === "poll" && poll.options.flatMap((o) => o.outcomes ?? [])).toEqual([])
     ok(draft)
   })
 
@@ -157,12 +189,12 @@ describe("branch drafts (ADR 0222)", () => {
     draft = removeLayer(draft, "local-tips")
     // The sample's Ridge path layer (ADR 0230) stays.
     expect(draft.layers?.map((l) => l.id)).toEqual(["ridge"])
-    expect(draft.sites.find((s) => s.id === "hidden-falls")!.layer).toBeUndefined()
+    expect(mapSites(draft).find((s) => s.id === "hidden-falls")!.layer).toBeUndefined()
     expect(
-      draft.sites.find((s) => s.id === "welcome-center")!.beats?.flatMap((b) => b.outcomes ?? []),
+      mapSites(draft).find((s) => s.id === "welcome-center")!.beats?.flatMap((b) => b.outcomes ?? []),
     ).toEqual([])
     expect(
-      draft.sites.find((s) => s.id === "gas-stop")!.beats?.flatMap((b) => b.outcomes ?? []),
+      mapSites(draft).find((s) => s.id === "gas-stop")!.beats?.flatMap((b) => b.outcomes ?? []),
     ).toEqual([])
     ok(draft)
   })
@@ -184,17 +216,17 @@ describe("scaleTripDrive", () => {
     if (!result.ok) throw new Error(result.error)
     const { draft } = result
     expect(draft.route.driveMinutes).toBe(60)
-    expect(draft.sites.map((s) => [s.id, s.mile])).toEqual([
+    expect(mapSites(draft).map((s) => [s.id, s.mile])).toEqual([
       ["welcome-center", 6],
       ["hidden-falls", 16],
       ["gas-stop", 24],
+      ["diner", 40],
       ["swimming-hole", 54],
       ["ridge-lookout", 57],
-      ["overlook", 4],
-      ["diner", 40],
       ["arena", 60],
+      ["overlook", 4],
     ])
-    expect(draft.events!.map((e) => [e.id, e.mile])).toEqual([
+    expect(mapEvents(draft).map((e) => [e.id, e.mile])).toEqual([
       ["busker", 20],
       ["road-closed", 46],
     ])
@@ -207,28 +239,20 @@ describe("scaleTripDrive", () => {
 
   it("leaves fuel events, stop lengths, and event durations alone", () => {
     const source = structuredClone(SAMPLE_BRANCH_MAP)
-    source.sites = source.sites.map((s) => (s.id === "diner" ? { ...s, parkMinutes: 5 } : s))
-    source.events = [
-      ...source.events!,
-      { id: "dry", name: "Out of gas", icon: "⛽", trigger: "fuel" },
-      {
-        id: "jam",
-        name: "Jam",
-        icon: "🚗",
-        mile: 5,
-        effect: { kind: "slow", factor: 0.5 },
-        durationMinutes: 3,
-      },
-    ]
+    source.stops.find((s) => s.id === "diner")!.parkMinutes = 5
+    source.stops.push(
+      { kind: "event", id: "dry", name: "Out of gas", icon: "⛽", trigger: "fuel" },
+      { kind: "event", id: "jam", name: "Jam", icon: "🚗", mile: 5, parkMinutes: 3 },
+    )
     const result = scaleTripDrive(source, 45)
     if (!result.ok) throw new Error(result.error)
     const { draft } = result
-    expect(draft.events!.find((e) => e.id === "dry")!.mile).toBeUndefined()
-    expect(draft.events!.find((e) => e.id === "jam")).toMatchObject({
+    expect(mapEvents(draft).find((e) => e.id === "dry")!.mile).toBeUndefined()
+    expect(mapEvents(draft).find((e) => e.id === "jam")).toMatchObject({
       mile: 7.5,
-      durationMinutes: 3,
+      parkMinutes: 3,
     })
-    expect(draft.sites.find((s) => s.id === "diner")!.parkMinutes).toBe(5)
+    expect(mapSites(draft).find((s) => s.id === "diner")!.parkMinutes).toBe(5)
     expect(draft.tuning).toEqual(source.tuning)
   })
 

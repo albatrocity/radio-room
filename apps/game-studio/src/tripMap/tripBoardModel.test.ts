@@ -1,4 +1,4 @@
-import {
+import { mapSites, mapEvents,
   GENERIC_SITE_PRESETS,
   MAIN_ROUTE_ID,
   SAMPLE_BRANCH_MAP,
@@ -8,16 +8,14 @@ import { describe, expect, it } from "vitest"
 import { trackLayout } from "./branchesDraft"
 import {
   boardEntriesForLane,
-  eventSectionPresence,
   gapInsertInfo,
   rejoinMileForRow,
   segmentHeightPx,
   siteSectionPresence,
 } from "./tripBoardModel"
 import {
-  addBlankEvent,
   addBlankSite,
-  addEventFromPreset,
+  addEventFromStarter,
   addSiteFromPreset,
 } from "./tripMapDraft"
 
@@ -62,9 +60,9 @@ describe("tripBoardModel", () => {
 
     const tightMap = {
       ...SAMPLE_TRIP_MAP,
-      sites: [
-        { id: "a", name: "A", description: "A", icon: "📍", mile: 10 },
-        { id: "b", name: "B", description: "B", icon: "📍", mile: 10.1 },
+      stops: [
+        { kind: "site" as const, id: "a", name: "A", description: "A", icon: "📍", mile: 10 },
+        { kind: "site" as const, id: "b", name: "B", description: "B", icon: "📍", mile: 10.1 },
       ],
     }
     const narrow = gapInsertInfo(tightMap, MAIN_ROUTE_ID, 10, 10.1)
@@ -73,8 +71,8 @@ describe("tripBoardModel", () => {
     expect(narrow.siteBlockedReason).toContain("0.1")
   })
 
-  it("tracks site and event section presence", () => {
-    const bareSite = { id: "s", name: "S", description: "D", icon: "📍", mile: 5 }
+  it("tracks site section presence", () => {
+    const bareSite = { kind: "site" as const, id: "s", name: "S", description: "D", icon: "📍", mile: 5 }
     expect(siteSectionPresence(bareSite)).toEqual({
       beats: false,
       lore: false,
@@ -82,13 +80,6 @@ describe("tripBoardModel", () => {
       audio: false,
       shop: false,
       services: false,
-    })
-
-    const bareEvent = { id: "e", name: "E", icon: "⚠️", mile: 5 }
-    expect(eventSectionPresence(bareEvent)).toEqual({
-      effect: false,
-      resolution: false,
-      beats: false,
     })
   })
 
@@ -101,7 +92,7 @@ describe("tripBoardModel", () => {
     )
     expect(blankSite.ok).toBe(true)
     if (blankSite.ok) {
-      const added = blankSite.draft.sites.find((s) => s.id === "roadside-stand")
+      const added = mapSites(blankSite.draft).find((s) => s.id === "roadside-stand")
       expect(added?.mile).toBe(4.5)
       expect(added?.route).toBe(altId)
     }
@@ -111,20 +102,20 @@ describe("tripBoardModel", () => {
       mile: 3.2,
       route: altId,
     })
-    const addedPreset = presetSite.draft.sites.find((s) => s.id === presetSite.siteId)
+    const addedPreset = mapSites(presetSite.draft).find((s) => s.id === presetSite.siteId)
     expect(addedPreset?.mile).toBe(3.2)
     expect(addedPreset?.route).toBe(altId)
 
-    const blankEv = addBlankEvent(SAMPLE_BRANCH_MAP, { mile: 2.5, route: altId })
-    const addedEv = blankEv.draft.events?.find((e) => e.id === blankEv.eventId)
+    const blankEv = addEventFromStarter(SAMPLE_BRANCH_MAP, "story", { mile: 2.5, route: altId })
+    const addedEv = mapEvents(blankEv.draft).find((e) => e.id === blankEv.eventId)
     expect(addedEv?.mile).toBe(2.5)
     expect(addedEv?.route).toBe(altId)
 
-    const presetEv = addEventFromPreset(SAMPLE_BRANCH_MAP, "traffic-jam", {
+    const presetEv = addEventFromStarter(SAMPLE_BRANCH_MAP, "traffic-jam", {
       mile: 1.5,
       route: altId,
     })
-    const addedPresetEv = presetEv.draft.events?.find((e) => e.id === presetEv.eventId)
+    const addedPresetEv = mapEvents(presetEv.draft).find((e) => e.id === presetEv.eventId)
     expect(addedPresetEv?.mile).toBe(1.5)
     expect(addedPresetEv?.route).toBe(altId)
   })

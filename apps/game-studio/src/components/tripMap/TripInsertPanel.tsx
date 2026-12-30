@@ -1,34 +1,31 @@
 import { Button, Field, HStack, Input, Stack, Text } from "@chakra-ui/react"
 import { useState } from "react"
+import { GENERIC_SITE_PRESETS, isDestination, type SitePreset } from "@repo/road-trip-map"
 import {
-  GENERIC_SITE_PRESETS,
-  isDestination,
-  type IncidentId,
-  type SitePreset,
-} from "@repo/road-trip-map"
-import {
-  EVENT_PRESET_BUTTONS,
+  EVENT_STARTER_BUTTONS,
   siteSlugFromName,
   type InsertPlacement,
 } from "../../tripMap/tripMapDraft"
 
 /**
- * What can be added at a mile: a blank site (named here), a site preset, a
- * blank event, an event preset, and (from the timeline) a branch. Shared by
+ * What can be added at a mile: a blank site (named here), a site preset, an
+ * event starter, and (from the timeline) a branch. Shared by
  * the board's gap "+ Insert" popover and the timeline diagram's click menu.
  */
 export type TripInsertActions = {
   /** Returns an error message to show, or null once the site is added. */
-  onInsertBlankSite: (input: { name: string; slug: string }, placement: InsertPlacement) => string | null
+  onInsertBlankSite: (
+    input: { name: string; slug: string },
+    placement: InsertPlacement,
+  ) => string | null
   onInsertSitePreset: (preset: SitePreset, placement: InsertPlacement) => void
-  onInsertBlankEvent: (placement: InsertPlacement) => void
-  onInsertEventPreset: (presetId: IncidentId, placement: InsertPlacement) => void
+  onInsertEvent: (starterId: string, placement: InsertPlacement) => void
   /** Only where a fork can start here (the timeline). */
   onInsertBranch?: (placement: InsertPlacement) => void
 }
 
 const NON_DEST_SITE_PRESETS = GENERIC_SITE_PRESETS.filter((p) => !isDestination(p.site))
-const MILE_EVENT_PRESETS = EVENT_PRESET_BUTTONS.filter((p) => !p.fuel)
+const MILE_EVENT_STARTERS = EVENT_STARTER_BUTTONS.filter((p) => !p.fuel)
 
 function round1(value: number): string {
   return (Math.round(value * 10) / 10).toString()
@@ -161,27 +158,18 @@ export function TripInsertPanel({
             Events
           </Text>
           <HStack gap="1" flexWrap="wrap">
-            <Button
-              size="2xs"
-              variant="outline"
-              onClick={() => {
-                actions.onInsertBlankEvent(placement)
-                onDone()
-              }}
-            >
-              + Blank event
-            </Button>
-            {MILE_EVENT_PRESETS.map((preset) => (
+            {MILE_EVENT_STARTERS.map((preset) => (
               <Button
                 key={preset.id}
                 size="2xs"
                 variant="subtle"
+                title={preset.help}
                 onClick={() => {
-                  actions.onInsertEventPreset(preset.id, placement)
+                  actions.onInsertEvent(preset.id, placement)
                   onDone()
                 }}
               >
-                {preset.icon} {preset.name}
+                {preset.icon} {preset.label}
               </Button>
             ))}
           </HStack>

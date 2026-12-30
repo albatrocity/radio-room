@@ -1,6 +1,7 @@
 import type { PollPresentation, PoolCardView } from "@repo/types"
 import { topContributors, type EscrowPoolState } from "@repo/plugin-base"
 import {
+  mapSites,
   FUND_PURPOSE_LABELS,
   type SkipDefault,
   type TripMap,
@@ -35,7 +36,7 @@ export function skipPollPresentation(
 
 /** Voluntary trip pool (gas or an incident cost) as the shared `pool-card` renders it (D17). */
 export function poolCardView(pool: EscrowPoolState, fund: TripFund, map: TripMap): PoolCardView {
-  const site = map.sites.find((s) => s.id === fund.siteId)
+  const site = mapSites(map).find((s) => s.id === fund.siteId)
   const gal = Math.round(fund.gallons * 10) / 10
   const label = FUND_PURPOSE_LABELS[fund.purpose]
   const copy =

@@ -1,40 +1,50 @@
 import {
-  conditionChoses,
-  conditionHolds,
-  conditionReadsSolved,
-  conditionSolved,
+  beatOutcomes,
+  bookAt,
+  bookCreditLine,
+  challengeCrawl,
+  fittedPartFor,
+  gearSolvingOnUse,
+  roadTripItemId,
+  tripBook,
+  vanConsumable,
+  type ChallengeResult,
   type StoryBeat,
   type StoryChallengeOutcome,
+  type StoryPollOutcome,
 } from "@repo/road-trip-map"
-import { deliverBeat } from "../../deliverBeat"
-import { beatNarrate, findSite } from "../../helpers"
+import { beatNarrate, findStop, type TransitionContext, type TripEffect } from "../../helpers"
+import { claimSlot, settleIncident, tellEvent } from "../../incidents"
+import { armUnblockedBeats, patchRun } from "../../stay"
 import { endParkedStay } from "../../stops"
 import type { FlowAcc, FlowHandler } from "../dispatch"
-import type { BeatRun, BeatRunTarget, ChallengeRuntime } from "../../state"
-import { beatRunConditionFacts, siteHasOpenChallenge } from "../../state"
+import type { BeatRun, BeatRunTarget, ChallengeRuntime, TripLogEvent, TripState } from "../../state"
+import {
+  challengeKey,
+  findRun,
+  gearPartIds,
+  openChallenges,
+  readersAt,
+  vanKnowledge,
+} from "../../state"
+import type { OutcomeSource } from "../events"
+import { absorb } from "../dispatch"
 
-function beatRunTargetOf(by: { kind: string; id?: string }): BeatRunTarget | null {
-  if ((by.kind === "site" || by.kind === "event") && by.id) {
-    return { kind: by.kind, id: by.id }
-  }
-  return null
+/**
+ * Polls and challenges on a stop's story beats (ADR 0252, 0274, 0295). A site
+ * and an event run the same handlers; they part only where the stop goes on
+ * without them (`challengeClosed`).
+ */
+
+function beatRunTargetOf(by: OutcomeSource): BeatRunTarget | null {
+  return by.kind === "site" || by.kind === "event" ? { kind: by.kind, id: by.id } : null
 }
 
-function patchRun<T extends { beatRuns: BeatRun[] }>(
-  state: T,
-  target: BeatRunTarget,
-  patch: Partial<BeatRun>,
-): T {
-  return {
-    ...state,
-    beatRuns: state.beatRuns.map((run) =>
-      run.target.kind === target.kind && run.target.id === target.id ? { ...run, ...patch } : run,
-    ),
-  }
-}
-
-function findRun(state: { beatRuns: BeatRun[] }, target: BeatRunTarget): BeatRun | undefined {
-  return state.beatRuns.find((r) => r.target.kind === target.kind && r.target.id === target.id)
+/** Arrival outcomes can open a poll or challenge before the run was created; ensure one. */
+function ensureRun(state: TripState, target: BeatRunTarget, now: number): TripState {
+  if (findRun(state, target)) return state
+  const run: BeatRun = { target, startedAt: now, armed: [], fired: [] }
+  return { ...state, beatRuns: [...state.beatRuns, run] }
 }
 
 /**
@@ -46,325 +56,414 @@ export const openPollHandler: FlowHandler = (acc, event, ctx) => {
   if (acc.next.status !== "loaded" && acc.next.status !== "driving") return acc
   const target = beatRunTargetOf(event.by)
   if (!target) return acc
-  let state = acc.next
-  let run = findRun(state, target)
-  if (!run) {
-    // Arrival outcomes can open a poll before the run was created; ensure one.
-    run = { target, startedAt: ctx.now, armed: [], fired: [] }
-    state = { ...state, beatRuns: [...state.beatRuns, run] }
-  }
-  if (run.decisions?.[event.poll.id] !== undefined) return acc
-  if (run.votes?.[event.poll.id]) return acc
-  const votes = { ...run.votes, [event.poll.id]: { phase: "pending" as const } }
-  state = patchRun(state, target, { votes })
+  const pollId = event.poll.id
+  const state = ensureRun(acc.next, target, ctx.now)
+  const run = findRun(state, target)!
+  if (run.decisions?.[pollId] !== undefined || run.votes?.[pollId]) return acc
   return {
     ...acc,
-    next: state,
-    effects: [
-      ...acc.effects,
-      {
-        type: "open-vote",
-        target: { kind: "story", target, pollId: event.poll.id },
+    next: patchRun(state, target, {
+      votes: {
+        ...run.votes,
+        [pollId]: { phase: "pending", closesAt: ctx.now + Math.round(event.poll.minutes * 60_000) },
       },
-    ],
+    }),
+    effects: [...acc.effects, { type: "open-vote", target: { kind: "story", target, pollId } }],
   }
+}
+
+function findOutcome<K extends "poll" | "challenge">(
+  beats: readonly StoryBeat[] | undefined,
+  kind: K,
+  id: string,
+): (K extends "poll" ? StoryPollOutcome : StoryChallengeOutcome) | undefined {
+  const found = beatOutcomes(beats).find(
+    ({ outcome }) => outcome.kind === kind && "id" in outcome && outcome.id === id,
+  )?.outcome
+  return found as (K extends "poll" ? StoryPollOutcome : StoryChallengeOutcome) | undefined
 }
 
 /**
- * STORY_POLL_DECIDED: record the winner and arm waiting beats whose `when`
- * now holds (ADR 0252). A follow-up whose minute has already passed fires in
- * this same turn. Waiting for a schedule would drop it: durable callbacks
- * cannot be armed less than a second out, and a beat due at the close is
- * solved only half a second ahead.
+ * STORY_POLL_DECIDED: record the winner, run its option's narrative and
+ * outcomes (ADR 0295), then arm waiting beats whose `when` now holds.
  */
-export const storyPollDecidedHandler: FlowHandler = (acc, event, ctx) => {
+export const storyPollDecidedHandler: FlowHandler = (acc, event, ctx, emit) => {
   if (event.type !== "STORY_POLL_DECIDED") return acc
-  const run = findRun(acc.next, event.target)
-  if (!run) return acc
-  const votes = { ...run.votes }
-  delete votes[event.pollId]
-  const decisions = { ...run.decisions, [event.pollId]: event.winner }
-  let nextRun: BeatRun = {
-    ...run,
-    decisions,
-    ...(Object.keys(votes).length > 0 ? { votes } : { votes: undefined }),
-  }
-  const beats: readonly StoryBeat[] | undefined =
-    event.target.kind === "site"
-      ? ctx.source.sites.find((s) => s.id === event.target.id)?.beats
-      : ctx.source.events?.find((e) => e.id === event.target.id)?.beats
-  const facts = beatRunConditionFacts(
-    { keyItems: acc.next.keyItems, beatRuns: [nextRun] },
-    event.target,
-  )
-  const stillWaiting: number[] = []
-  const newlyArmed: number[] = []
-  for (const index of nextRun.waiting ?? []) {
-    if (nextRun.armed.includes(index) || nextRun.fired.includes(index)) continue
-    const beat = beats?.[index]
-    if (!beat || typeof beat.at !== "number") continue
-    if (conditionHolds(beat.when, facts)) {
-      newlyArmed.push(index)
-      continue
-    }
-    // Keep waiting while a poll or challenge it reads is still open.
-    const pendingPoll =
-      !!beat.when &&
-      conditionChoses(beat.when).some(({ chose }) => nextRun.decisions?.[chose] === undefined)
-    const pendingSolve =
-      !!beat.when &&
-      conditionSolved(beat.when).some(({ solved }) => nextRun.challenges?.[solved]?.phase !== "solved")
-    if (pendingPoll || pendingSolve) stillWaiting.push(index)
-  }
-  nextRun = {
-    ...nextRun,
-    armed: [...nextRun.armed, ...newlyArmed],
-    ...(stillWaiting.length > 0 ? { waiting: stillWaiting } : { waiting: undefined }),
-  }
-  const dueNow = newlyArmed.filter((index) => {
-    const at = beats?.[index]?.at
-    return typeof at === "number" && ctx.now >= nextRun.startedAt + at * 60_000
-  })
-  let cur: FlowAcc = { ...acc, next: patchRun(acc.next, event.target, nextRun) }
-  for (const index of dueNow) {
-    const delivered = deliverBeat(cur, ctx, event.target, index)
-    if (delivered) cur = delivered
-  }
-  return cur
-}
-
-function beatsFor(ctx: { source: { sites: { id: string; beats?: StoryBeat[] }[]; events?: { id: string; beats?: StoryBeat[] }[] } }, target: BeatRunTarget): readonly StoryBeat[] | undefined {
-  return target.kind === "site"
-    ? ctx.source.sites.find((s) => s.id === target.id)?.beats
-    : ctx.source.events?.find((e) => e.id === target.id)?.beats
-}
-
-function findChallenge(
-  beats: readonly StoryBeat[] | undefined,
-  id: string,
-): StoryChallengeOutcome | undefined {
-  for (const beat of beats ?? []) {
-    for (const outcome of beat.outcomes ?? []) {
-      if (outcome.kind === "challenge" && outcome.id === id) return outcome
-    }
-  }
-  return undefined
-}
-
-function armSolvedBeats(acc: FlowAcc, ctx: Parameters<FlowHandler>[2], target: BeatRunTarget): FlowAcc {
+  const { target, pollId, winner } = event
   const run = findRun(acc.next, target)
   if (!run) return acc
-  const beats = beatsFor(ctx, target)
-  const facts = beatRunConditionFacts({ keyItems: acc.next.keyItems, beatRuns: [run] }, target)
-  const stillWaiting: number[] = []
-  const newlyArmed: number[] = []
-  for (const index of run.waiting ?? []) {
-    if (run.armed.includes(index) || run.fired.includes(index)) continue
-    const beat = beats?.[index]
-    if (!beat || typeof beat.at !== "number") continue
-    if (conditionHolds(beat.when, facts)) {
-      newlyArmed.push(index)
-      continue
+  const { [pollId]: _closed, ...votes } = run.votes ?? {}
+  let cur: FlowAcc = {
+    ...acc,
+    next: patchRun(acc.next, target, {
+      decisions: { ...run.decisions, [pollId]: winner },
+      votes: Object.keys(votes).length > 0 ? votes : undefined,
+    }),
+  }
+  const stop = findStop(cur.next, ctx.source, target)
+  const poll = findOutcome(stop?.beats, "poll", pollId)
+  const option = poll?.options.find((o) => o.id === winner)
+  if (poll && option && stop && target.kind === "event") {
+    const total = event.votes?.reduce((sum, n) => sum + n, 0) ?? 0
+    cur = {
+      ...cur,
+      log: [
+        ...cur.log,
+        {
+          kind: "choice",
+          eventId: target.id,
+          question: poll.question,
+          winner,
+          label: option.label,
+          ...(event.votes ? { votes: event.votes } : {}),
+          defaulted: event.defaulted,
+        },
+      ],
+      effects: [
+        ...cur.effects,
+        {
+          type: "sign",
+          variant: "info",
+          icon: stop.icon,
+          title: poll.question,
+          body:
+            total === 0
+              ? `No votes. ${option.label}.`
+              : event.defaulted
+                ? `Tied. ${option.label}.`
+                : `The room voted ${option.label}.`,
+        },
+      ],
     }
-    const pendingPoll =
-      !!beat.when &&
-      conditionChoses(beat.when).some(({ chose }) => run.decisions?.[chose] === undefined)
-    const pendingSolve =
-      !!beat.when &&
-      conditionReadsSolved(beat.when) &&
-      conditionSolved(beat.when).some(({ solved }) => run.challenges?.[solved]?.phase !== "solved")
-    if (pendingPoll || pendingSolve) stillWaiting.push(index)
   }
-  const nextRun: BeatRun = {
-    ...run,
-    armed: [...run.armed, ...newlyArmed],
-    ...(stillWaiting.length > 0 ? { waiting: stillWaiting } : { waiting: undefined }),
+  if (option?.narrative?.trim()) {
+    cur = {
+      ...cur,
+      effects: [...cur.effects, { type: "narrate", body: option.narrative.trim() }],
+    }
   }
-  const dueNow = newlyArmed.filter((index) => {
-    const at = beats?.[index]?.at
-    return typeof at === "number" && ctx.now >= nextRun.startedAt + at * 60_000
-  })
-  let cur: FlowAcc = { ...acc, next: patchRun(acc.next, target, nextRun) }
-  for (const index of dueNow) {
-    const delivered = deliverBeat(cur, ctx, target, index)
-    if (delivered) cur = delivered
+  if (option?.outcomes?.length) {
+    cur = emit(cur, { type: "APPLY_OUTCOMES", outcomes: option.outcomes, source: target })
   }
-  return cur
+  cur = armUnblockedBeats(cur, ctx, target)
+  return target.kind === "event" ? settleIncident(cur, ctx) : cur
 }
 
-/** CHALLENGE_OPEN: add the hold and record the challenge on the beat run (ADR 0274). */
-export const challengeOpenHandler: FlowHandler = (acc, event, ctx) => {
-  if (event.type !== "CHALLENGE_OPEN") return acc
-  if (acc.next.status !== "driving") return acc
-  const target = beatRunTargetOf(event.by)
-  if (!target || target.kind !== "site") return acc
-  if (acc.next.sites[target.id]?.phase !== "parked") return acc
-  let state = acc.next
-  let run = findRun(state, target)
-  if (!run) {
-    run = { target, startedAt: ctx.now, armed: [], fired: [] }
-    state = { ...state, beatRuns: [...state.beatRuns, run] }
+/** Challenge log fields that say whose it is. */
+function challengeEntry(
+  state: TripState,
+  ctx: TransitionContext,
+  target: BeatRunTarget,
+  challengeId: string,
+  phase: Extract<TripLogEvent, { kind: "challenge" }>["phase"],
+  extra: { via?: string; by?: string } = {},
+): TripLogEvent {
+  const stop = target.kind === "event" ? findStop(state, ctx.source, target) : undefined
+  return {
+    kind: "challenge",
+    challengeId,
+    ...(target.kind === "site" ? { siteId: target.id } : { eventId: target.id }),
+    ...(stop ? { name: stop.name, icon: stop.icon } : {}),
+    phase,
+    ...extra,
   }
-  if (run.challenges?.[event.challenge.id]) return acc
-  const runtime: ChallengeRuntime = { phase: "open", openedAt: ctx.now }
-  state = patchRun(state, target, {
-    challenges: { ...run.challenges, [event.challenge.id]: runtime },
-  })
-  const until =
-    event.challenge.holdUntilMinutes !== undefined
-      ? ctx.now + event.challenge.holdUntilMinutes * 60_000
+}
+
+/** "Doug read Defensive Driving, so the jam isn't quite so slow." */
+export function gearCreditLine(state: TripState, bookShortId: string | undefined): string {
+  const book = bookShortId ? tripBook(bookShortId) : undefined
+  const level = book ? vanKnowledge(state)[book.series] : undefined
+  if (!book || !level) return ""
+  return bookCreditLine(bookAt(book.series, level) ?? book, readersAt(state, book.series, level))
+}
+
+function itemNames(shortIds: readonly string[]): string {
+  return shortIds.map((id) => vanConsumable(id)?.name ?? id).join(" or ")
+}
+
+/** Which items can help, as the road sign says it. */
+function gearHint(challenge: StoryChallengeOutcome, crawls: boolean): string {
+  const items = gearSolvingOnUse(challenge)
+  if (items.length === 0) return ""
+  const teaser = crawls ? items.map((id) => vanConsumable(id)?.hint).find(Boolean) : undefined
+  return teaser ?? `Got a ${itemNames(items)}? Use it from the Van tab.`
+}
+
+/** A challenge's `onSolve` or `onExpire`: its line, then its outcomes. */
+function applyResult(
+  acc: FlowAcc,
+  ctx: TransitionContext,
+  target: BeatRunTarget,
+  result: ChallengeResult | undefined,
+  emit: Parameters<FlowHandler>[3],
+): FlowAcc {
+  if (!result) return acc
+  const { outcomes, ...copy } = result
+  const line = beatNarrate(
+    { at: "arrival", ...copy },
+    findStop(acc.next, ctx.source, target)?.icon,
+    ctx.map.characters,
+  )
+  const cur = line ? { ...acc, effects: [...acc.effects, line] } : acc
+  return outcomes?.length ? emit(cur, { type: "APPLY_OUTCOMES", outcomes, source: target }) : cur
+}
+
+/** Take an open challenge's hold or crawl off the van and record how it ended. */
+function closeChallenge(
+  state: TripState,
+  target: BeatRunTarget,
+  id: string,
+  patch: Partial<ChallengeRuntime>,
+): TripState {
+  const key = challengeKey(target, id)
+  const challenges = findRun(state, target)?.challenges ?? {}
+  const current = challenges[id]
+  if (!current) return state
+  return {
+    ...patchRun(state, target, { challenges: { ...challenges, [id]: { ...current, ...patch } } }),
+    blockers: state.blockers.filter((b) => b.id !== key),
+    speedFactors: state.speedFactors.filter((f) => f.id !== key),
+  }
+}
+
+/** The stop goes on once a challenge closed: an event moves to its next step, a site may leave. */
+function challengeClosed(
+  acc: FlowAcc,
+  ctx: TransitionContext,
+  target: BeatRunTarget,
+  usedItem = false,
+): FlowAcc {
+  const { incident, sites, blockers } = acc.next
+  if (target.kind === "event" || incident?.atSiteId === target.id) {
+    return settleIncident(acc, ctx, usedItem ? { quiet: "sign" } : {})
+  }
+  if (
+    sites[target.id]?.phase !== "parked" ||
+    blockers.some((b) => b.kind === "parked" && b.siteId === target.id) ||
+    openChallenges(acc.next, target).length > 0
+  ) {
+    return acc
+  }
+  const left = endParkedStay(acc.next, ctx, target.id)
+  return left ? absorb(acc, left) : acc
+}
+
+/**
+ * CHALLENGE_OPEN: record the challenge on the beat run and stop the van, or
+ * slow it when an event's challenge has a `pace` (ADR 0274, 0295). A fitted
+ * part it lists solves it on the spot.
+ */
+export const challengeOpenHandler: FlowHandler = (acc, event, ctx, emit) => {
+  if (event.type !== "CHALLENGE_OPEN" || acc.next.status !== "driving") return acc
+  const { challenge } = event
+  const target = beatRunTargetOf(event.by)
+  if (!target) return acc
+  if (target.kind === "site" && acc.next.sites[target.id]?.phase !== "parked") return acc
+  // An event's run ends with it, so its departure beats can't open anything.
+  if (target.kind === "event" && !findRun(acc.next, target)) return acc
+  const ready = ensureRun(acc.next, target, ctx.now)
+  if (findRun(ready, target)!.challenges?.[challenge.id]) return acc
+  const open = (state: TripState, runtime: ChallengeRuntime) =>
+    patchRun(state, target, {
+      challenges: { ...findRun(state, target)?.challenges, [challenge.id]: runtime },
+    })
+  const stop = findStop(ready, ctx.source, target)
+
+  const part = fittedPartFor(challenge, gearPartIds(ready, ctx.now))
+  if (part) {
+    const copy = part.fittedCopy ?? {
+      title: `${part.name} to the rescue`,
+      body: `${stop?.name ?? "Trouble"}? Not with the ${part.name}.`,
+    }
+    const solved: FlowAcc = {
+      next: open(ready, { phase: "solved", openedAt: ctx.now, via: part.shortId, by: "van" }),
+      log: [
+        ...acc.log,
+        target.kind === "event" && stop
+          ? {
+              kind: "incident",
+              incident: target.id,
+              name: stop.name,
+              icon: stop.icon,
+              source: acc.next.incident?.source ?? "scripted",
+              step: "immune",
+              partId: part.shortId,
+            }
+          : challengeEntry(ready, ctx, target, challenge.id, "solved", { via: part.shortId }),
+      ],
+      effects: [...acc.effects, { type: "sign", variant: "success", icon: part.emoji, ...copy }],
+    }
+    // No settling here: the rest of this outcome list still has to apply.
+    return armUnblockedBeats(applyResult(solved, ctx, target, challenge.onSolve, emit), ctx, target)
+  }
+
+  let cur: FlowAcc = { ...acc, next: ready }
+  if (target.kind === "event") cur = claimSlot(cur, ctx, target.id)
+  const crawl =
+    target.kind === "event" && challenge.pace !== undefined
+      ? challengeCrawl(challenge, {
+          parts: gearPartIds(cur.next, ctx.now),
+          knowledge: vanKnowledge(cur.next),
+        })
       : undefined
-  const effects = [...acc.effects]
-  if (event.challenge.prompt) {
+  const endsAt =
+    challenge.holdUntilMinutes !== undefined
+      ? ctx.now + Math.round(challenge.holdUntilMinutes * 60_000 * (crawl?.durationScale ?? 1))
+      : undefined
+  const key = challengeKey(target, challenge.id)
+  const opened = open(cur.next, {
+    phase: "open",
+    openedAt: ctx.now,
+    ...(endsAt !== undefined ? { endsAt } : {}),
+    ...(crawl ? { crawls: true } : {}),
+  })
+  cur = {
+    ...cur,
+    next: crawl
+      ? {
+          ...opened,
+          speedFactors: [
+            ...opened.speedFactors,
+            {
+              id: key,
+              factor: crawl.factor,
+              ...(endsAt !== undefined ? { until: endsAt } : {}),
+              source: target.id,
+              label: stop?.name ?? target.id,
+            },
+          ],
+        }
+      : {
+          ...opened,
+          blockers: [
+            ...opened.blockers,
+            {
+              id: key,
+              kind: "challenge",
+              since: ctx.now,
+              challengeId: challenge.id,
+              ...(target.kind === "site" ? { siteId: target.id } : { eventId: target.id }),
+            },
+          ],
+        },
+    log: [...cur.log, challengeEntry(opened, ctx, target, challenge.id, "opened")],
+  }
+  const hint = gearHint(challenge, crawl !== undefined)
+  if (target.kind === "event") {
+    cur = tellEvent(cur, target.id, stop, gearCreditLine(cur.next, crawl?.credit))
+    // A prompt has its own sign, which carries the hint.
+    if (!challenge.prompt) cur = tellEvent(cur, target.id, stop, hint)
+  }
+  const effects: TripEffect[] = []
+  if (challenge.prompt) {
+    const answers = challenge.resolutions?.some((r) => r.kind === "answer")
+    const body = [answers ? "Answer in chat." : "", hint].filter(Boolean).join(" ")
     effects.push({
       type: "sign",
       variant: "info",
-      title: event.challenge.prompt,
-      body: "Answer in chat.",
+      ...(target.kind === "event" && stop ? { icon: stop.icon } : {}),
+      title: challenge.prompt,
+      ...(body ? { body } : {}),
     })
   }
-  return {
-    ...acc,
-    next: {
-      ...state,
-      blockers: [
-        ...state.blockers,
-        {
-          id: `challenge:${target.id}:${event.challenge.id}`,
-          kind: "challenge",
-          since: ctx.now,
-          siteId: target.id,
-          challengeId: event.challenge.id,
-          ...(until !== undefined ? { until } : {}),
-        },
-      ],
-    },
-    effects,
-    log: [
-      ...acc.log,
-      { kind: "challenge", challengeId: event.challenge.id, siteId: target.id, phase: "opened" },
-    ],
+  const usable = gearSolvingOnUse(challenge)
+  if (usable.length > 0 && !crawl) {
+    const within =
+      endsAt !== undefined ? ` in the next ${Math.round((endsAt - ctx.now) / 1000)}s` : ""
+    effects.push({
+      type: "nudge-holders",
+      itemIds: usable.map(roadTripItemId),
+      message: `${stop?.icon ?? "🚐"} ${stop?.name ?? "Trouble"}! You have a ${itemNames(usable)}: use it from the Van tab${within}.`,
+    })
   }
+  return { ...cur, effects: [...cur.effects, ...effects] }
 }
 
-/** CHALLENGE_SOLVED: first solve wins; deliver onSolve; leave if the park already ended. */
+/** CHALLENGE_SOLVED: first solve wins; deliver onSolve; then the stop goes on. */
 export const challengeSolvedHandler: FlowHandler = (acc, event, ctx, emit) => {
   if (event.type !== "CHALLENGE_SOLVED") return acc
-  const run = findRun(acc.next, event.target)
-  const current = run?.challenges?.[event.id]
-  if (!run || !current || current.phase !== "open") return acc
-  const challenges = {
-    ...run.challenges,
-    [event.id]: { ...current, phase: "solved" as const, via: event.via, by: event.by },
-  }
+  const { target, id, via, by } = event
+  if (findRun(acc.next, target)?.challenges?.[id]?.phase !== "open") return acc
+  const stop = findStop(acc.next, ctx.source, target)
+  const authored = findOutcome(stop?.beats, "challenge", id)
+  const item = event.itemUserName !== undefined ? vanConsumable(via) : undefined
   let cur: FlowAcc = {
-    ...acc,
-    next: {
-      ...patchRun(acc.next, event.target, { challenges }),
-      blockers: acc.next.blockers.filter(
-        (b) => !(b.kind === "challenge" && b.challengeId === event.id),
+    next: closeChallenge(acc.next, target, id, { phase: "solved", via, by }),
+    log: [...acc.log, challengeEntry(acc.next, ctx, target, id, "solved", { via, by })],
+    effects: acc.effects,
+  }
+  if (item) {
+    const incident = acc.next.incident
+    if (target.kind === "event" && stop) {
+      cur.log = [
+        ...cur.log,
+        {
+          kind: "incident",
+          incident: target.id,
+          name: stop.name,
+          icon: stop.icon,
+          source: incident?.source ?? "scripted",
+          step: "resolved",
+          resolvedBy: { userId: by, name: event.itemUserName!, itemId: roadTripItemId(via) },
+        },
+      ]
+    }
+    cur.effects = [
+      ...cur.effects,
+      {
+        type: "sign",
+        variant: "success",
+        icon: item.emoji,
+        title: `${event.itemUserName} ${item.resolvedCopy.title}`,
+        body: item.resolvedCopy.body,
+      },
+    ]
+  }
+  const before = cur.effects.length
+  cur = applyResult(cur, ctx, target, authored?.onSolve, emit)
+  // Attribute enqueue to the solver when a listener solved it.
+  if (by !== "host") {
+    cur = {
+      ...cur,
+      effects: cur.effects.map((effect, i) =>
+        i >= before && effect.type === "enqueue" && effect.addedBy === undefined
+          ? { ...effect, addedBy: by }
+          : effect,
       ),
-    },
-    log: [
-      ...acc.log,
-      {
-        kind: "challenge",
-        challengeId: event.id,
-        siteId: event.target.kind === "site" ? event.target.id : undefined,
-        phase: "solved",
-        via: event.via,
-        by: event.by,
-      },
-    ],
-  }
-  const authored = findChallenge(beatsFor(ctx, event.target), event.id)
-  const site = event.target.kind === "site" ? findSite(ctx.map, event.target.id) : undefined
-  if (authored?.onSolve) {
-    const line = beatNarrate(
-      {
-        at: "arrival",
-        ...(authored.onSolve.narrative ? { narrative: authored.onSolve.narrative } : {}),
-        ...(authored.onSolve.narrativeVariant
-          ? { narrativeVariant: authored.onSolve.narrativeVariant }
-          : {}),
-        ...(authored.onSolve.speaker ? { speaker: authored.onSolve.speaker } : {}),
-      },
-      site?.icon,
-      ctx.map.characters,
-    )
-    if (line) cur = { ...cur, effects: [...cur.effects, line] }
-    if (authored.onSolve.outcomes?.length) {
-      cur = emit(cur, {
-        type: "APPLY_OUTCOMES",
-        outcomes: authored.onSolve.outcomes,
-        source: event.target,
-      })
-      // Attribute enqueue to the solver when a listener solved it.
-      if (event.by !== "host") {
-        cur = {
-          ...cur,
-          effects: cur.effects.map((effect) =>
-            effect.type === "enqueue" && effect.addedBy === undefined
-              ? { ...effect, addedBy: event.by }
-              : effect,
-          ),
-        }
-      }
     }
   }
-  cur = armSolvedBeats(cur, ctx, event.target)
-  if (
-    event.target.kind === "site" &&
-    cur.next.sites[event.target.id]?.phase === "parked" &&
-    !cur.next.blockers.some((b) => b.kind === "parked" && b.siteId === event.target.id) &&
-    !siteHasOpenChallenge(cur.next, event.target.id)
-  ) {
-    const left = endParkedStay(cur.next, ctx, event.target.id)
-    if (left) {
-      cur = {
-        next: left.next,
-        log: [...cur.log, ...(left.log ?? [])],
-        effects: [...cur.effects, ...(left.effects ?? [])],
-      }
-    }
-  }
-  return cur
+  return challengeClosed(armUnblockedBeats(cur, ctx, target), ctx, target, item !== undefined)
 }
 
-/** CHALLENGE_ABANDONED: clear holds; Leave now then finishPark. Departure beats see not-solved. */
+/** CHALLENGE_EXPIRED: its time limit passed; deliver onExpire; then the stop goes on (ADR 0295). */
+export const challengeExpiredHandler: FlowHandler = (acc, event, ctx, emit) => {
+  if (event.type !== "CHALLENGE_EXPIRED") return acc
+  const { target, id } = event
+  if (findRun(acc.next, target)?.challenges?.[id]?.phase !== "open") return acc
+  const authored = findOutcome(findStop(acc.next, ctx.source, target)?.beats, "challenge", id)
+  const closed: FlowAcc = {
+    ...acc,
+    next: closeChallenge(acc.next, target, id, { phase: "expired" }),
+    log: [...acc.log, challengeEntry(acc.next, ctx, target, id, "expired")],
+  }
+  const applied = applyResult(closed, ctx, target, authored?.onExpire, emit)
+  return challengeClosed(armUnblockedBeats(applied, ctx, target), ctx, target)
+}
+
+/**
+ * CHALLENGE_ABANDONED: drop every open challenge on the stop without its
+ * payoff. Whoever sends it ends the stop. Departure beats see not-solved.
+ */
 export const challengeAbandonedHandler: FlowHandler = (acc, event, ctx) => {
   if (event.type !== "CHALLENGE_ABANDONED") return acc
-  const siteId =
-    event.siteId ??
-    Object.entries(acc.next.sites).find(([, runtime]) => runtime.phase === "parked")?.[0]
-  if (!siteId) return acc
-  const target: BeatRunTarget = { kind: "site", id: siteId }
-  const run = findRun(acc.next, target)
-  const openIds = Object.entries(run?.challenges ?? {})
-    .filter(([, challenge]) => challenge.phase === "open")
-    .map(([id]) => id)
-  if (openIds.length === 0 && !siteHasOpenChallenge(acc.next, siteId)) return acc
-  const challenges = { ...run?.challenges }
-  for (const id of openIds) {
-    const current = challenges[id]
-    if (current) challenges[id] = { ...current, phase: "abandoned", via: "abandoned" }
-  }
-  return {
-    ...acc,
-    next: {
-      ...(run ? patchRun(acc.next, target, { challenges }) : acc.next),
-      blockers: acc.next.blockers.filter((b) => !(b.kind === "challenge" && b.siteId === siteId)),
-    },
-    log: [
-      ...acc.log,
-      ...openIds.map((id) => ({
-        kind: "challenge" as const,
-        challengeId: id,
-        siteId,
-        phase: "abandoned" as const,
-      })),
-    ],
-  }
+  return openChallenges(acc.next, event.target).reduce<FlowAcc>(
+    (cur, { target, id }) => ({
+      ...cur,
+      next: closeChallenge(cur.next, target, id, { phase: "abandoned", via: "abandoned" }),
+      log: [...cur.log, challengeEntry(cur.next, ctx, target, id, "abandoned")],
+    }),
+    acc,
+  )
 }
 
 /** ENQUEUE_TRACK: queue write happens after the CAS. */

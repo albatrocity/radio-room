@@ -15,25 +15,20 @@ export const COALESCE_MS = 1000
 export const HISTORY_CAP = 100
 
 /** Collections on the draft that are keyed by `id`. */
-const ENTITY_COLLECTIONS = [
-  "sites",
-  "events",
-  "routes",
-  "layers",
-  "maps",
-  "keyItems",
-] as const
+const ENTITY_COLLECTIONS = ["stops", "routes", "layers", "maps", "keyItems"] as const
 
 /** Nested arrays whose length change is a structural edit (never coalesces). */
 const NESTED_LIST_KEYS = new Set([
   "beats",
   "outcomes",
   "offers",
-  "choices",
-  "steps",
-  "cases",
+  "options",
+  "gear",
   "narrativeSounds",
 ])
+
+/** Objects that hold nested lists. */
+const NESTED_OBJECT_KEYS = ["shop", "onSolve", "onExpire"] as const
 
 export type TripMapHistoryState = {
   past: TripMapInput[]
@@ -77,9 +72,10 @@ function nestedListLengthChanged(prev: unknown, next: unknown): boolean {
       }
     }
   }
-  // shop.offers lives under shop
-  if (isRecord(prev.shop) || isRecord(next.shop)) {
-    if (nestedListLengthChanged(prev.shop ?? {}, next.shop ?? {})) return true
+  // shop.offers, onSolve.outcomes, and onExpire.outcomes each live one object down
+  for (const key of NESTED_OBJECT_KEYS) {
+    if (!isRecord(prev[key]) && !isRecord(next[key])) continue
+    if (nestedListLengthChanged(prev[key] ?? {}, next[key] ?? {})) return true
   }
   return false
 }
@@ -249,10 +245,8 @@ export type TripMapHistoryApi = {
 
 /** Session undo/redo for the trip map draft. */
 export function useTripMapHistory(initial: TripMapInput | (() => TripMapInput)): TripMapHistoryApi {
-  const [state, dispatch] = useReducer(
-    historyReducer,
-    undefined,
-    () => createHistory(typeof initial === "function" ? initial() : initial),
+  const [state, dispatch] = useReducer(historyReducer, undefined, () =>
+    createHistory(typeof initial === "function" ? initial() : initial),
   )
 
   // Stable identity (ADR 0250: card callbacks close over setDraft).

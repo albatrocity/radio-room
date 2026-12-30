@@ -1,10 +1,19 @@
 import { conditionKeys, describeCondition } from "./conditions"
 import { fuelPlan, parkPlan } from "./derive"
 import { enumeratePaths, forkParent, pathLabel, rejoinRoute, routeLength, siteRoute } from "./paths"
-import type { JunctionDecision, TripCondition, TripMap, TripOutcome } from "./schema"
+import type {
+  JunctionDecision,
+  StoryBeat,
+  TripCondition,
+  TripMap,
+  TripOutcome,
+  TripStop,
+} from "./schema"
+import { beatOutcomes, mapEvents, mapSites, stopPath } from "./stops"
 import { tripKeyItemDefinitionId } from "./tripKeyItems"
 import { tripMapItemShortId } from "./tripMaps"
 import { roadTripItemId } from "./van"
+
 /**
  * How a trip map flows, for authors (ADR 0222): the road network, which
  * layers exist and what unlocks them, what diverts to each route, and every
@@ -18,6 +27,10 @@ export type OutcomeSourceRef = {
   path: string
   /** "Welcome Center", "Road closed (Detour)". */
   name: string
+  stop: TripStop
+  beat: StoryBeat
+  /** Authored inside another outcome (`onSolve`, `onExpire`, a poll option). */
+  nested: boolean
   /** The source's route and route mile, when it has one (sites and mile events). */
   route?: string
   mile?: number
@@ -44,40 +57,31 @@ export function conditionSources(map: TripMap): ConditionSourceRef[] {
   for (const { outcome, path, name } of outcomeSources(map)) {
     if (outcome.when) out.push({ condition: outcome.when, path: `${path}.when`, name })
   }
-  map.sites.forEach((site, index) => {
-    ;(site.beats ?? []).forEach((beat, b) => {
+  for (const stop of map.stops) {
+    const at = stopPath(map, stop)
+    if (stop.kind === "event" && stop.when) {
+      out.push({ condition: stop.when, path: `${at}.when`, name: stop.name })
+    }
+    ;(stop.beats ?? []).forEach((beat, b) => {
       if (beat.when) {
         out.push({
           condition: beat.when,
-          path: `sites.${index}.beats.${b}.when`,
-          name: `${site.name}, ${beatAtLabel(beat.at)}`,
+          path: `${at}.beats.${b}.when`,
+          name: `${stop.name}, ${beatAtLabel(beat.at)}`,
         })
       }
     })
-    ;(site.shop?.offers ?? []).forEach((offer, i) => {
+    if (stop.kind !== "site") continue
+    ;(stop.shop?.offers ?? []).forEach((offer, i) => {
       if (offer.when) {
         out.push({
           condition: offer.when,
-          path: `sites.${index}.shop.offers.${i}.when`,
-          name: `${site.name} shop`,
+          path: `${at}.shop.offers.${i}.when`,
+          name: `${stop.name} shop`,
         })
       }
     })
-  })
-  ;(map.events ?? []).forEach((event, index) => {
-    if (event.when) {
-      out.push({ condition: event.when, path: `events.${index}.when`, name: event.name })
-    }
-    ;(event.beats ?? []).forEach((beat, b) => {
-      if (beat.when) {
-        out.push({
-          condition: beat.when,
-          path: `events.${index}.beats.${b}.when`,
-          name: `${event.name}, ${beatAtLabel(beat.at)}`,
-        })
-      }
-    })
-  })
+  }
   return out
 }
 
@@ -101,67 +105,20 @@ export function splitConditionalName(text: string): { name: string; condition?: 
 
 /** Every outcome in the map, with where it's authored. */
 export function outcomeSources(map: TripMap): OutcomeSourceRef[] {
-  const out: OutcomeSourceRef[] = []
-  map.sites.forEach((site, index) => {
-    ;(site.beats ?? []).forEach((beat, b) => {
-      ;(beat.outcomes ?? []).forEach((outcome, i) => {
-        const path = `sites.${index}.beats.${b}.outcomes.${i}`
-        const name = beat.at === "arrival" ? site.name : `${site.name}, ${beatAtLabel(beat.at)}`
-        out.push({
-          outcome,
-          path,
-          name,
-          route: siteRoute(site),
-          mile: site.mile,
-        })
-        if (outcome.kind === "challenge") {
-          ;(outcome.onSolve?.outcomes ?? []).forEach((nested, n) =>
-            out.push({
-              outcome: nested,
-              path: `${path}.onSolve.outcomes.${n}`,
-              name: `${name} (on solve)`,
-              route: siteRoute(site),
-              mile: site.mile,
-            }),
-          )
-        }
-      })
-    })
-  })
-  ;(map.events ?? []).forEach((event, index) => {
-    const at = event.mile !== undefined ? { route: siteRoute(event), mile: event.mile } : {}
-    ;(event.beats ?? []).forEach((beat, b) => {
-      ;(beat.outcomes ?? []).forEach((outcome, i) => {
-        const path = `events.${index}.beats.${b}.outcomes.${i}`
-        const name = beat.at === "arrival" ? event.name : `${event.name}, ${beatAtLabel(beat.at)}`
-        out.push({ outcome, path, name, ...at })
-        if (outcome.kind === "challenge") {
-          ;(outcome.onSolve?.outcomes ?? []).forEach((nested, n) =>
-            out.push({
-              outcome: nested,
-              path: `${path}.onSolve.outcomes.${n}`,
-              name: `${name} (on solve)`,
-              ...at,
-            }),
-          )
-        }
-      })
-    })
-    ;(event.resolution ?? []).forEach((entry, r) => {
-      if (entry.kind !== "choice") return
-      entry.options.forEach((option, o) =>
-        option.outcomes.forEach((outcome, i) =>
-          out.push({
-            outcome,
-            path: `events.${index}.resolution.${r}.options.${o}.outcomes.${i}`,
-            name: `${event.name} (${option.label})`,
-            ...at,
-          }),
-        ),
-      )
-    })
-  })
-  return out
+  return map.stops.flatMap((stop) =>
+    beatOutcomes(stop.beats).map(({ outcome, path, beat, within }) => {
+      const name = beat.at === "arrival" ? stop.name : `${stop.name}, ${beatAtLabel(beat.at)}`
+      return {
+        outcome,
+        path: `${stopPath(map, stop)}.${path}`,
+        name: [name, ...within.map((label) => `(${label})`)].join(" "),
+        stop,
+        beat,
+        nested: within.length > 0,
+        ...(stop.mile !== undefined ? { route: siteRoute(stop), mile: stop.mile } : {}),
+      }
+    }),
+  )
 }
 
 export type TripFlowRoute = {
@@ -229,11 +186,14 @@ export type TripFlowKeyItem = {
   readBy: string[]
 }
 
-/** A stop challenge that holds the van (ADR 0274). */
+/** A challenge that holds or slows the van (ADR 0274, 0295). */
 export type TripFlowChallenge = {
   id: string
-  site: string
+  /** The site or event that opens it. */
+  stop: string
   prompt?: string
+  /** The van crawls instead of stopping. */
+  crawls?: true
 }
 
 export type TripFlowOutline = {
@@ -279,8 +239,12 @@ export function describeTripFlow(map: TripMap): TripFlowOutline {
       .filter((s) => s.outcome.kind === "lock" && s.outcome.layer === layer.id)
       .map((s) => conditionalName(map, s)),
     maps: (layer.maps ?? []).map((id) => map.maps?.find((m) => m.id === id)?.name ?? id),
-    sites: map.sites.filter((s) => s.layer === layer.id).map((s) => s.name),
-    events: (map.events ?? []).filter((e) => e.layer === layer.id).map((e) => e.name),
+    sites: mapSites(map)
+      .filter((s) => s.layer === layer.id)
+      .map((s) => s.name),
+    events: mapEvents(map)
+      .filter((e) => e.layer === layer.id)
+      .map((e) => e.name),
     forks: (map.routes ?? []).filter((r) => r.layer === layer.id).map((r) => r.name),
   }))
   const { paths, capped } = enumeratePaths(map)
@@ -294,30 +258,27 @@ export function describeTripFlow(map: TripMap): TripFlowOutline {
         name: item.name,
         icon: item.icon,
         layers: (map.layers ?? []).filter((l) => l.maps?.includes(item.id)).map((l) => l.name),
-        soldAt: map.sites
+        soldAt: mapSites(map)
           .filter((s) => s.shop?.offers?.some((o) => o.definitionId === definitionId))
           .map((s) => s.name),
       }
     }),
     keyItems: describeKeyItems(map, sources),
-    challenges: map.sites.flatMap((site) =>
-      (site.beats ?? []).flatMap((beat) =>
-        (beat.outcomes ?? []).flatMap((outcome) =>
-          outcome.kind === "challenge"
-            ? [
-                {
-                  id: outcome.id,
-                  site: site.name,
-                  ...(outcome.prompt ? { prompt: outcome.prompt } : {}),
-                },
-              ]
-            : [],
-        ),
-      ),
+    challenges: sources.flatMap(({ outcome, stop }) =>
+      outcome.kind === "challenge"
+        ? [
+            {
+              id: outcome.id,
+              stop: stop.name,
+              ...(outcome.prompt ? { prompt: outcome.prompt } : {}),
+              ...(outcome.pace !== undefined ? { crawls: true as const } : {}),
+            },
+          ]
+        : [],
     ),
     capped,
     paths: paths.map(({ decisions, path }) => {
-      const destination = path.map.sites.find((s) => s.role === "destination")
+      const destination = mapSites(path.map).find((s) => s.role === "destination")
       return {
         label: pathLabel(map, path),
         decisions,
@@ -346,7 +307,7 @@ function describeKeyItems(map: TripMap, sources: OutcomeSourceRef[]): TripFlowKe
       takenBy: sources
         .filter((s) => s.outcome.kind === "take-key" && s.outcome.key === key.id)
         .map((s) => conditionalName(map, s)),
-      soldAt: map.sites
+      soldAt: mapSites(map)
         .filter((s) => s.shop?.offers?.some((o) => o.definitionId === definitionId))
         .map((s) => s.name),
       readBy: unique(
@@ -355,4 +316,3 @@ function describeKeyItems(map: TripMap, sources: OutcomeSourceRef[]): TripFlowKe
     }
   })
 }
-

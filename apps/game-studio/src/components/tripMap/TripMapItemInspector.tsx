@@ -1,6 +1,6 @@
 import { Button, Field, HStack, SimpleGrid, Stack, Text } from "@chakra-ui/react"
 import { DraftInput } from "./DraftField"
-import { roadTripItemId, tripMapItemShortId, type TripMapInput } from "@repo/road-trip-map"
+import { mapSites, roadTripItemId, tripMapItemShortId, type TripMapInput } from "@repo/road-trip-map"
 import type { TripMapItemDraft } from "../../tripMap/branchesDraft"
 
 type Props = {
@@ -18,7 +18,7 @@ function list(names: string[], none: string): string {
 export function TripMapItemInspector({ item, draft, onChange, onRemove }: Props) {
   const definitionId = roadTripItemId(tripMapItemShortId(item.id))
   const layers = (draft.layers ?? []).filter((layer) => layer.maps?.includes(item.id))
-  const sellers = draft.sites.filter((site) =>
+  const sellers = mapSites(draft).filter((site) =>
     site.shop?.offers?.some((offer) => offer.definitionId === definitionId),
   )
   return (

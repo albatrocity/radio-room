@@ -136,7 +136,7 @@ export function TripOutline({
 
   useLayoutEffect(() => {
     refreshAnchors()
-  }, [refreshAnchors, draft.sites.length, draft.events?.length, selection, focusedRoute])
+  }, [refreshAnchors, draft.stops.length, selection, focusedRoute])
 
   useEffect(() => {
     const board = rootRef.current?.querySelector<HTMLElement>(".tb-board")

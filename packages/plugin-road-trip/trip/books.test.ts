@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { SAMPLE_TRIP_MAP, type TripMapInput } from "@repo/road-trip-map"
+import { mapSites, SAMPLE_TRIP_MAP, type TripMapInput } from "@repo/road-trip-map"
 import { readBook } from "./books"
 import { installPart, triggerIncident } from "./incidents"
 import { MIN, T0, TripSim } from "./testSim"
@@ -18,8 +18,10 @@ function incidentTrip(): TripSim {
 /** No gas stations, so the tank runs low and then dry. */
 function dryTrip(): TripSim {
   const map: TripMapInput = structuredClone(SAMPLE_TRIP_MAP)
-  map.sites = map.sites.filter((site) => !site.services?.gas && !site.services?.mechanic)
-  delete map.events
+  map.stops = map.stops.filter(
+    (site) => site.kind !== "site" || (!site.services?.gas && !site.services?.mechanic),
+  )
+  map.stops = [...mapSites(map)]
   return new TripSim(map)
 }
 

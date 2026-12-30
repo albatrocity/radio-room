@@ -7,7 +7,7 @@ import type { TripMapInput } from "./schema"
  * counter), stop at the stand, blow a tire at mile 9, pass Hank's Garage, arrive.
  */
 export const SAMPLE_TRIP_MAP: TripMapInput = {
-  schemaVersion: 1,
+  schemaVersion: 2,
   id: "sample-concert-run",
   title: "Concert Run",
   revision: 1,
@@ -20,8 +20,9 @@ export const SAMPLE_TRIP_MAP: TripMapInput = {
     skipPoll: { leadMinutes: 1.5, durationSec: 45, default: "skip" },
     funds: { mode: "automatic", windowMinutes: 3 },
   },
-  sites: [
+  stops: [
     {
+      kind: "site",
       id: "record-store",
       presetId: "record-shop",
       name: "Dusty Boots Records",
@@ -33,6 +34,7 @@ export const SAMPLE_TRIP_MAP: TripMapInput = {
       shop: { buybackRate: 0.1 },
     },
     {
+      kind: "site",
       id: "gas-n-go",
       presetId: "gas-station",
       name: "Gas 'n' Go",
@@ -47,6 +49,7 @@ export const SAMPLE_TRIP_MAP: TripMapInput = {
       },
     },
     {
+      kind: "site",
       id: "farmers-market",
       name: "Farmers Market",
       description: "A roadside stand with honey, peaches, and hand-lettered signs.",
@@ -65,16 +68,9 @@ export const SAMPLE_TRIP_MAP: TripMapInput = {
         openingMessage: "The stand is open. Grab something for the road.",
       },
     },
+    eventFromPreset("blown-tire", "flat-at-9", 9),
     {
-      id: "concert",
-      presetId: "destination-venue",
-      name: "The Concert",
-      description: "Lights, sound check, and a crowd waiting.",
-      icon: "🎸",
-      mile: 12,
-      role: "destination",
-    },
-    {
+      kind: "site",
       id: "hanks-garage",
       presetId: "mechanic",
       name: "Hank's Garage",
@@ -93,6 +89,15 @@ export const SAMPLE_TRIP_MAP: TripMapInput = {
         ],
       },
     },
+    {
+      kind: "site",
+      id: "concert",
+      presetId: "destination-venue",
+      name: "The Concert",
+      description: "Lights, sound check, and a crowd waiting.",
+      icon: "🎸",
+      mile: 12,
+      role: "destination",
+    },
   ],
-  events: [{ ...eventFromPreset("blown-tire", "flat-at-9"), mile: 9 }],
 }

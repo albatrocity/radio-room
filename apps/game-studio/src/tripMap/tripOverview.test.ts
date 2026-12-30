@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import {
+import { mapSites,
   parseTripMap,
   SAMPLE_BRANCH_MAP,
   SAMPLE_TRIP_MAP,
@@ -39,8 +39,8 @@ describe("renderTripOverviewHtml", () => {
 
   it("escapes HTML characters in authored narratives", () => {
     const raw = structuredClone(SAMPLE_BRANCH_MAP)
-    raw.sites[0]!.beats = [
-      ...(raw.sites[0]!.beats ?? []),
+    mapSites(raw)[0]!.beats = [
+      ...(mapSites(raw)[0]!.beats ?? []),
       { at: "arrival", narrative: "Watch out <script>alert(1)</script> & stay safe" },
     ]
     const map = mustParse(raw)
@@ -74,11 +74,10 @@ describe("renderTripOverviewHtml", () => {
     const raw = structuredClone(SAMPLE_TRIP_MAP)
     raw.route.driveMinutes = 180
     raw.route.baseMph = 60
-    raw.events = []
-    raw.sites = [
-      { id: "stop-a", name: "Stop A", description: "First", icon: "📍", mile: 10 },
-      { id: "stop-b", name: "Stop B", description: "Second", icon: "📍", mile: 10.5 },
-      { id: "dest", name: "Finish", description: "End", icon: "🏁", mile: 180, role: "destination" },
+    raw.stops = [
+      { kind: "site", id: "stop-a", name: "Stop A", description: "First", icon: "📍", mile: 10 },
+      { kind: "site", id: "stop-b", name: "Stop B", description: "Second", icon: "📍", mile: 10.5 },
+      { kind: "site", id: "dest", name: "Finish", description: "End", icon: "🏁", mile: 180, role: "destination" },
     ]
     const map = mustParse(raw)
     const html = renderTripOverviewHtml(map, new Map())
@@ -141,7 +140,7 @@ describe("renderTripOverviewHtml", () => {
 
   it("renders physicalMedia give-item outcomes (pick and distinct library)", () => {
     const raw = structuredClone(SAMPLE_BRANCH_MAP)
-    raw.sites[0]!.beats = [
+    mapSites(raw)[0]!.beats = [
       {
         at: "arrival",
         outcomes: [
@@ -174,7 +173,7 @@ describe("renderTripOverviewHtml", () => {
 
   it("renders apply-effect outcomes (ADR 0247)", () => {
     const raw = structuredClone(SAMPLE_BRANCH_MAP)
-    raw.sites[0]!.beats = [
+    mapSites(raw)[0]!.beats = [
       {
         at: "arrival",
         outcomes: [
@@ -189,7 +188,7 @@ describe("renderTripOverviewHtml", () => {
 
   it("renders give-coin outcomes (ADR 0255)", () => {
     const raw = structuredClone(SAMPLE_BRANCH_MAP)
-    raw.sites[0]!.beats = [
+    mapSites(raw)[0]!.beats = [
       {
         at: "arrival",
         outcomes: [{ kind: "give-coin", amount: 50, to: "everyone" }],
@@ -201,7 +200,7 @@ describe("renderTripOverviewHtml", () => {
 
   it("renders reveal outcomes (ADR 0259)", () => {
     const raw = structuredClone(SAMPLE_BRANCH_MAP)
-    raw.sites[0]!.beats = [
+    mapSites(raw)[0]!.beats = [
       {
         at: "arrival",
         outcomes: [{ kind: "reveal", site: "gas-stop" }],
@@ -213,7 +212,7 @@ describe("renderTripOverviewHtml", () => {
 
   it("renders install-part and remove-part outcomes (ADR 0260)", () => {
     const raw = structuredClone(SAMPLE_BRANCH_MAP)
-    raw.sites[0]!.beats = [
+    mapSites(raw)[0]!.beats = [
       {
         at: "arrival",
         outcomes: [
@@ -232,7 +231,7 @@ describe("renderTripOverviewHtml", () => {
   it("renders story beats as a chronological timeline with conditions and variants (ADR 0245)", () => {
     const raw = structuredClone(SAMPLE_TRIP_MAP)
     raw.keyItems = [{ id: "pass", name: "Backstage Pass" }]
-    raw.sites[0]!.beats = [
+    mapSites(raw)[0]!.beats = [
       { at: "departure", narrative: "Waving goodbye." },
       { at: 3, narrative: "Three minutes in.", narrativeVariant: "warning" },
       { at: "arrival", narrative: "Pulling in." },
@@ -272,7 +271,7 @@ describe("renderTripOverviewHtml", () => {
       },
       { id: "bard", name: "Ada", icon: "🪕" },
     ]
-    raw.sites[0]!.beats = [
+    mapSites(raw)[0]!.beats = [
       {
         at: "arrival",
         speaker: "clerk",
@@ -304,10 +303,14 @@ describe("renderTripOverviewHtml", () => {
   it("shows each event's trigger, layer, and key-item gate (ADR 0248)", () => {
     const raw = structuredClone(SAMPLE_TRIP_MAP)
     raw.keyItems = [{ id: "ticket", name: "Ticket Stub" }]
-    raw.events = [
-      ...(raw.events ?? []),
-      { id: "usher", name: "Usher", icon: "🎟️", mile: 3, when: { has: "ticket" } },
-    ]
+    raw.stops.push({
+      kind: "event",
+      id: "usher",
+      name: "Usher",
+      icon: "🎟️",
+      mile: 3,
+      when: { has: "ticket" },
+    })
     const html = renderTripOverviewHtml(mustParse(raw), new Map())
     const card = html.slice(html.indexOf('id="event-usher"'))
     expect(card).toContain('class="trigger trigger-gated"')
@@ -322,18 +325,22 @@ describe("renderTripOverviewHtml", () => {
   it("draws every key-item condition as an amber pill, never as plain text", () => {
     const raw = structuredClone(SAMPLE_BRANCH_MAP)
     raw.keyItems = [...(raw.keyItems ?? []), { id: "ticket", name: "Ticket Stub" }]
-    raw.sites[0]!.beats = [
-      ...(raw.sites[0]!.beats ?? []),
+    mapSites(raw)[0]!.beats = [
+      ...(mapSites(raw)[0]!.beats ?? []),
       { at: "departure", outcomes: [{ kind: "give-key", key: "ticket" }] },
       { at: "departure", outcomes: [{ kind: "take-key", key: "ticket", when: { has: "ticket" } }] },
     ]
-    raw.sites[0]!.shop = {
+    mapSites(raw)[0]!.shop = {
       offers: [{ definitionId: "road-trip:trip-guide", when: { has: "ticket" } }],
     }
-    raw.events = [
-      ...(raw.events ?? []),
-      { id: "usher", name: "Usher", icon: "🎟️", mile: 3, when: { has: "ticket" } },
-    ]
+    raw.stops.push({
+      kind: "event",
+      id: "usher",
+      name: "Usher",
+      icon: "🎟️",
+      mile: 3,
+      when: { has: "ticket" },
+    })
     const html = renderTripOverviewHtml(mustParse(raw), new Map())
     // Flow lists (unlocked by, given/taken by, diverted by) split "(if …)" into a pill.
     expect(html).not.toContain("(if van has")
@@ -343,5 +350,45 @@ describe("renderTripOverviewHtml", () => {
     // The event's key-gated badge and its "otherwise" message.
     expect(html).toContain('<span class="badge badge-key">🔑 Key-gated</span>')
     expect(html).toContain('<span class="cond-note">Otherwise it is skipped entirely')
+  })
+
+  it("spells out an event's challenge, its gear, and what each result does (ADR 0295)", () => {
+    const raw = structuredClone(SAMPLE_TRIP_MAP)
+    raw.stops.push({
+      kind: "event",
+      id: "cop",
+      name: "Pulled over",
+      icon: "🚓",
+      mile: 3,
+      parkMinutes: 2,
+      parkedStatus: "Sweating",
+      beats: [
+        {
+          at: "arrival",
+          outcomes: [
+            {
+              kind: "challenge",
+              id: "papers",
+              prompt: "License and registration?",
+              gear: ["cb-radio"],
+              resolutions: [{ kind: "answer", acceptedAnswers: ["glovebox"] }],
+              holdUntilMinutes: 5,
+              onSolve: { narrative: "Drive safe, folks." },
+              onExpire: { outcomes: [{ kind: "charge", purpose: "roadside", baseCost: 80 }] },
+            },
+          ],
+        },
+      ],
+    })
+    const html = renderTripOverviewHtml(mustParse(raw), new Map())
+    const card = html.slice(html.indexOf('id="event-cop"'))
+    expect(card).toContain("Stops 2 min: Sweating")
+    expect(card).toContain("License and registration?")
+    expect(card).toContain("Answers: glovebox")
+    expect(card).toContain('data-item-id="road-trip:cb-radio"')
+    expect(card).toContain("Time limit: 5 min")
+    expect(card).toContain("Drive safe, folks.")
+    expect(card).toContain("If time runs out")
+    expect(card).toContain("Room pays (Roadside service): 80 coins")
   })
 })

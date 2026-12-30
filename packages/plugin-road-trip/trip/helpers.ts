@@ -6,6 +6,7 @@ import type {
   SiteNarrativeSoundTrigger,
   StoryBeat,
   TripCharacter,
+  TripEvent,
   TripMap,
   TripNarrativeSoundTrigger,
   TripSite,
@@ -20,10 +21,14 @@ import {
   formatShare,
   resolveSiteSettings,
   siteShopRequest,
+  builtInEvent,
+  isIncidentPresetId,
+  mapEvents,
+  mapSites,
   sortedSites,
 } from "@repo/road-trip-map"
 import type { VoteTarget } from "./flow/events"
-import type { SiteRuntime, TripFund, TripLogEvent, TripState } from "./state"
+import type { BeatRunTarget, SiteRuntime, TripFund, TripLogEvent, TripState } from "./state"
 
 /**
  * Types and helpers shared by the pure transition modules (`transitions`,
@@ -172,10 +177,10 @@ export function fundHoldMs(
  */
 export function fundPoolTitle(
   fund: Pick<TripFund, "purpose" | "siteId" | "provider">,
-  map: { sites: readonly { id: string; name?: string }[] },
+  map: Pick<TripMap, "stops">,
 ): string {
   if (fund.purpose === "gas") {
-    const site = map.sites.find((entry) => entry.id === fund.siteId)
+    const site = mapSites(map).find((entry) => entry.id === fund.siteId)
     return `Gas at ${site?.name ?? "the station"}`
   }
   return `${FUND_PURPOSE_LABELS[fund.purpose]} · ${fund.provider ?? "the mechanic"}`
@@ -188,7 +193,28 @@ export const LEVY_RETRY_MS = 3_000
 export const LEVY_STALE_MS = 2 * 60_000
 
 export function findSite(map: TripMap, siteId: string): TripSite | undefined {
-  return map.sites.find((site) => site.id === siteId)
+  return mapSites(map).find((site) => site.id === siteId)
+}
+
+/** The event behind a beat run or incident: a built-in one a host fired, or the map's own. */
+export function findEvent(
+  state: Pick<TripState, "incident">,
+  map: Pick<TripMap, "stops">,
+  eventId: string,
+): TripEvent | undefined {
+  const active = state.incident?.incident === eventId ? state.incident : undefined
+  const own =
+    active?.source === "host" ? undefined : mapEvents(map).find((event) => event.id === eventId)
+  return own ?? (isIncidentPresetId(eventId) ? builtInEvent(eventId) : undefined)
+}
+
+/** The stop a beat run belongs to (ADR 0295). */
+export function findStop(
+  state: Pick<TripState, "incident">,
+  map: TripMap,
+  target: BeatRunTarget,
+): TripSite | TripEvent | undefined {
+  return target.kind === "site" ? findSite(map, target.id) : findEvent(state, map, target.id)
 }
 
 /**
@@ -245,7 +271,10 @@ export function exitTitle(site: TripSite): string {
 }
 
 /** A site runtime's record of narratives that actually posted (ADR 0245, 0270). */
-type PostedNarratives = Pick<SiteRuntime, "arrivalNarrative" | "departNarrative" | "elapsedNarrative">
+type PostedNarratives = Pick<
+  SiteRuntime,
+  "arrivalNarrative" | "departNarrative" | "elapsedNarrative"
+>
 
 /** Beats at a given moment whose `when` holds against `facts` (ADR 0245). */
 export function matchingBeats<T extends StoryBeat>(
@@ -491,7 +520,7 @@ export function tripNarrative(
     }
   >,
 ): TripNarrativeEntry[] {
-  return map.sites
+  return mapSites(map)
     .flatMap((site) => {
       const runtime = sites[site.id]
       const base = { siteId: site.id, name: site.name, icon: site.icon }

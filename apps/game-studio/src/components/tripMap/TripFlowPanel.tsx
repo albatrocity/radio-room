@@ -127,10 +127,10 @@ export function TripFlowPanel({
         </Box>
       ))}
       {outline.challenges.map((challenge) => (
-        <Box key={`${challenge.site}:${challenge.id}`}>
-          <Text fontWeight="semibold">🧩 {challenge.site} · challenge</Text>
+        <Box key={`${challenge.stop}:${challenge.id}`}>
+          <Text fontWeight="semibold">🧩 {challenge.stop} · challenge</Text>
           <Text color="fg.muted">
-            Holds the van until the room solves {challenge.prompt ?? challenge.id}.
+            {challenge.crawls ? "Slows" : "Holds"} the van until the room solves {challenge.prompt ?? challenge.id}.
           </Text>
         </Box>
       ))}

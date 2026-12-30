@@ -15,7 +15,7 @@ import {
   type TripState,
 } from "./state"
 import { advanceIncident, fireBeat, fireScripted } from "./incidents"
-import { solveThresholds, type ThresholdRequest } from "./thresholds"
+import { solveThresholds, voteDueTarget, type ThresholdRequest } from "./thresholds"
 import {
   arriveAtSite,
   expireBlocker,
@@ -117,7 +117,11 @@ export class TripSim {
     if (!parsed.ok) throw new Error(parsed.issues.map((i) => i.message).join("; "))
     this.map = parsed.map
     this.now = start
-    this.state = createTripState({ map: parsed.map, hash: parsed.hash, loadedAt: start }, "trip-1", 7)
+    this.state = createTripState(
+      { map: parsed.map, hash: parsed.hash, loadedAt: start },
+      "trip-1",
+      7,
+    )
   }
 
   /** The leg in force, read from state exactly as `mutateTrip` does. */
@@ -378,7 +382,10 @@ export class TripSim {
         return
       case "vote-due":
       case "skip-poll":
-        this.openPoll(routeId ? { kind: "junction", id: routeId } : { kind: "site", id: siteId })
+        {
+          const vote = voteDueTarget(request.payload)
+          if (vote) this.openPoll(vote)
+        }
         return
     }
   }
@@ -389,7 +396,10 @@ export class TripSim {
     if (!leg || this.state.status !== "driving") return
     const ctx = contextFor(this.state, this.map, this.now, this.costScale)
     const spec = VOTE_SPECS[target.kind]
-    if (spec.read(this.state, target)?.phase !== "pending" || !spec.votable(this.state, ctx, target)) {
+    if (
+      spec.read(this.state, target)?.phase !== "pending" ||
+      !spec.votable(this.state, ctx, target)
+    ) {
       return
     }
     const prompt = spec.prompt(this.state, ctx, target, leg)

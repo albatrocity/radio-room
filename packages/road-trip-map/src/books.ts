@@ -1,3 +1,5 @@
+import type { GearBehavior } from "./van"
+
 /**
  * Books (ADR 0228): read one on a trip for a buff that lasts until the trip
  * arrives or ends. A series has levels; a reader's level is the highest book
@@ -31,6 +33,8 @@ export type TripBookSpec = {
   learned: string
   /** Van books: the reason on an incident sign after "Doug read X, so ". */
   credit?: string
+  /** What it does for a challenge or tow that lists it (ADR 0295). */
+  gear?: GearBehavior
 }
 
 export const BOOK_IDS = {
@@ -75,6 +79,7 @@ export const TRIP_BOOKS: readonly TripBookSpec[] = [
     level: 1,
     learned: "Traffic jams won't be quite so slow for the rest of the trip.",
     credit: "the jam isn't quite so slow.",
+    gear: { kind: "ease", factor: 0.5, durationScale: 1 },
   },
   {
     shortId: BOOK_IDS.basicMechanics,
@@ -87,6 +92,7 @@ export const TRIP_BOOKS: readonly TripBookSpec[] = [
     level: 1,
     learned: "Breakdowns will take 25% less time for the rest of the trip.",
     credit: "this takes 25% less time.",
+    gear: { kind: "repairs", timeScale: 0.75 },
   },
   {
     shortId: BOOK_IDS.advancedMechanics,
@@ -100,19 +106,16 @@ export const TRIP_BOOKS: readonly TripBookSpec[] = [
     level: 2,
     learned: "Breakdowns will take half as long for the rest of the trip.",
     credit: "this takes half as long.",
+    gear: { kind: "repairs", timeScale: 0.5 },
   },
 ]
 
-/** Buff sizes by series and level. */
+/** Buff sizes for the reader-scope series. Van books carry theirs in `gear`. */
 export const BOOK_BUFFS = {
   /** Multiplier on the reader's positive coin gains. */
   investmentCoinMultiplier: 1.1,
   /** Scale on the reader's shop buy prices. */
   negotiatingPriceScale: 0.9,
-  /** Jam slowdowns crawl no slower than this. */
-  defensiveDrivingJamFactor: 0.5,
-  /** Engine-breakdown waits scale by this, by mechanics level. */
-  mechanicsTimeScale: { 1: 0.75, 2: 0.5 } as Record<number, number>,
 } as const
 
 export const BOOK_COPY = {

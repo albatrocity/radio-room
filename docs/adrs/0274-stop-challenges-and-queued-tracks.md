@@ -1,7 +1,7 @@
 # 0274. Stop challenges and queued tracks
 
 **Date:** 2026-12-18
-**Status:** Accepted
+**Status:** Accepted. Amended by [0295](0295-one-stop-list-and-event-challenges.md) (challenges on events, gear, time limits)
 
 ## Context
 

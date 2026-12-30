@@ -1,4 +1,10 @@
-import { mileEvents, tripGuideItem, tripMapForItem, type TripLayer } from "@repo/road-trip-map"
+import {
+  mapSites,
+  mileEvents,
+  tripGuideItem,
+  tripMapForItem,
+  type TripLayer,
+} from "@repo/road-trip-map"
 import { ARRIVAL_MILE_EPSILON, type TransitionContext, type TripEffect } from "../../helpers"
 import type { LayerRuntime } from "../../state"
 import type { FlowAcc, FlowEntity } from "../dispatch"
@@ -24,8 +30,6 @@ function byLabel(by: OutcomeSource): string {
   switch (by.kind) {
     case "item":
       return `item:${by.shortId}:${by.userId}`
-    case "choice":
-      return `choice:${by.eventId}:${by.optionId}`
     case "host":
       return "host"
     default:
@@ -99,7 +103,9 @@ export const layerEntity: FlowEntity<LayerPhase, LayerMachineEvent> = {
           next: { ...next.next, scriptedFired: [...next.next.scriptedFired, ...missedEvents] },
         }
       }
-      const missedSites = ctx.map.sites.filter((site) => site.layer === id && site.mile < behind)
+      const missedSites = mapSites(ctx.map).filter(
+        (site) => site.layer === id && site.mile < behind,
+      )
       return emit(
         next,
         ...missedSites.map((site) => ({
@@ -119,7 +125,7 @@ export const layerEntity: FlowEntity<LayerPhase, LayerMachineEvent> = {
         effects: [...next.effects, sign(ctx, layer, event.by, false)],
       }
       // Open votes on its content and on forks it gates close undecided.
-      const siteVotes = ctx.source.sites
+      const siteVotes = mapSites(ctx.source)
         .filter((site) => site.layer === id && next.next.sites[site.id]?.vote?.phase === "open")
         .map((site) => ({
           type: "VOTE_CANCEL" as const,

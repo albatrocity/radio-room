@@ -1,8 +1,22 @@
 import type { TripMap } from "@repo/road-trip-map"
-import { altRoute, mileEvents, resolveSiteSettings, sortedSites } from "@repo/road-trip-map"
-import { currentLeg, pathFor } from "./flow"
+import {
+  altRoute,
+  mapSites,
+  mileEvents,
+  resolveSiteSettings,
+  sortedSites,
+} from "@repo/road-trip-map"
+import { currentLeg, pathFor, type VoteTarget } from "./flow"
 import { project, timeToGallonsUsed, timeToMile, type Leg } from "./ledger"
-import { currentIncidentStep, isTowing, type FuelLevel, type TripState } from "./state"
+import {
+  challengeKey,
+  currentIncidentStep,
+  isTowing,
+  openChallenges,
+  type FuelLevel,
+  type TripState,
+} from "./state"
+import { findStop } from "./helpers"
 import { ARRIVAL_MILE_EPSILON, fuelLine, pullOffHold } from "./transitions"
 
 export type ThresholdKind =
@@ -38,6 +52,8 @@ export type ThresholdPayload = {
   eventId?: string
   /** `beat`: index into the event's `beats`. */
   beat?: number
+  /** `vote-due`: the story poll on that site or event. */
+  pollId?: string
 }
 
 export type ThresholdRequest = {
@@ -55,9 +71,30 @@ export function thresholdId(kind: ThresholdKind, target: string): string {
 /** The id target a payload was armed under (the inverse of `solveThresholds`' ids). */
 export function thresholdTarget(payload: ThresholdPayload): string | undefined {
   if (payload.incidentId !== undefined) return `${payload.incidentId}:${payload.step ?? 0}`
+  if (payload.pollId !== undefined) {
+    const kind = payload.siteId !== undefined ? "site" : "event"
+    return storyPollTarget(kind, payload.siteId ?? payload.eventId ?? "", payload.pollId)
+  }
   if (payload.beat !== undefined) return `${payload.eventId}:${payload.beat}`
   if (payload.routeId !== undefined) return routeTarget(payload.routeId)
   return payload.siteId ?? payload.blockerId ?? payload.grantId ?? payload.level ?? payload.eventId
+}
+
+function storyPollTarget(kind: "site" | "event", id: string, pollId: string): string {
+  return `poll:${kind}:${id}:${pollId}`
+}
+
+/** The vote a `vote-due` threshold opens. */
+export function voteDueTarget({
+  siteId,
+  eventId,
+  routeId,
+  pollId,
+}: ThresholdPayload): VoteTarget | null {
+  if (routeId) return { kind: "junction", id: routeId }
+  if (pollId && siteId) return { kind: "story", target: { kind: "site", id: siteId }, pollId }
+  if (pollId && eventId) return { kind: "story", target: { kind: "event", id: eventId }, pollId }
+  return siteId ? { kind: "site", id: siteId } : null
 }
 
 /** Route thresholds' target: `route:<id>` can't collide with a site id (no colons). */
@@ -71,6 +108,9 @@ export function routeTarget(routeId: string): string {
  * the schedule call can eat part of that window, so "soon" sits at 2s.
  */
 const MIN_DELAY_MS = 2_000
+
+/** How long past its end an open story poll waits for the room before it's closed here. */
+const POLL_CLOSE_GRACE_MS = 5_000
 
 /**
  * Solve every threshold from the current leg (ADR 0213). Re-solved after every
@@ -100,6 +140,18 @@ export function solveThresholds(
     })
   }
 
+  // A challenge's time limit, whether the van stopped for it or crawls (ADR 0295).
+  for (const { target, id, runtime } of openChallenges(state)) {
+    if (runtime.endsAt === undefined) continue
+    const key = challengeKey(target, id)
+    out.push({
+      id: thresholdId("expire", key),
+      kind: "expire",
+      at: Math.max(runtime.endsAt, soon),
+      payload: { tripId, blockerId: key },
+    })
+  }
+
   for (const grant of state.grants) {
     out.push({
       id: thresholdId("factor", grant.id),
@@ -111,15 +163,17 @@ export function solveThresholds(
 
   const incident = state.incident
   const step = currentIncidentStep(state)
-  if (incident && step && state.status === "driving") {
+  if (incident && state.status === "driving") {
     let at: number | null = null
-    if (step.kind === "tow") {
-      const site = map.sites.find((s) => s.id === step.siteId)
+    if (step?.kind === "tow") {
+      const site = mapSites(map).find((s) => s.id === step.siteId)
       if (site && current.mph > 0) {
         at = timeToMile(current, site.mile) ?? soon
       }
     } else if (incident.stepEndsAt !== undefined) {
       at = incident.stepEndsAt
+    } else if (!step && incident.parkUntil !== undefined) {
+      at = incident.parkUntil
     }
     if (at !== null) {
       out.push({
@@ -133,10 +187,26 @@ export function solveThresholds(
 
   if (state.status === "driving") {
     for (const run of state.beatRuns) {
-      const beats =
-        run.target.kind === "site"
-          ? map.sites.find((s) => s.id === run.target.id)?.beats
-          : map.events?.find((e) => e.id === run.target.id)?.beats
+      // A busy room is asked again, and a poll whose close never came is closed (ADR 0295):
+      // an event holds the van until its poll is decided. One with no retry never got as far
+      // as asking the room (the server stopped in between), so it closes on time.
+      for (const [pollId, vote] of Object.entries(run.votes ?? {})) {
+        const at =
+          vote.phase === "pending"
+            ? (vote.retryAt ?? vote.closesAt)
+            : vote.phase === "open" && vote.closesAt !== undefined
+              ? vote.closesAt + POLL_CLOSE_GRACE_MS
+              : undefined
+        if (at === undefined) continue
+        const { kind, id } = run.target
+        out.push({
+          id: thresholdId("vote-due", storyPollTarget(kind, id, pollId)),
+          kind: "vote-due",
+          at: Math.max(at, soon),
+          payload: { tripId, ...(kind === "site" ? { siteId: id } : { eventId: id }), pollId },
+        })
+      }
+      const beats = findStop(state, map, run.target)?.beats
       if (!beats?.length) continue
       for (const index of run.armed) {
         if (run.fired.includes(index)) continue

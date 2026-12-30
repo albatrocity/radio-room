@@ -1,4 +1,4 @@
-import { parkPlan, resolveSiteSettings } from "@repo/road-trip-map"
+import { mapSites, parkPlan, resolveSiteSettings } from "@repo/road-trip-map"
 import {
   findSite,
   matchingBeats,
@@ -71,7 +71,7 @@ export const tripEntity: FlowEntity<TripPhase, TripMachineEvent> = {
           ...narrativeSounds(map, "departure"),
         ],
       }
-      const startReveals = map.sites.filter((site) => {
+      const startReveals = mapSites(map).filter((site) => {
         const { revealMiles } = resolveSiteSettings(map, site)
         return revealMiles > 0 && site.mile - revealMiles <= 0
       })

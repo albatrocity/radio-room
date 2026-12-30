@@ -13,7 +13,7 @@ import type { TripMapInput } from "./schema"
  * Guide instead.
  */
 export const SAMPLE_BRANCH_MAP: TripMapInput = {
-  schemaVersion: 1,
+  schemaVersion: 2,
   id: "sample-branches",
   title: "Branching Run",
   revision: 1,
@@ -80,8 +80,9 @@ export const SAMPLE_BRANCH_MAP: TripMapInput = {
       entry: { kind: "outcome" },
     },
   ],
-  sites: [
+  stops: [
     {
+      kind: "site",
       id: "welcome-center",
       name: "Welcome Center",
       description: "Brochures, maps, and a very enthusiastic clerk.",
@@ -91,6 +92,7 @@ export const SAMPLE_BRANCH_MAP: TripMapInput = {
       beats: [{ at: "arrival", outcomes: [{ kind: "unlock", layer: "local-tips" }] }],
     },
     {
+      kind: "site",
       id: "hidden-falls",
       name: "Hidden Falls",
       description: "A waterfall only the locals know about.",
@@ -101,6 +103,16 @@ export const SAMPLE_BRANCH_MAP: TripMapInput = {
       beats: [{ at: "departure", outcomes: [{ kind: "give-key", key: "trail-pass" }] }],
     },
     {
+      kind: "event",
+      id: "busker",
+      name: "Roadside busker",
+      icon: "🎻",
+      mile: 10,
+      layer: "local-tips",
+      beats: [{ at: "arrival", narrative: "A fiddler at the turnout plays you past." }],
+    },
+    {
+      kind: "site",
       id: "gas-stop",
       name: "Gas Stop",
       description: "One pump and a vending machine.",
@@ -110,6 +122,48 @@ export const SAMPLE_BRANCH_MAP: TripMapInput = {
       shop: { offers: [{ definitionId: "road-trip:map-local" }] },
     },
     {
+      kind: "site",
+      id: "diner",
+      name: "Roadside Diner",
+      description: "Pie of the day: whatever's left.",
+      icon: "🥧",
+      mile: 20,
+      secret: false,
+    },
+    {
+      kind: "event",
+      id: "road-closed",
+      name: "Road closed",
+      icon: "🚧",
+      mile: 23,
+      beats: [
+        {
+          at: "arrival",
+          narrative: "Cones across the road ahead.",
+          outcomes: [
+            {
+              kind: "poll",
+              id: "detour",
+              question: "Take the detour?",
+              minutes: 0.5,
+              default: "wait",
+              options: [
+                {
+                  id: "detour",
+                  label: "Take the detour",
+                  narrative: "Down the dirt road we go.",
+                  outcomes: [{ kind: "divert", route: "detour" }],
+                },
+                { id: "wait", label: "Wait it out" },
+              ],
+            },
+            { kind: "wait", minutes: 1, label: "Waiting for the crew" },
+          ],
+        },
+      ],
+    },
+    {
+      kind: "site",
       id: "swimming-hole",
       name: "Swimming Hole",
       description: "Cold, clear, and off every tourist map.",
@@ -134,6 +188,7 @@ export const SAMPLE_BRANCH_MAP: TripMapInput = {
       ],
     },
     {
+      kind: "site",
       id: "ridge-lookout",
       name: "Ridge Lookout",
       description: "Three counties and a fire tower.",
@@ -143,23 +198,7 @@ export const SAMPLE_BRANCH_MAP: TripMapInput = {
       secret: false,
     },
     {
-      id: "overlook",
-      name: "Valley Overlook",
-      description: "The whole valley, laid out below.",
-      icon: "🏞️",
-      mile: 2,
-      route: "scenic-byway",
-      secret: false,
-    },
-    {
-      id: "diner",
-      name: "Roadside Diner",
-      description: "Pie of the day: whatever's left.",
-      icon: "🥧",
-      mile: 20,
-      secret: false,
-    },
-    {
+      kind: "site",
       id: "arena",
       name: "The Arena",
       description: "Doors at seven.",
@@ -167,41 +206,15 @@ export const SAMPLE_BRANCH_MAP: TripMapInput = {
       mile: 30,
       role: "destination",
     },
-  ],
-  events: [
     {
-      id: "busker",
-      name: "Roadside busker",
-      icon: "🎻",
-      mile: 10,
-      layer: "local-tips",
-      beats: [{ at: "arrival", narrative: "A fiddler at the turnout plays you past." }],
-    },
-    {
-      id: "road-closed",
-      name: "Road closed",
-      icon: "🚧",
-      mile: 23,
-      beats: [{ at: "arrival", narrative: "Cones across the road ahead." }],
-      effect: { kind: "stop" },
-      resolution: [
-        {
-          kind: "choice",
-          question: "Take the detour?",
-          seconds: 30,
-          default: "wait",
-          options: [
-            {
-              id: "detour",
-              label: "Take the detour",
-              outcomes: [{ kind: "divert", route: "detour" }],
-              narrative: "Down the dirt road we go.",
-            },
-            { id: "wait", label: "Wait it out", outcomes: [] },
-          ],
-        },
-        { kind: "wait", minutes: 1, label: "Waiting for the crew" },
-      ],
+      kind: "site",
+      id: "overlook",
+      name: "Valley Overlook",
+      description: "The whole valley, laid out below.",
+      icon: "🏞️",
+      mile: 2,
+      route: "scenic-byway",
+      secret: false,
     },
   ],
 }

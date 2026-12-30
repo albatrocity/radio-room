@@ -61,7 +61,7 @@ listening-room/
 │   ├── plugins/           # `pluginFactories` registry imported by the API and studio-bridge
 │   ├── plugin-base/       # Base class for plugins
 │   ├── plugin-config-ui/  # Shared schema-driven config forms (web + scheduler)
-│   ├── road-trip-map/     # Trip Map schema, lint, store types, van parts, trip events (incident presets + compiler), paths (maps laid flat along the van's route) + flow outline
+│   ├── road-trip-map/     # Trip Map schema, lint, store types, van parts, one list of stops (sites and events, ADR 0295), event starters, paths (maps laid flat along the van's route) + flow outline
 │   ├── map-site-assets/   # Shared sharp/GLB/sound processing for Game Studio + admin map art publish
 │   ├── navidrome-db/      # Read-only navidrome.db album queries (Node + browser sql.js)
 │   ├── model-viewer/      # GLB viewer for web + Game Studio; the only `three` importer

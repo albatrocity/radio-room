@@ -25,7 +25,8 @@ import {
   conditionSolved,
 } from "./conditions"
 import { conditionSources, outcomeSources } from "./flowOutline"
-import { eventTrigger, nearestMechanicAhead } from "./incidents"
+import { challengeCanEnd, gearSpec, gearVias } from "./gear"
+import { eventCanHold, eventTrigger, nearestMechanicAhead, stepOutcomes } from "./incidents"
 import {
   altRoute,
   enumeratePaths,
@@ -38,15 +39,17 @@ import {
 import {
   MAIN_ROUTE_ID,
   beatIsStrictlyAfter,
+  isStepOutcome,
   resolutionVia,
-  storyChallengesOnBeats,
   storyPollsOnBeats,
-  type ChallengeResolution,
   type StoryBeat,
+  type StoryChallengeOutcome,
+  type TripCondition,
   type TripMap,
 } from "./schema"
+import { beatOutcomes, mapEvents, mapSites, stopPath } from "./stops"
 import { tripKeyIdForDefinition, tripKeyItemDefinitionId } from "./tripKeyItems"
-import { isVanPartDefinitionId, vanConsumable } from "./van"
+import { isVanPartDefinitionId } from "./van"
 
 export type TripMapIssueSeverity = "error" | "warning"
 
@@ -54,7 +57,7 @@ export type TripMapIssue = {
   severity: TripMapIssueSeverity
   code: string
   message: string
-  /** JSON-ish path for editor highlighting, e.g. `sites.2.mile`. */
+  /** JSON-ish path for editor highlighting, e.g. `stops.2.mile`. */
   path?: string
   siteId?: string
 }
@@ -87,7 +90,7 @@ export function lintTripMap(map: TripMap, deps: LintTripMapDeps = {}): TripMapIs
   const routeIds = new Set([MAIN_ROUTE_ID, ...(map.routes ?? []).map((route) => route.id)])
   const lengthOf = (route: string) => (routeIds.has(route) ? routeLength(map, route) : miles)
 
-  const destinations = map.sites.filter(
+  const destinations = mapSites(map).filter(
     (site) => isDestination(site) && siteRoute(site) === MAIN_ROUTE_ID,
   )
   if (destinations.length === 0) {
@@ -95,14 +98,14 @@ export function lintTripMap(map: TripMap, deps: LintTripMapDeps = {}): TripMapIs
       severity: "error",
       code: "no-destination",
       message: 'The map needs one site with role "destination" at the end of the route.',
-      path: "sites",
+      path: "stops",
     })
   } else if (destinations.length > 1) {
     issues.push({
       severity: "error",
       code: "multiple-destinations",
       message: "Only one site can be the destination.",
-      path: "sites",
+      path: "stops",
     })
   }
   for (const destination of destinations) {
@@ -111,7 +114,7 @@ export function lintTripMap(map: TripMap, deps: LintTripMapDeps = {}): TripMapIs
         severity: "error",
         code: "destination-not-at-end",
         message: `The destination is at mile ${fmt(destination.mile)} but the route is ${fmt(miles)} miles (drive minutes × base mph).`,
-        path: `sites.${map.sites.indexOf(destination)}.mile`,
+        path: `${stopPath(map, destination)}.mile`,
         siteId: destination.id,
       })
     }
@@ -119,6 +122,18 @@ export function lintTripMap(map: TripMap, deps: LintTripMapDeps = {}): TripMapIs
 
   const assetOrigin = `${(deps.assetBaseUrl ?? DEFAULT_ASSET_CDN_BASE_URL).replace(/\/+$/, "")}/`
   const seen = new Set<string>()
+  map.stops.forEach((stop, index) => {
+    if (seen.has(stop.id)) {
+      issues.push({
+        severity: "error",
+        code: "duplicate-stop-id",
+        message: `Stop id "${stop.id}" is used more than once.`,
+        path: `stops.${index}.id`,
+        ...(stop.kind === "site" ? { siteId: stop.id } : {}),
+      })
+    }
+    seen.add(stop.id)
+  })
   const vanFormats = resolveTripTuning(map).vanPlayback.formats
   map.narrativeSounds?.forEach((sound, soundIndex) => {
     if (sound.url && !sound.url.startsWith(assetOrigin)) {
@@ -140,14 +155,14 @@ export function lintTripMap(map: TripMap, deps: LintTripMapDeps = {}): TripMapIs
       })
     }
   })
-  map.sites.forEach((site, index) => {
+  mapSites(map).forEach((site) => {
     const assets = [
-      { label: "image", url: site.imageUrl, path: `sites.${index}.imageUrl` },
-      { label: "3D model", url: site.model?.url, path: `sites.${index}.model.url` },
+      { label: "image", url: site.imageUrl, path: `${stopPath(map, site)}.imageUrl` },
+      { label: "3D model", url: site.model?.url, path: `${stopPath(map, site)}.model.url` },
       ...(site.narrativeSounds ?? []).map((sound, soundIndex) => ({
         label: `${sound.trigger} sound`,
         url: sound.url,
-        path: `sites.${index}.narrativeSounds.${soundIndex}.url`,
+        path: `${stopPath(map, site)}.narrativeSounds.${soundIndex}.url`,
       })),
     ]
     for (const asset of assets) {
@@ -162,24 +177,13 @@ export function lintTripMap(map: TripMap, deps: LintTripMapDeps = {}): TripMapIs
       }
     }
 
-    if (seen.has(site.id)) {
-      issues.push({
-        severity: "error",
-        code: "duplicate-site-id",
-        message: `Site id "${site.id}" is used more than once.`,
-        path: `sites.${index}.id`,
-        siteId: site.id,
-      })
-    }
-    seen.add(site.id)
-
     const siteMiles = lengthOf(siteRoute(site))
     if (site.mile > siteMiles + ROUTE_END_TOLERANCE_MILES) {
       issues.push({
         severity: "error",
         code: "site-beyond-route",
         message: `${site.name} is at mile ${fmt(site.mile)}, past the end of its route (${fmt(siteMiles)}).`,
-        path: `sites.${index}.mile`,
+        path: `${stopPath(map, site)}.mile`,
         siteId: site.id,
       })
     }
@@ -192,7 +196,7 @@ export function lintTripMap(map: TripMap, deps: LintTripMapDeps = {}): TripMapIs
           severity: "warning",
           code: "poll-before-departure",
           message: `${site.name}'s skip poll would open before departure; it will use its default (${settings.skipDefault}).`,
-          path: `sites.${index}.mile`,
+          path: `${stopPath(map, site)}.mile`,
           siteId: site.id,
         })
       }
@@ -201,7 +205,7 @@ export function lintTripMap(map: TripMap, deps: LintTripMapDeps = {}): TripMapIs
           severity: "warning",
           code: "poll-longer-than-lead",
           message: `${site.name}'s skip poll lasts longer than its lead; it will close early at the exit.`,
-          path: `sites.${index}.skipPoll`,
+          path: `${stopPath(map, site)}.skipPoll`,
           siteId: site.id,
         })
       }
@@ -214,7 +218,7 @@ export function lintTripMap(map: TripMap, deps: LintTripMapDeps = {}): TripMapIs
           severity: "warning",
           code: "mystery-names-site",
           message: `${site.name} is a mystery poll but its question names the site.`,
-          path: `sites.${index}.skipPoll.question`,
+          path: `${stopPath(map, site)}.skipPoll.question`,
           siteId: site.id,
         })
       }
@@ -223,7 +227,7 @@ export function lintTripMap(map: TripMap, deps: LintTripMapDeps = {}): TripMapIs
         severity: "warning",
         code: "skip-poll-on-mandatory",
         message: `${site.name} is mandatory, so its skip-poll settings are ignored.`,
-        path: `sites.${index}.skipPoll`,
+        path: `${stopPath(map, site)}.skipPoll`,
         siteId: site.id,
       })
     }
@@ -238,7 +242,7 @@ export function lintTripMap(map: TripMap, deps: LintTripMapDeps = {}): TripMapIs
             severity: "error",
             code: "unknown-item",
             message: `${site.name}: ${error}`,
-            path: `sites.${index}.shop.offers`,
+            path: `${stopPath(map, site)}.shop.offers`,
             siteId: site.id,
           })
         }
@@ -248,7 +252,7 @@ export function lintTripMap(map: TripMap, deps: LintTripMapDeps = {}): TripMapIs
             severity: "warning",
             code: "shop-availability",
             message: `${site.name}: ${warning}`,
-            path: `sites.${index}.shop`,
+            path: `${stopPath(map, site)}.shop`,
             siteId: site.id,
           })
         }
@@ -259,7 +263,7 @@ export function lintTripMap(map: TripMap, deps: LintTripMapDeps = {}): TripMapIs
         severity: "warning",
         code: "gas-at-destination",
         message: `${site.name} is the destination, so its gas service is ignored.`,
-        path: `sites.${index}.services.gas`,
+        path: `${stopPath(map, site)}.services.gas`,
         siteId: site.id,
       })
     }
@@ -268,7 +272,7 @@ export function lintTripMap(map: TripMap, deps: LintTripMapDeps = {}): TripMapIs
         severity: "warning",
         code: "empty-shop",
         message: `${site.name} has a shop with no offers and sells no records; no shop will open there.`,
-        path: `sites.${index}.shop`,
+        path: `${stopPath(map, site)}.shop`,
         siteId: site.id,
       })
     }
@@ -280,7 +284,7 @@ export function lintTripMap(map: TripMap, deps: LintTripMapDeps = {}): TripMapIs
           severity: "warning",
           code: "van-cannot-play",
           message: `${site.name} sells ${formatPhysicalMediaList(unplayable)} the van can't play; travelers need their own player.`,
-          path: `sites.${index}.services.physicalMedia`,
+          path: `${stopPath(map, site)}.services.physicalMedia`,
           siteId: site.id,
         })
       }
@@ -290,7 +294,7 @@ export function lintTripMap(map: TripMap, deps: LintTripMapDeps = {}): TripMapIs
         severity: "warning",
         code: "all-records-unbounded",
         message: `${site.name} lists every record in the room's library for each traveler; narrow the library filter or use picks if that shelf should stay small.`,
-        path: `sites.${index}.services.physicalMedia.count`,
+        path: `${stopPath(map, site)}.services.physicalMedia.count`,
         siteId: site.id,
       })
     }
@@ -299,7 +303,7 @@ export function lintTripMap(map: TripMap, deps: LintTripMapDeps = {}): TripMapIs
         severity: "error",
         code: "sample-without-offers",
         message: `${site.name} samples a shop with no offers.`,
-        path: `sites.${index}.shop.sample`,
+        path: `${stopPath(map, site)}.shop.sample`,
         siteId: site.id,
       })
     } else if (site.shop?.sample && site.shop.sample.count > offers.length) {
@@ -307,7 +311,7 @@ export function lintTripMap(map: TripMap, deps: LintTripMapDeps = {}): TripMapIs
         severity: "warning",
         code: "sample-larger-than-pool",
         message: `${site.name}: everyone sees the whole pool.`,
-        path: `sites.${index}.shop.sample.count`,
+        path: `${stopPath(map, site)}.shop.sample.count`,
         siteId: site.id,
       })
     }
@@ -316,7 +320,7 @@ export function lintTripMap(map: TripMap, deps: LintTripMapDeps = {}): TripMapIs
         severity: "warning",
         code: "mechanic-at-destination",
         message: `${site.name} is the destination, so Engine Failure never tows there.`,
-        path: `sites.${index}.services.mechanic`,
+        path: `${stopPath(map, site)}.services.mechanic`,
         siteId: site.id,
       })
     }
@@ -331,37 +335,37 @@ export function lintTripMap(map: TripMap, deps: LintTripMapDeps = {}): TripMapIs
   const byRoute = (sites: typeof ordered) =>
     Array.from(routeIds).map((route) => sites.filter((site) => siteRoute(site) === route))
   for (const onRoute of byRoute(ordered))
-  for (let i = 1; i < onRoute.length; i++) {
-    const prev = onRoute[i - 1]!
-    const site = onRoute[i]!
-    // Tolerance so authored miles like 4 and 4.1 aren't rejected by float error.
-    if (site.mile - prev.mile < MIN_SITE_SPACING_MILES - 1e-9) {
-      issues.push({
-        severity: "error",
-        code: "sites-overlap",
-        message: `${prev.name} and ${site.name} are less than ${MIN_SITE_SPACING_MILES} mi apart. Space sites out so the van reaches them one at a time.`,
-        path: `sites.${map.sites.indexOf(site)}.mile`,
-        siteId: site.id,
-      })
+    for (let i = 1; i < onRoute.length; i++) {
+      const prev = onRoute[i - 1]!
+      const site = onRoute[i]!
+      // Tolerance so authored miles like 4 and 4.1 aren't rejected by float error.
+      if (site.mile - prev.mile < MIN_SITE_SPACING_MILES - 1e-9) {
+        issues.push({
+          severity: "error",
+          code: "sites-overlap",
+          message: `${prev.name} and ${site.name} are less than ${MIN_SITE_SPACING_MILES} mi apart. Space sites out so the van reaches them one at a time.`,
+          path: `${stopPath(map, site)}.mile`,
+          siteId: site.id,
+        })
+      }
     }
-  }
 
   const optional = sortedSites(map).filter((s) => resolveSiteSettings(map, s).optional)
   for (const optionalSites of byRoute(optional))
-  for (let i = 1; i < optionalSites.length; i++) {
-    const prev = optionalSites[i - 1]!
-    const site = optionalSites[i]!
-    const leadMiles = (map.route.baseMph * resolveSiteSettings(map, site).pollLeadMs) / 3_600_000
-    if (site.mile - prev.mile < leadMiles) {
-      issues.push({
-        severity: "warning",
-        code: "exits-too-close",
-        message: `${prev.name} and ${site.name} are closer than the skip-poll lead; their polls may overlap and one may fall back to its default.`,
-        path: `sites.${map.sites.indexOf(site)}.mile`,
-        siteId: site.id,
-      })
+    for (let i = 1; i < optionalSites.length; i++) {
+      const prev = optionalSites[i - 1]!
+      const site = optionalSites[i]!
+      const leadMiles = (map.route.baseMph * resolveSiteSettings(map, site).pollLeadMs) / 3_600_000
+      if (site.mile - prev.mile < leadMiles) {
+        issues.push({
+          severity: "warning",
+          code: "exits-too-close",
+          message: `${prev.name} and ${site.name} are closer than the skip-poll lead; their polls may overlap and one may fall back to its default.`,
+          path: `${stopPath(map, site)}.mile`,
+          siteId: site.id,
+        })
+      }
     }
-  }
 
   // Fuel and deadline run over every path through the forks (ADR 0222).
   const { paths, capped } = enumeratePaths(map)
@@ -369,7 +373,8 @@ export function lintTripMap(map: TripMap, deps: LintTripMapDeps = {}): TripMapIs
     issues.push({
       severity: "warning",
       code: "too-many-paths",
-      message: "Too many fork combinations to check every path; fuel and deadline checks cover the main road only.",
+      message:
+        "Too many fork combinations to check every path; fuel and deadline checks cover the main road only.",
       path: "routes",
     })
   }
@@ -400,13 +405,20 @@ export function lintTripMap(map: TripMap, deps: LintTripMapDeps = {}): TripMapIs
     }
   }
 
-  issues.push(...lintBranches(map, paths.map((p) => p.path), capped))
+  issues.push(
+    ...lintBranches(
+      map,
+      paths.map((p) => p.path),
+      capped,
+    ),
+  )
   issues.push(...lintKeyItems(map))
   issues.push(...lintCharacters(map))
   issues.push(...lintStoryPolls(map))
   issues.push(...lintDepart(map))
   issues.push(...lintAdjustPrice(map))
   issues.push(...lintWhenAt(map))
+  issues.push(...lintSteps(map))
   issues.push(...lintChallenges(map))
   issues.push(...lintEnqueue(map))
   return issues
@@ -447,87 +459,57 @@ function lintWhenAt(map: TripMap): TripMapIssue[] {
     })
   }
 
-  map.sites.forEach((site, index) => checkBeats(site.beats, `sites.${index}`, site.name))
-  ;(map.events ?? []).forEach((event, index) =>
-    checkBeats(event.beats, `events.${index}`, event.name),
-  )
+  for (const stop of map.stops) checkBeats(stop.beats, stopPath(map, stop), stop.name)
   return issues
 }
 
 /**
- * `depart` ends a site stay early (ADR 0253). It cannot sit on a departure
- * beat, because those beats already run as the van leaves. A stop that also
- * pumps gas may still leave; an open fuel payment holds the van at runtime.
+ * `depart` ends a stop early (ADR 0253, 0295). It cannot sit on a departure
+ * beat, because those beats already run as the van leaves. An open fuel
+ * payment or challenge still holds the van at runtime.
  */
 function lintDepart(map: TripMap): TripMapIssue[] {
-  const issues: TripMapIssue[] = []
-  const error = (code: string, message: string, path: string) =>
-    issues.push({ severity: "error", code, message, path })
-
-  map.sites.forEach((site, index) => {
-    ;(site.beats ?? []).forEach((beat, beatIndex) => {
-      const outcomes = beat.outcomes ?? []
-      outcomes.forEach((outcome, i) => {
-        if (outcome.kind !== "depart") return
-        const path = `sites.${index}.beats.${beatIndex}.outcomes.${i}`
-        if (beat.at === "departure") {
-          error(
-            "depart-on-departure",
-            `${site.name} leaves from a departure beat. Leave now belongs on an arrival or elapsed beat; departure beats already run as the van leaves.`,
+  return outcomeSources(map).flatMap(({ outcome, path, beat, stop }) =>
+    outcome.kind === "depart" && beat.at === "departure"
+      ? [
+          {
+            severity: "error" as const,
+            code: "depart-on-departure",
+            message: `${stop.name} leaves from a departure beat. Leave now belongs on an arrival or elapsed beat; departure beats already run as the van leaves.`,
             path,
-          )
-        }
-      })
-    })
-  })
-
-  for (const { outcome, path, name } of outcomeSources(map)) {
-    if (outcome.kind !== "depart") continue
-    if (path.startsWith("sites.")) continue
-    error(
-      "depart-outside-site",
-      `${name} tries to leave a site, but Leave now only belongs on a site story beat.`,
-      path,
-    )
-  }
-  return issues
+          },
+        ]
+      : [],
+  )
 }
 
 /**
  * `adjust-price` scales the parked site's shop (ADR 0262). It cannot sit on a
  * site departure beat (the shop is already closed). A site beat on a stop with
- * no shop is an authoring error; events and choices may still carry it.
+ * no shop is an authoring error; events may still carry it.
  */
 function lintAdjustPrice(map: TripMap): TripMapIssue[] {
   const issues: TripMapIssue[] = []
   const error = (code: string, message: string, path: string) =>
     issues.push({ severity: "error", code, message, path })
 
-  map.sites.forEach((site, index) => {
-    const hasShop = siteShopRequest(site) !== null
-    ;(site.beats ?? []).forEach((beat, beatIndex) => {
-      const outcomes = beat.outcomes ?? []
-      outcomes.forEach((outcome, i) => {
-        if (outcome.kind !== "adjust-price") return
-        const path = `sites.${index}.beats.${beatIndex}.outcomes.${i}`
-        if (beat.at === "departure") {
-          error(
-            "adjust-price-on-departure",
-            `${site.name} adjusts prices from a departure beat. Adjust prices belongs on an arrival or elapsed beat; the shop is already closed when departure beats run.`,
-            path,
-          )
-        }
-        if (!hasShop) {
-          error(
-            "adjust-price-without-shop",
-            `${site.name} adjusts shop prices, but this stop has no shop.`,
-            path,
-          )
-        }
-      })
-    })
-  })
-
+  for (const { outcome, path, beat, stop } of outcomeSources(map)) {
+    if (outcome.kind !== "adjust-price" || stop.kind !== "site") continue
+    if (beat.at === "departure") {
+      error(
+        "adjust-price-on-departure",
+        `${stop.name} adjusts prices from a departure beat. Adjust prices belongs on an arrival or elapsed beat; the shop is already closed when departure beats run.`,
+        path,
+      )
+    }
+    if (siteShopRequest(stop) === null) {
+      error(
+        "adjust-price-without-shop",
+        `${stop.name} adjusts shop prices, but this stop has no shop.`,
+        path,
+      )
+    }
+  }
   return issues
 }
 
@@ -537,18 +519,20 @@ function lintStoryPolls(map: TripMap): TripMapIssue[] {
   const error = (code: string, message: string, path: string) =>
     issues.push({ severity: "error", code, message, path })
 
-  for (const { outcome, path, name } of outcomeSources(map)) {
-    if (outcome.kind !== "poll") continue
-    if (!path.includes(".beats.")) {
-      error(
-        "poll-outside-beat",
-        `${name} opens a poll, but polls belong on a site or event story beat.`,
-        path,
-      )
-    }
+  for (const { outcome, path, name, nested } of outcomeSources(map)) {
+    if (outcome.kind !== "poll" || !nested) continue
+    error(
+      "nested-poll",
+      `${name} opens a poll inside another outcome. Put it on its own beat, with a condition on what came before.`,
+      path,
+    )
   }
 
-  const checkBeats = (beats: readonly StoryBeat[] | undefined, pathPrefix: string, name: string) => {
+  const checkBeats = (
+    beats: readonly StoryBeat[] | undefined,
+    pathPrefix: string,
+    name: string,
+  ) => {
     const polls = storyPollsOnBeats(beats)
     const seen = new Set<string>()
     for (const { index, poll } of polls) {
@@ -605,10 +589,7 @@ function lintStoryPolls(map: TripMap): TripMapIssue[] {
     })
   }
 
-  map.sites.forEach((site, index) => checkBeats(site.beats, `sites.${index}`, site.name))
-  ;(map.events ?? []).forEach((event, index) =>
-    checkBeats(event.beats, `events.${index}`, event.name),
-  )
+  for (const stop of map.stops) checkBeats(stop.beats, stopPath(map, stop), stop.name)
   return issues
 }
 
@@ -619,7 +600,7 @@ function lintCharacters(map: TripMap): TripMapIssue[] {
     issues.push({ severity: "error", code, message, path })
   const characters = map.characters ?? []
   const characterIds = new Set<string>()
-  const siteIds = new Set(map.sites.map((site) => site.id))
+  const siteIds = new Set(mapSites(map).map((site) => site.id))
 
   characters.forEach((character, index) => {
     if (characterIds.has(character.id)) {
@@ -656,8 +637,20 @@ function lintCharacters(map: TripMap): TripMapIssue[] {
     })
   }
 
-  map.sites.forEach((site, index) => checkBeats(site.beats, `sites.${index}`, site.name))
-  map.events?.forEach((event, index) => checkBeats(event.beats, `events.${index}`, event.name))
+  for (const stop of map.stops) checkBeats(stop.beats, stopPath(map, stop), stop.name)
+  for (const { outcome, path, name } of outcomeSources(map)) {
+    if (outcome.kind !== "challenge") continue
+    for (const moment of ["onSolve", "onExpire"] as const) {
+      const speaker = outcome[moment]?.speaker
+      if (speaker && !characterIds.has(speaker)) {
+        error(
+          "unknown-speaker",
+          `${name} names speaker "${speaker}", which this trip doesn't define.`,
+          `${path}.${moment}.speaker`,
+        )
+      }
+    }
+  }
 
   return issues
 }
@@ -672,7 +665,12 @@ function lintKeyItems(map: TripMap): TripMapIssue[] {
   const keys = map.keyItems ?? []
   const keyIds = new Set<string>()
   keys.forEach((key, index) => {
-    if (keyIds.has(key.id)) error("duplicate-key-id", `Key item id "${key.id}" is used more than once.`, `keyItems.${index}.id`)
+    if (keyIds.has(key.id))
+      error(
+        "duplicate-key-id",
+        `Key item id "${key.id}" is used more than once.`,
+        `keyItems.${index}.id`,
+      )
     keyIds.add(key.id)
   })
   const keyName = (id: string) => keys.find((k) => k.id === id)?.name ?? id
@@ -681,27 +679,43 @@ function lintKeyItems(map: TripMap): TripMapIssue[] {
   for (const { outcome, path, name } of sources) {
     if ((outcome.kind === "give-key" || outcome.kind === "take-key") && !keyIds.has(outcome.key)) {
       const verb = outcome.kind === "give-key" ? "gives" : "takes"
-      error("unknown-key", `${name} ${verb} key item "${outcome.key}", which this trip doesn't define.`, `${path}.key`)
+      error(
+        "unknown-key",
+        `${name} ${verb} key item "${outcome.key}", which this trip doesn't define.`,
+        `${path}.key`,
+      )
     }
     if (outcome.kind === "give-item" && outcome.item) {
       const key = tripKeyIdForDefinition(outcome.item)
       if (key !== undefined && !keyIds.has(key)) {
-        error("unknown-key", `${name} gives key item "${key}", which this trip doesn't define.`, `${path}.item`)
+        error(
+          "unknown-key",
+          `${name} gives key item "${key}", which this trip doesn't define.`,
+          `${path}.item`,
+        )
       }
     }
   }
   for (const { condition, path, name } of conditionSources(map)) {
     for (const key of conditionKeys(condition)) {
       if (!keyIds.has(key)) {
-        error("unknown-key", `${name} checks for key item "${key}", which this trip doesn't define.`, path)
+        error(
+          "unknown-key",
+          `${name} checks for key item "${key}", which this trip doesn't define.`,
+          path,
+        )
       }
     }
   }
-  map.sites.forEach((site, index) => {
+  mapSites(map).forEach((site) => {
     ;(site.shop?.offers ?? []).forEach((offer, i) => {
       const key = tripKeyIdForDefinition(offer.definitionId)
       if (key !== undefined && !keyIds.has(key)) {
-        error("unknown-key", `${site.name} sells key item "${key}", which this trip doesn't define.`, `sites.${index}.shop.offers.${i}.definitionId`)
+        error(
+          "unknown-key",
+          `${site.name} sells key item "${key}", which this trip doesn't define.`,
+          `${stopPath(map, site)}.shop.offers.${i}.definitionId`,
+        )
       }
     })
   })
@@ -710,9 +724,15 @@ function lintKeyItems(map: TripMap): TripMapIssue[] {
   keys.forEach((key, index) => {
     const given = sources.some((s) => s.outcome.kind === "give-key" && s.outcome.key === key.id)
     const definitionId = tripKeyItemDefinitionId(key.id)
-    const sold = map.sites.some((site) => site.shop?.offers?.some((o) => o.definitionId === definitionId))
+    const sold = mapSites(map).some((site) =>
+      site.shop?.offers?.some((o) => o.definitionId === definitionId),
+    )
     if (!given && !sold) {
-      warn("key-never-given", `Nothing gives ${key.name} and no shop sells it, so the van never holds it.`, `keyItems.${index}`)
+      warn(
+        "key-never-given",
+        `Nothing gives ${key.name} and no shop sells it, so the van never holds it.`,
+        `keyItems.${index}`,
+      )
     }
   })
 
@@ -729,7 +749,9 @@ function lintKeyItems(map: TripMap): TripMapIssue[] {
       const read = conditionKeys(source.outcome.when)
       const changed = list
         .slice(0, i)
-        .flatMap((s) => (s.outcome.kind === "give-key" || s.outcome.kind === "take-key" ? [s.outcome] : []))
+        .flatMap((s) =>
+          s.outcome.kind === "give-key" || s.outcome.kind === "take-key" ? [s.outcome] : [],
+        )
         .find((o) => read.includes(o.key))
       if (changed) {
         const verb = changed.kind === "give-key" ? "given" : "taken"
@@ -744,7 +766,7 @@ function lintKeyItems(map: TripMap): TripMapIssue[] {
   return issues
 }
 
-/** Layers, routes, outcomes, and choices (ADR 0222). */
+/** Layers, routes, and outcomes (ADR 0222). */
 function lintBranches(
   map: TripMap,
   paths: ReturnType<typeof enumeratePaths>["paths"][number]["path"][],
@@ -759,59 +781,106 @@ function lintBranches(
   const layers = map.layers ?? []
   const routeIds = new Set([MAIN_ROUTE_ID, ...routes.map((route) => route.id)])
   const layerIds = new Set(layers.map((layer) => layer.id))
-  const siteIds = new Set(map.sites.map((site) => site.id))
+  const siteIds = new Set(mapSites(map).map((site) => site.id))
   const seenRoutes = new Set<string>()
   const seenLayers = new Set<string>()
 
   const tripMaps = map.maps ?? []
   const mapIds = new Set<string>()
   tripMaps.forEach((tripMap, index) => {
-    if (mapIds.has(tripMap.id)) error("duplicate-map-id", `Map id "${tripMap.id}" is used more than once.`, `maps.${index}.id`)
+    if (mapIds.has(tripMap.id))
+      error(
+        "duplicate-map-id",
+        `Map id "${tripMap.id}" is used more than once.`,
+        `maps.${index}.id`,
+      )
     mapIds.add(tripMap.id)
   })
 
   layers.forEach((layer, index) => {
-    if (seenLayers.has(layer.id)) error("duplicate-layer-id", `Layer id "${layer.id}" is used more than once.`, `layers.${index}.id`)
+    if (seenLayers.has(layer.id))
+      error(
+        "duplicate-layer-id",
+        `Layer id "${layer.id}" is used more than once.`,
+        `layers.${index}.id`,
+      )
     seenLayers.add(layer.id)
     for (const mapId of layer.maps ?? []) {
       if (!mapIds.has(mapId)) {
-        error("unknown-map", `${layer.name} opts into map "${mapId}", which this trip doesn't define.`, `layers.${index}.maps`)
+        error(
+          "unknown-map",
+          `${layer.name} opts into map "${mapId}", which this trip doesn't define.`,
+          `layers.${index}.maps`,
+        )
       }
     }
   })
 
   tripMaps.forEach((tripMap, index) => {
     if (!layers.some((layer) => layer.maps?.includes(tripMap.id))) {
-      warn("map-reveals-nothing", `No layer opts into ${tripMap.name}, so using it does nothing.`, `maps.${index}`)
+      warn(
+        "map-reveals-nothing",
+        `No layer opts into ${tripMap.name}, so using it does nothing.`,
+        `maps.${index}`,
+      )
     }
   })
 
   routes.forEach((route, index) => {
     const path = `routes.${index}`
-    if (seenRoutes.has(route.id)) error("duplicate-route-id", `Route id "${route.id}" is used more than once.`, `${path}.id`)
+    if (seenRoutes.has(route.id))
+      error("duplicate-route-id", `Route id "${route.id}" is used more than once.`, `${path}.id`)
     seenRoutes.add(route.id)
     const parent = forkParent(route)
     if (!routeIds.has(parent)) {
-      error("unknown-route", `${route.name} forks off "${parent}", which isn't a route.`, `${path}.from.route`)
+      error(
+        "unknown-route",
+        `${route.name} forks off "${parent}", which isn't a route.`,
+        `${path}.from.route`,
+      )
     } else if (route.from.mile > routeLength(map, parent) + ROUTE_END_TOLERANCE_MILES) {
-      error("fork-beyond-route", `${route.name} forks at mile ${fmt(route.from.mile)}, past the end of its parent.`, `${path}.from.mile`)
+      error(
+        "fork-beyond-route",
+        `${route.name} forks at mile ${fmt(route.from.mile)}, past the end of its parent.`,
+        `${path}.from.mile`,
+      )
     }
     if (route.layer && !layerIds.has(route.layer)) {
-      error("unknown-layer", `${route.name}'s fork names layer "${route.layer}", which doesn't exist.`, `${path}.layer`)
+      error(
+        "unknown-layer",
+        `${route.name}'s fork names layer "${route.layer}", which doesn't exist.`,
+        `${path}.layer`,
+      )
     }
-    const destinations = map.sites.filter((s) => siteRoute(s) === route.id && isDestination(s))
+    const destinations = mapSites(map).filter((s) => siteRoute(s) === route.id && isDestination(s))
     if (route.end.kind === "rejoin") {
       const target = rejoinRoute(route)!
       if (!routeIds.has(target)) {
-        error("unknown-route", `${route.name} rejoins "${target}", which isn't a route.`, `${path}.end.route`)
+        error(
+          "unknown-route",
+          `${route.name} rejoins "${target}", which isn't a route.`,
+          `${path}.end.route`,
+        )
       } else if (route.end.mile > routeLength(map, target) + ROUTE_END_TOLERANCE_MILES) {
-        error("rejoin-beyond-route", `${route.name} rejoins at mile ${fmt(route.end.mile)}, past the end of its target.`, `${path}.end.mile`)
+        error(
+          "rejoin-beyond-route",
+          `${route.name} rejoins at mile ${fmt(route.end.mile)}, past the end of its target.`,
+          `${path}.end.mile`,
+        )
       }
       if (target === parent && route.end.mile < route.from.mile - 1e-9) {
-        error("rejoin-before-fork", `${route.name} rejoins before its fork, which would loop the van.`, `${path}.end.mile`)
+        error(
+          "rejoin-before-fork",
+          `${route.name} rejoins before its fork, which would loop the van.`,
+          `${path}.end.mile`,
+        )
       }
       if (destinations.length > 0) {
-        error("rejoin-with-destination", `${route.name} rejoins another road, so it can't hold a destination.`, `${path}.end`)
+        error(
+          "rejoin-with-destination",
+          `${route.name} rejoins another road, so it can't hold a destination.`,
+          `${path}.end`,
+        )
       }
     } else {
       if (destinations.length !== 1) {
@@ -824,61 +893,102 @@ function lintBranches(
       for (const destination of destinations) {
         const length = routeLength(map, route.id)
         if (Math.abs(destination.mile - length) > ROUTE_END_TOLERANCE_MILES) {
-          error("destination-not-at-end", `${destination.name} is at mile ${fmt(destination.mile)} but ${route.name} is ${fmt(length)} miles.`, `sites.${map.sites.indexOf(destination)}.mile`)
+          error(
+            "destination-not-at-end",
+            `${destination.name} is at mile ${fmt(destination.mile)} but ${route.name} is ${fmt(length)} miles.`,
+            `${stopPath(map, destination)}.mile`,
+          )
         }
       }
     }
-    if (route.entry.kind === "outcome" && !outcomeSources(map).some((s) => s.outcome.kind === "divert" && s.outcome.route === route.id)) {
-      warn("route-never-taken", `Nothing diverts to ${route.name}, so the van never takes it.`, `${path}.entry`)
+    if (
+      route.entry.kind === "outcome" &&
+      !outcomeSources(map).some((s) => s.outcome.kind === "divert" && s.outcome.route === route.id)
+    ) {
+      warn(
+        "route-never-taken",
+        `Nothing diverts to ${route.name}, so the van never takes it.`,
+        `${path}.entry`,
+      )
     }
     if (route.end.kind === "rejoin" && rejoinRoute(route) === parent) {
-      for (const site of map.sites) {
+      for (const site of mapSites(map)) {
         if (siteRoute(site) !== parent || isDestination(site)) continue
-        if (site.mile > route.from.mile && site.mile < route.end.mile && !resolveSiteSettings(map, site).optional) {
-          warn("mandatory-bypassable", `${route.name} bypasses ${site.name}, which is mandatory.`, `sites.${map.sites.indexOf(site)}`)
+        if (
+          site.mile > route.from.mile &&
+          site.mile < route.end.mile &&
+          !resolveSiteSettings(map, site).optional
+        ) {
+          warn(
+            "mandatory-bypassable",
+            `${route.name} bypasses ${site.name}, which is mandatory.`,
+            stopPath(map, site),
+          )
         }
       }
     }
   })
 
   // Route and layer references on content.
-  const content = [
-    ...map.sites.map((item, index) => ({ item, path: `sites.${index}`, name: item.name })),
-    ...(map.events ?? []).map((item, index) => ({ item, path: `events.${index}`, name: item.name })),
-  ]
-  for (const { item, path, name } of content) {
+  for (const item of map.stops) {
+    const path = stopPath(map, item)
+    const name = item.name
     if (item.route && !routeIds.has(item.route)) {
-      error("unknown-route", `${name} is on route "${item.route}", which doesn't exist.`, `${path}.route`)
+      error(
+        "unknown-route",
+        `${name} is on route "${item.route}", which doesn't exist.`,
+        `${path}.route`,
+      )
     }
     if (item.layer && !layerIds.has(item.layer)) {
-      error("unknown-layer", `${name} is in layer "${item.layer}", which doesn't exist.`, `${path}.layer`)
+      error(
+        "unknown-layer",
+        `${name} is in layer "${item.layer}", which doesn't exist.`,
+        `${path}.layer`,
+      )
     }
   }
-  map.sites.forEach((site, index) => {
-    ;(site.beats ?? []).forEach((beat, beatIndex) => {
+  for (const stop of map.stops) {
+    ;(stop.beats ?? []).forEach((beat, beatIndex) => {
       if (typeof beat.at === "number" && beat.at <= 0) {
         error(
           "beat-not-after-start",
-          `${site.name}: timed beats must come after arrival. Use "arrival" for opening copy.`,
-          `sites.${index}.beats.${beatIndex}.at`,
+          `${stop.name}: timed beats must come after arrival. Use "arrival" for opening copy.`,
+          `${stopPath(map, stop)}.beats.${beatIndex}.at`,
         )
       }
     })
-  })
+  }
 
   // Outcomes: references, and diverts need a fork ahead of their source.
   for (const { outcome, path, name, route, mile } of outcomeSources(map)) {
     if ((outcome.kind === "unlock" || outcome.kind === "lock") && !layerIds.has(outcome.layer)) {
-      error("unknown-layer", `${name} ${outcome.kind}s layer "${outcome.layer}", which doesn't exist.`, path)
+      error(
+        "unknown-layer",
+        `${name} ${outcome.kind}s layer "${outcome.layer}", which doesn't exist.`,
+        path,
+      )
     }
     if (outcome.kind === "reveal" && !siteIds.has(outcome.site)) {
-      error("unknown-site", `${name} reveals "${outcome.site}", which isn't a stop on this trip.`, path)
+      error(
+        "unknown-site",
+        `${name} reveals "${outcome.site}", which isn't a stop on this trip.`,
+        path,
+      )
     }
     if (
-      (outcome.kind === "install-part" || outcome.kind === "remove-part") &&
+      (outcome.kind === "install-part" ||
+        outcome.kind === "remove-part" ||
+        (outcome.kind === "van-effect" && outcome.effect === "loan-part")) &&
+      outcome.part !== undefined &&
       !isVanPartDefinitionId(outcome.part)
     ) {
-      const verb = outcome.kind === "install-part" ? "installs" : "removes"
+      const verb =
+        outcome.kind === "install-part"
+          ? "installs"
+          : outcome.kind === "remove-part"
+            ? "removes"
+            : "loans"
       error(
         "unknown-part",
         `${name} ${verb} "${outcome.part}", which isn't a lasting van part.`,
@@ -889,28 +999,20 @@ function lintBranches(
       const target = altRoute(map, outcome.route)
       if (!target) {
         error("unknown-route", `${name} diverts to "${outcome.route}", which isn't a route.`, path)
-      } else if (route !== undefined && mile !== undefined && forkParent(target) === route && target.from.mile < mile) {
-        error("divert-behind", `${name} diverts to ${target.name}, but its fork is behind it.`, path)
+      } else if (
+        route !== undefined &&
+        mile !== undefined &&
+        forkParent(target) === route &&
+        target.from.mile < mile
+      ) {
+        error(
+          "divert-behind",
+          `${name} diverts to ${target.name}, but its fork is behind it.`,
+          path,
+        )
       }
     }
   }
-
-  // Choices.
-  ;(map.events ?? []).forEach((event, index) => {
-    const choices = (event.resolution ?? []).flatMap((entry, i) => (entry.kind === "choice" ? [{ entry, i }] : []))
-    for (const { entry, i } of choices) {
-      if (!entry.options.some((option) => option.id === entry.default)) {
-        error("choice-default", `${event.name}: the choice's default isn't one of its options.`, `events.${index}.resolution.${i}.default`)
-      }
-      const ids = new Set(entry.options.map((o) => o.id))
-      if (ids.size !== entry.options.length) {
-        error("choice-duplicate-option", `${event.name}: two choice options share an id.`, `events.${index}.resolution.${i}.options`)
-      }
-    }
-    if (event.effect?.kind === "slow" && choices.length > 1) {
-      error("slow-multiple-choices", `${event.name} slows the van, so it can host only one choice.`, `events.${index}.resolution`)
-    }
-  })
 
   // Layers nothing unlocks.
   const unlocked = new Set(
@@ -918,7 +1020,11 @@ function lintBranches(
   )
   layers.forEach((layer, index) => {
     if (!unlocked.has(layer.id) && !layer.maps?.some((id) => mapIds.has(id))) {
-      warn("layer-never-unlocked", `Nothing unlocks ${layer.name}, so its stops never appear.`, `layers.${index}`)
+      warn(
+        "layer-never-unlocked",
+        `Nothing unlocks ${layer.name}, so its stops never appear.`,
+        `layers.${index}`,
+      )
     }
   })
 
@@ -928,13 +1034,20 @@ function lintBranches(
       const seen: { route: string; from: number; to: number }[] = []
       const loops = path.segments.some((segment) => {
         const hit = seen.some(
-          (s) => s.route === segment.route && segment.fromMile < s.to - 1e-9 && s.from < segment.toMile - 1e-9,
+          (s) =>
+            s.route === segment.route &&
+            segment.fromMile < s.to - 1e-9 &&
+            s.from < segment.toMile - 1e-9,
         )
         seen.push({ route: segment.route, from: segment.fromMile, to: segment.toMile })
         return hit
       })
       if (loops) {
-        error("route-cycle", `The roads loop: ${pathLabel(map, path)} drives the same stretch twice.`, "routes")
+        error(
+          "route-cycle",
+          `The roads loop: ${pathLabel(map, path)} drives the same stretch twice.`,
+          "routes",
+        )
         break
       }
     }
@@ -946,53 +1059,32 @@ export function hasLintErrors(issues: TripMapIssue[]): boolean {
   return issues.some((issue) => issue.severity === "error")
 }
 
-/** Trip event rules (ADR 0220). `endOf`: where an event's route ends (main: the destination). */
+/** Trip event rules (ADR 0228, 0295). `endOf`: where an event's route ends (main: the destination). */
 function lintEvents(map: TripMap, endOf: (route: string) => number): TripMapIssue[] {
   // Mechanic lookups on main read main alone (sites on other routes sit at their own miles).
-  const mainOnly: TripMap = { ...map, sites: map.sites.filter((s) => siteRoute(s) === MAIN_ROUTE_ID) }
+  const mainOnly: TripMap = {
+    ...map,
+    stops: mapSites(map).filter((s) => siteRoute(s) === MAIN_ROUTE_ID),
+  }
   const issues: TripMapIssue[] = []
-  const events = map.events ?? []
-  const eventIds = new Set<string>()
   // Fuel events are tried in order; one without a `when` hides every one after it (ADR 0248).
   let unconditionalFuel: string | null = null
-  events.forEach((event, index) => {
-    const path = `events.${index}`
+  for (const event of mapEvents(map)) {
+    const path = stopPath(map, event)
     const error = (code: string, message: string, at = path) =>
       issues.push({ severity: "error", code, message, path: at })
+    const warn = (code: string, message: string, at = path) =>
+      issues.push({ severity: "warning", code, message, path: at })
     const label = event.name
-    if (eventIds.has(event.id)) {
-      error("duplicate-event-id", `Event id "${event.id}" is used more than once.`, `${path}.id`)
-    }
-    eventIds.add(event.id)
+    const steps = stepOutcomes(event.beats)
 
-    const chain = event.resolution ?? []
-    if (event.effect?.kind === "slow" && event.durationMinutes === undefined) {
-      error("slow-without-duration", `${label} slows the van but has no duration.`, `${path}.durationMinutes`)
+    if (!eventCanHold(event) && event.beats?.some((beat) => beat.at === "departure")) {
+      warn(
+        "departure-never-runs",
+        `${label} never holds the van, so its departure beats never run. Use a timed beat, or give the event a stop time or a challenge.`,
+        `${path}.beats`,
+      )
     }
-    if (event.effect?.kind === "stop" && chain.length === 0) {
-      error("stop-without-resolution", `${label} stops the van but nothing resolves it.`, `${path}.resolution`)
-    }
-    chain.forEach((entry, entryIndex) => {
-      if (entry.kind !== "item") return
-      for (const item of entry.items ?? []) {
-        if (!vanConsumable(item)) {
-          error(
-            "unknown-event-item",
-            `${label}: "${item}" isn't a road-trip consumable, so it can't end the event.`,
-            `${path}.resolution.${entryIndex}.items`,
-          )
-        }
-      }
-    })
-    ;(event.beats ?? []).forEach((beat, beatIndex) => {
-      if (typeof beat.at === "number" && beat.at <= 0) {
-        error(
-          "beat-not-after-start",
-          `${label}: timed beats must come after the event starts. Use "arrival" for opening copy.`,
-          `${path}.beats.${beatIndex}.at`,
-        )
-      }
-    })
 
     if (eventTrigger(event) === "fuel") {
       if (unconditionalFuel !== null) {
@@ -1003,21 +1095,25 @@ function lintEvents(map: TripMap, endOf: (route: string) => number): TripMapIssu
       }
       if (!event.when) unconditionalFuel ??= label
       if (event.mile !== undefined) {
-        error("fuel-event-with-mile", `${label} follows an empty tank, so it can't also have a mile.`, `${path}.mile`)
-      }
-      if (event.effect?.kind !== "stop" || !chain.some((entry) => entry.kind === "refuel")) {
         error(
-          "fuel-event-without-refuel",
-          `${label} follows an empty tank, so it must stop the van and refuel it.`,
-          `${path}.resolution`,
+          "fuel-event-with-mile",
+          `${label} follows an empty tank, so it can't also have a mile.`,
+          `${path}.mile`,
         )
       }
-      return
+      if (!steps.some((step) => step.kind === "refuel")) {
+        error(
+          "fuel-event-without-refuel",
+          `${label} follows an empty tank, so one of its beats must refuel the van.`,
+          `${path}.beats`,
+        )
+      }
+      continue
     }
 
     if (event.mile === undefined) {
       error("event-missing-mile", `${label} has no mile, so it never fires.`, `${path}.mile`)
-      return
+      continue
     }
     if (event.mile >= endOf(siteRoute(event))) {
       error(
@@ -1025,22 +1121,50 @@ function lintEvents(map: TripMap, endOf: (route: string) => number): TripMapIssu
         `${label} at mile ${fmt(event.mile)} is at or past the end of its route, so it never fires.`,
         `${path}.mile`,
       )
-      return
+      continue
     }
     if (
       siteRoute(event) === MAIN_ROUTE_ID &&
-      event.effect?.kind === "stop" &&
-      chain.some((entry) => entry.kind === "tow") &&
+      steps.some((step) => step.kind === "tow") &&
       !nearestMechanicAhead(mainOnly, event.mile)
     ) {
-      issues.push({
-        severity: "warning",
-        code: "no-mechanic",
-        message: `${label} at mile ${fmt(event.mile)} has no Mechanic ahead; a mobile mechanic repairs it on the shoulder.`,
-        path: `${path}.mile`,
-      })
+      warn(
+        "no-mechanic",
+        `${label} at mile ${fmt(event.mile)} has no Mechanic ahead; a mobile mechanic repairs it on the shoulder.`,
+        `${path}.mile`,
+      )
     }
-  })
+  }
+  return issues
+}
+
+/** Steps hold the van on the road, so only events can carry them (ADR 0295). */
+function lintSteps(map: TripMap): TripMapIssue[] {
+  const issues: TripMapIssue[] = []
+  const error = (code: string, message: string, path: string) =>
+    issues.push({ severity: "error", code, message, path })
+  for (const { outcome, path, name, beat, stop } of outcomeSources(map)) {
+    if (!isStepOutcome(outcome)) continue
+    if (stop.kind === "site") {
+      error(
+        "step-on-site",
+        `${name} has a ${outcome.kind} step, but steps only run on events. A site already parks the van.`,
+        path,
+      )
+    } else if (beat.at === "departure") {
+      error(
+        "step-on-departure",
+        `${name} has a ${outcome.kind} step on a departure beat, but the event is already over then.`,
+        path,
+      )
+    }
+    if (outcome.kind !== "tow") continue
+    for (const item of outcome.gear ?? []) {
+      if (gearSpec(item)?.gear.kind !== "repairs") {
+        error("unknown-gear", `${name}: "${item}" doesn't shorten a tow.`, `${path}.gear`)
+      }
+    }
+  }
   return issues
 }
 
@@ -1048,7 +1172,7 @@ function fmt(value: number): string {
   return Number.isInteger(value) ? String(value) : value.toFixed(1)
 }
 
-/** Stop challenges and the `{ solved }` conditions that read them (ADR 0274). */
+/** Challenges and the `{ solved }` conditions that read them (ADR 0274, 0295). */
 function lintChallenges(map: TripMap): TripMapIssue[] {
   const issues: TripMapIssue[] = []
   const error = (code: string, message: string, path: string) =>
@@ -1056,34 +1180,35 @@ function lintChallenges(map: TripMap): TripMapIssue[] {
   const warn = (code: string, message: string, path: string) =>
     issues.push({ severity: "warning", code, message, path })
 
-  for (const { outcome, path, name } of outcomeSources(map)) {
-    if (outcome.kind !== "challenge") continue
-    if (!path.startsWith("sites.") || path.includes(".onSolve.")) {
+  const checkChallenge = (challenge: StoryChallengeOutcome, path: string, name: string) => {
+    if (!challengeCanEnd(challenge)) {
       error(
-        path.includes(".onSolve.") ? "challenge-in-onsolve" : "challenge-outside-site",
-        path.includes(".onSolve.")
-          ? `${name} nests a challenge inside onSolve. A solve cannot open another challenge.`
-          : `${name} opens a challenge, but challenges belong on a site story beat.`,
+        "challenge-unsolvable",
+        `${name} opens a challenge nothing can end. Give it an answer, gear that solves it, or a time limit.`,
         path,
       )
     }
-  }
-
-  const checkResolutions = (
-    resolutions: readonly ChallengeResolution[] | undefined,
-    path: string,
-    name: string,
-  ) => {
-    if (!resolutions || resolutions.length === 0) {
-      error(
-        "challenge-without-resolutions",
-        `${name} opens a challenge with no way to solve it.`,
-        path,
+    if (challenge.onExpire && challenge.holdUntilMinutes === undefined) {
+      warn(
+        "expire-without-limit",
+        `${name} says what happens when time runs out, but its challenge has no time limit.`,
+        `${path}.onExpire`,
       )
-      return
+    }
+    for (const item of challenge.gear ?? []) {
+      const gear = gearSpec(item)?.gear
+      if (!gear || gear.kind === "repairs") {
+        error("unknown-gear", `${name}: "${item}" doesn't help with a challenge.`, `${path}.gear`)
+      } else if (gear.kind === "ease" && challenge.pace === undefined) {
+        warn(
+          "gear-does-nothing",
+          `${name}: ${gearSpec(item)!.name} eases a crawl, but this challenge stops the van.`,
+          `${path}.gear`,
+        )
+      }
     }
     const vias = new Set<string>()
-    resolutions.forEach((resolution, i) => {
+    ;(challenge.resolutions ?? []).forEach((resolution, i) => {
       const via = resolutionVia(resolution)
       if (vias.has(via)) {
         error(
@@ -1103,126 +1228,109 @@ function lintChallenges(map: TripMap): TripMapIssue[] {
     })
   }
 
-  const checkBeats = (
-    beats: readonly StoryBeat[] | undefined,
-    pathPrefix: string,
-    name: string,
-    site: boolean,
-  ) => {
-    const challenges = storyChallengesOnBeats(beats)
-    const seenChallenges = new Set<string>()
-    for (const { index, challenge } of challenges) {
-      if (seenChallenges.has(challenge.id)) {
+  for (const stop of map.stops) {
+    const prefix = stopPath(map, stop)
+    const name = stop.name
+    const beats = stop.beats ?? []
+    const visited = beatOutcomes(beats)
+    const readSolved = [
+      ...beats.map((beat) => beat.when),
+      ...visited.map(({ outcome }) => outcome.when),
+    ].flatMap((when) => (when ? conditionSolved(when).map((leaf) => leaf.solved) : []))
+    const byId = new Map<string, { at: StoryBeat["at"]; challenge: StoryChallengeOutcome }>()
+
+    for (const { outcome, path: local, beat, within } of visited) {
+      if (outcome.kind !== "challenge") continue
+      const path = `${prefix}.${local}`
+      if (within.length > 0) {
+        error(
+          "nested-challenge",
+          `${name} opens a challenge inside another outcome. Put it on its own beat, with a condition on what came before.`,
+          path,
+        )
+        continue
+      }
+      if (byId.has(outcome.id)) {
         error(
           "duplicate-challenge-id",
-          `${name} opens challenge "${challenge.id}" more than once. Give each challenge its own id.`,
-          `${pathPrefix}.beats.${index}.outcomes`,
+          `${name} opens challenge "${outcome.id}" more than once. Give each challenge its own id.`,
+          path,
         )
       }
-      seenChallenges.add(challenge.id)
+      byId.set(outcome.id, { at: beat.at, challenge: outcome })
+      if (beat.at === "departure") {
+        error(
+          "challenge-on-departure",
+          `${name} opens a challenge on a departure beat. Challenges belong on arrival or elapsed beats.`,
+          path,
+        )
+      }
+      if (stop.kind === "site" && outcome.pace !== undefined) {
+        error(
+          "pace-on-site",
+          `${name} slows the van to a crawl, but it's parked there. Pace only works on events.`,
+          `${path}.pace`,
+        )
+      }
+      checkChallenge(outcome, path, name)
+      if (
+        stop.kind === "site" &&
+        !outcome.onSolve &&
+        !outcome.onExpire &&
+        !readSolved.includes(outcome.id)
+      ) {
+        warn(
+          "challenge-unread",
+          `${name} opens challenge "${outcome.id}" with no onSolve and no later beat that reads { solved }.`,
+          path,
+        )
+      }
     }
-    const byId = new Map(challenges.map(({ index, challenge }) => [challenge.id, { index, challenge }]))
-    const readers = new Set<string>()
 
-    ;(beats ?? []).forEach((beat, beatIndex) => {
-      ;(beat.outcomes ?? []).forEach((outcome, i) => {
-        if (outcome.kind !== "challenge") return
-        const path = `${pathPrefix}.beats.${beatIndex}.outcomes.${i}`
-        if (site && beat.at === "departure") {
+    const whens: { when: TripCondition; at: StoryBeat["at"]; path: string }[] = []
+    beats.forEach((beat, i) => {
+      if (beat.when) whens.push({ when: beat.when, at: beat.at, path: `${prefix}.beats.${i}.when` })
+    })
+    for (const { outcome, path, beat } of visited) {
+      if (outcome.when)
+        whens.push({ when: outcome.when, at: beat.at, path: `${prefix}.${path}.when` })
+    }
+    for (const { when, at, path } of whens) {
+      if (!conditionReadsSolved(when)) continue
+      for (const leaf of conditionSolved(when)) {
+        const authored = byId.get(leaf.solved)
+        if (!authored) {
           error(
-            "challenge-on-departure",
-            `${name} opens a challenge on a departure beat. Challenges belong on arrival or elapsed beats.`,
+            "unknown-challenge",
+            `${name} checks challenge "${leaf.solved}", which no earlier beat on this stop opens.`,
             path,
           )
+          continue
         }
-        checkResolutions(outcome.resolutions, path, name)
-        const nested = outcome.onSolve?.outcomes ?? []
-        nested.forEach((child, n) => {
-          if (child.kind === "challenge") {
+        if (leaf.via !== undefined) {
+          const vias = new Set([
+            ...(authored.challenge.resolutions ?? []).map(resolutionVia),
+            ...gearVias(authored.challenge),
+            "host",
+          ])
+          if (!vias.has(leaf.via)) {
             error(
-              "challenge-in-onsolve",
-              `${name} nests a challenge inside onSolve. A solve cannot open another challenge.`,
-              `${path}.onSolve.outcomes.${n}`,
-            )
-          }
-        })
-        const hasReader = (beats ?? []).some(
-          (later) => later.when && conditionSolved(later.when).some((leaf) => leaf.solved === outcome.id),
-        )
-        const outcomeReads = (beats ?? []).some((later) =>
-          (later.outcomes ?? []).some(
-            (entry) => entry.when && conditionSolved(entry.when).some((leaf) => leaf.solved === outcome.id),
-          ),
-        )
-        if (!outcome.onSolve && !hasReader && !outcomeReads) {
-          warn(
-            "challenge-unread",
-            `${name} opens challenge "${outcome.id}" with no onSolve and no later beat that reads { solved }.`,
-            path,
-          )
-        }
-      })
-
-      const whens: { when: NonNullable<StoryBeat["when"]>; path: string }[] = []
-      if (beat.when) whens.push({ when: beat.when, path: `${pathPrefix}.beats.${beatIndex}.when` })
-      ;(beat.outcomes ?? []).forEach((outcome, i) => {
-        if (outcome.when) {
-          whens.push({
-            when: outcome.when,
-            path: `${pathPrefix}.beats.${beatIndex}.outcomes.${i}.when`,
-          })
-        }
-        if (outcome.kind === "challenge") {
-          ;(outcome.onSolve?.outcomes ?? []).forEach((child, n) => {
-            if (child.when) {
-              whens.push({
-                when: child.when,
-                path: `${pathPrefix}.beats.${beatIndex}.outcomes.${i}.onSolve.outcomes.${n}.when`,
-              })
-            }
-          })
-        }
-      })
-      for (const { when, path } of whens) {
-        if (!conditionReadsSolved(when)) continue
-        for (const leaf of conditionSolved(when)) {
-          readers.add(leaf.solved)
-          const authored = byId.get(leaf.solved)
-          if (!authored) {
-            error(
-              "unknown-challenge",
-              `${name} checks challenge "${leaf.solved}", which no earlier beat on this stop opens.`,
-              path,
-            )
-            continue
-          }
-          if (leaf.via !== undefined) {
-            const vias = new Set(authored.challenge.resolutions.map(resolutionVia))
-            vias.add("host")
-            if (!vias.has(leaf.via)) {
-              error(
-                "condition-unknown-via",
-                `${name} checks via "${leaf.via}" on challenge "${leaf.solved}", which that challenge doesn't record.`,
-                path,
-              )
-            }
-          }
-          if (!beatIsStrictlyAfter(beat.at, beats![authored.index]!.at)) {
-            error(
-              "challenge-not-earlier",
-              `${name} checks challenge "${leaf.solved}" before it can be solved. Put the check on a later beat.`,
+              "condition-unknown-via",
+              `${name} checks via "${leaf.via}" on challenge "${leaf.solved}", which that challenge doesn't record.`,
               path,
             )
           }
+        }
+        if (!beatIsStrictlyAfter(at, authored.at)) {
+          error(
+            "challenge-not-earlier",
+            `${name} checks challenge "${leaf.solved}" before it can be solved. Put the check on a later beat.`,
+            path,
+          )
         }
       }
-    })
+    }
   }
-
-  map.sites.forEach((site, index) => checkBeats(site.beats, `sites.${index}`, site.name, true))
-  ;(map.events ?? []).forEach((event, index) =>
-    checkBeats(event.beats, `events.${index}`, event.name, false),
-  )
   return issues
 }
 
@@ -1266,7 +1374,9 @@ function soldFormats(stock: PhysicalMediaStock | undefined): PhysicalMediaFormat
   if (!stock) return []
   const sold = new Set<PhysicalMediaFormat>()
   if (stock.library) {
-    for (const format of stock.library.formats?.length ? stock.library.formats : PHYSICAL_MEDIA_FORMATS) {
+    for (const format of stock.library.formats?.length
+      ? stock.library.formats
+      : PHYSICAL_MEDIA_FORMATS) {
       sold.add(format)
     }
   }

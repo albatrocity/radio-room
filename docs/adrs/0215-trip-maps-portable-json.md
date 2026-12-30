@@ -1,7 +1,7 @@
 # 0215. Trip Maps as portable JSON
 
 **Date:** 2026-10-02
-**Status:** Accepted. Amended 2026-10-16 (composed site shops). Partially superseded by [0222](0222-physical-media-carry.md) and [0228](0228-trip-events.md) (`scriptedEvents` replaced by `events`)
+**Status:** Accepted. Amended 2026-10-16 (composed site shops). Partially superseded by [0222](0222-physical-media-carry.md) and [0228](0228-trip-events.md) (`scriptedEvents` replaced by `events`). Amended by [0295](0295-one-stop-list-and-event-challenges.md) (`stops`, version 2)
 
 > **Partially superseded by [0222](0222-physical-media-carry.md):** sites no longer name catalog shops (`shop.shopIds`). Records sell through `services.physicalMedia`, Game Studio has no catalog shop picker, and the per-shop site presets are replaced by a generic Record shop preset. [0223](0223-van-shared-playback-formats.md) adds `tuning.vanPlayback`.
 

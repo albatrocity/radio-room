@@ -1,3 +1,4 @@
+import { mapSites } from "@repo/road-trip-map"
 import {
   Box,
   Button,
@@ -97,7 +98,7 @@ export function TripCharacterInspector({ character, draft, onChange, onRemove }:
               }
             >
               <option value="">None</option>
-              {draft.sites.map((site) => (
+              {mapSites(draft).map((site) => (
                 <option key={site.id} value={site.id}>
                   {site.icon} {site.name}
                 </option>

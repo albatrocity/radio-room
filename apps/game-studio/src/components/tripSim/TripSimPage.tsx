@@ -17,7 +17,7 @@ import {
 import { CornerUpRight, MoveUp } from "lucide-react"
 import { useEffect, useState } from "react"
 import { scalePrice } from "@repo/game-logic"
-import {
+import { mapSites,
   INCIDENT_PRESETS,
   TRIGGERABLE_INCIDENT_IDS,
   interpolateFuelGallons,
@@ -310,6 +310,7 @@ function Decisions({ room }: { room: TripSimRoom }) {
   const fund = room.state.fund
   const items = room.incidentItems()
   const incident = room.state.incident
+  const step = incident?.running ? incident.steps[incident.step] : undefined
   const [pledge, setPledge] = useState("10")
 
   return (
@@ -396,8 +397,12 @@ function Decisions({ room }: { room: TripSimRoom }) {
       {incident ? (
         <Stack gap="2">
           <Text fontSize="sm" fontWeight="semibold">
-            {incident.icon} {incident.name} · step {incident.step + 1} of {incident.steps.length} (
-            {incident.steps[incident.step]?.kind ?? "done"})
+            {incident.icon} {incident.name}
+            {step
+              ? ` · step ${incident.step + 1} of ${incident.steps.length} (${step.kind})`
+              : room.openChallenge()
+                ? " · waiting on the challenge"
+                : ""}
           </Text>
           <HStack gap="2" wrap="wrap">
             {items.map((item) => (
@@ -466,14 +471,14 @@ function LayersSidebar({ room }: { room: TripSimRoom }) {
 function activeShopSite(room: TripSimRoom): TripSite | null {
   const scopeId = room.state.shopScopeId ?? room.openShopScopeId
   if (scopeId) {
-    const byScope = room.sim.map.sites.find(
+    const byScope = mapSites(room.sim.map).find(
       (s) => siteShopScopeId(room.state.tripId, s.id) === scopeId,
     )
     if (byScope) return byScope
   }
   const parkedId = room.state.blockers.find((b) => b.kind === "parked")?.siteId
   if (!parkedId) return null
-  return room.sim.map.sites.find((s) => s.id === parkedId) ?? null
+  return mapSites(room.sim.map).find((s) => s.id === parkedId) ?? null
 }
 
 function RecordPicksList({
@@ -879,7 +884,9 @@ function SimPanel({
               })`
             : state.status === "loaded"
               ? "Click Depart to put the van on the road."
-              : "No pending events."}
+              : room.openChallenge()
+                ? "Waiting for the room to solve the challenge."
+                : "No pending events."}
         </Text>
 
         <Stack gap="0.5">

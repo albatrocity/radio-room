@@ -23,9 +23,15 @@ import {
 import { USER_EFFECT_CATALOG, userEffectStacks } from "./userEffects"
 import { GENERIC_SITE_PRESETS, siteFromPreset } from "./presets"
 import { eventFromPreset } from "./incidents"
+import { mapEvents, mapSites } from "./stops"
 
 function clone(): TripMapInput {
   return structuredClone(SAMPLE_TRIP_MAP)
+}
+
+/** Swap the map's events, keeping its sites. */
+function setEvents(m: TripMapInput, events: TripMapInput["stops"]): void {
+  m.stops = [...mapSites(m), ...events]
 }
 
 function codes(result: ReturnType<typeof parseTripMap>): string[] {
@@ -66,93 +72,77 @@ describe("parseTripMap", () => {
 
   it("reports schema errors with paths", () => {
     const input = clone() as Record<string, unknown>
-    input.schemaVersion = 2
+    input.title = ""
     const result = parseTripMap(input)
     expect(result.ok).toBe(false)
-    expect(result.issues[0]?.path).toBe("schemaVersion")
+    expect(result.issues[0]?.path).toBe("title")
   })
 
   it("accepts site story beats and rejects an empty narrative", () => {
     const input = clone()
-    input.sites[0]!.beats = [
+    mapSites(input)[0]!.beats = [
       { at: "arrival", narrative: "Welcome in.", narrativeVariant: "site" },
       { at: "departure", narrative: "The owner leans in close.", narrativeVariant: "info" },
     ]
     expect(parseTripMap(input).ok).toBe(true)
-    input.sites[0]!.beats = [{ at: "departure", narrative: "" }]
+    mapSites(input)[0]!.beats = [{ at: "departure", narrative: "" }]
     expect(parseTripMap(input).ok).toBe(false)
   })
 
   it("accepts whenAt on an elapsed beat (ADR 0261)", () => {
     const input = clone()
     input.keyItems = [{ id: "snacks", name: "Snacks" }]
-    input.sites[0]!.beats = [
+    mapSites(input)[0]!.beats = [
       { at: 1, when: { has: "snacks" }, whenAt: "now", narrative: "Still holding snacks." },
       { at: 2, when: { has: "snacks" }, whenAt: "arrival", narrative: "Had snacks at park." },
     ]
     const parsed = parseTripMap(input)
     expect(parsed.ok).toBe(true)
     if (!parsed.ok) return
-    expect(parsed.map.sites[0]!.beats?.[0]?.whenAt).toBe("now")
-    expect(parsed.map.sites[0]!.beats?.[1]?.whenAt).toBe("arrival")
+    expect(mapSites(parsed.map)[0]!.beats?.[0]?.whenAt).toBe("now")
+    expect(mapSites(parsed.map)[0]!.beats?.[1]?.whenAt).toBe("arrival")
   })
 
-  it("lifts legacy site and event narrative/outcome fields into beats", () => {
-    const input = clone() as Record<string, unknown>
-    const sites = input.sites as Record<string, unknown>[]
-    sites[0] = {
-      ...sites[0],
-      narrative: "Default arrival.",
-      narrativeVariant: "site",
-      narrativeCases: [{ when: { has: "k" }, text: "Special arrival." }],
-      onVisit: [{ kind: "take-key", key: "k" }],
-      departNarrative: "See you.",
-    }
-    input.keyItems = [{ id: "k", name: "Key" }]
-    const parsed = parseTripMap(input)
-    expect(parsed.ok).toBe(true)
-    if (!parsed.ok) return
-    expect(parsed.map.sites[0]!.beats).toEqual([
-      { at: "arrival", when: { not: { has: "k" } }, narrative: "Default arrival.", narrativeVariant: "site" },
-      { at: "arrival", when: { has: "k" }, narrative: "Special arrival.", narrativeVariant: "site" },
-      { at: "arrival", outcomes: [{ kind: "take-key", key: "k" }] },
-      { at: "departure", narrative: "See you." },
-    ])
+  it("gives an older map one clear error instead of a page of schema ones (ADR 0295)", () => {
+    const old = { ...clone(), schemaVersion: 1, stops: undefined, sites: [], events: [] }
+    const result = parseTripMap(old)
+    expect(result.ok).toBe(false)
+    expect(codes(result)).toEqual(["old-format"])
   })
 
   it("rejects non-https image URLs", () => {
     const input = clone()
-    input.sites[0]!.imageUrl = "http://example.com/a.png"
+    mapSites(input)[0]!.imageUrl = "http://example.com/a.png"
     expect(parseTripMap(input).ok).toBe(false)
   })
 
   it("requires exactly one destination at the end of the route", () => {
     const none = clone()
-    delete none.sites[3]!.role
+    delete mapSites(none)[4]!.role
     expect(codes(parseTripMap(none))).toContain("no-destination")
 
     const two = clone()
-    two.sites[1]!.role = "destination"
+    mapSites(two)[1]!.role = "destination"
     expect(codes(parseTripMap(two))).toContain("multiple-destinations")
 
     const short = clone()
-    short.sites[3]!.mile = 11
+    mapSites(short)[4]!.mile = 11
     expect(codes(parseTripMap(short))).toContain("destination-not-at-end")
   })
 
   it("rejects duplicate ids and sites beyond the route", () => {
     const dup = clone()
-    dup.sites[1]!.id = "record-store"
-    expect(codes(parseTripMap(dup))).toContain("duplicate-site-id")
+    mapSites(dup)[1]!.id = "record-store"
+    expect(codes(parseTripMap(dup))).toContain("duplicate-stop-id")
 
     const beyond = clone()
-    beyond.sites[0]!.mile = 20
+    mapSites(beyond)[0]!.mile = 20
     expect(codes(parseTripMap(beyond))).toContain("site-beyond-route")
   })
 
   it("warns when exits are closer than the skip-poll lead", () => {
     const input = clone()
-    input.sites[1]!.mile = 5
+    mapSites(input)[1]!.mile = 5
     const result = parseTripMap(input)
     expect(result.ok).toBe(true)
     expect(codes(result)).toContain("exits-too-close")
@@ -160,13 +150,13 @@ describe("parseTripMap", () => {
 
   it("warns when a mystery poll question names the site", () => {
     const input = clone()
-    input.sites[0]!.skipPoll = { mystery: true, question: "Dusty Boots Records ahead?" }
+    mapSites(input)[0]!.skipPoll = { mystery: true, question: "Dusty Boots Records ahead?" }
     expect(codes(parseTripMap(input))).toContain("mystery-names-site")
   })
 
   it("warns when a poll would open before departure", () => {
     const input = clone()
-    input.sites[0]!.mile = 1
+    mapSites(input)[0]!.mile = 1
     expect(codes(parseTripMap(input))).toContain("poll-before-departure")
   })
 
@@ -204,7 +194,7 @@ describe("parseTripMap", () => {
 
   it("passes picks beside the library filter to validateShop", () => {
     const input = clone()
-    input.sites[0]!.services = {
+    mapSites(input)[0]!.services = {
       physicalMedia: { library: { genres: ["Country"] }, picks: [PICK] },
     }
     const requests: unknown[] = []
@@ -221,35 +211,37 @@ describe("parseTripMap", () => {
 
   it("caps picks and rejects an unknown pick source", () => {
     const input = clone()
-    input.sites[0]!.services = { physicalMedia: { picks: Array.from({ length: 25 }, () => PICK) } }
+    mapSites(input)[0]!.services = {
+      physicalMedia: { picks: Array.from({ length: 25 }, () => PICK) },
+    }
     expect(parseTripMap(input).ok).toBe(false)
-    const bad = clone() as unknown as { sites: { services?: unknown }[] }
-    bad.sites[0]!.services = { physicalMedia: { picks: [{ ...PICK, source: "tidal" }] } }
+    const bad = clone() as unknown as { stops: { kind: string; services?: unknown }[] }
+    bad.stops[0]!.services = { physicalMedia: { picks: [{ ...PICK, source: "tidal" }] } }
     expect(parseTripMap(bad).ok).toBe(false)
   })
 
   it("warns about a record bin with neither picks nor a library filter", () => {
     const input = clone()
-    input.sites[0]!.services = { physicalMedia: { picks: [] } }
-    delete input.sites[0]!.shop
+    mapSites(input)[0]!.services = { physicalMedia: { picks: [] } }
+    delete mapSites(input)[0]!.shop
     expect(codes(parseTripMap(input))).toContain("empty-shop")
   })
 
   it("rejects an unknown physical media format", () => {
-    const input = clone() as unknown as { sites: { services?: unknown }[] }
-    input.sites[0]!.services = { physicalMedia: { formats: ["8-TRACK"] } }
+    const input = clone() as unknown as { stops: { kind: string; services?: unknown }[] }
+    input.stops[0]!.services = { physicalMedia: { formats: ["8-TRACK"] } }
     expect(parseTripMap(input).ok).toBe(false)
   })
 
   it("accepts a per-traveler record count of 1–8 or all", () => {
     const withCount = clone()
-    withCount.sites[0]!.services = { physicalMedia: { library: {}, count: 2 } }
+    mapSites(withCount)[0]!.services = { physicalMedia: { library: {}, count: 2 } }
     expect(parseTripMap(withCount).ok).toBe(true)
     const withAll = clone()
-    withAll.sites[0]!.services = { physicalMedia: { library: {}, count: "all" } }
+    mapSites(withAll)[0]!.services = { physicalMedia: { library: {}, count: "all" } }
     expect(parseTripMap(withAll).ok).toBe(true)
     const tooHigh = clone()
-    tooHigh.sites[0]!.services = { physicalMedia: { library: {}, count: 9 } }
+    mapSites(tooHigh)[0]!.services = { physicalMedia: { library: {}, count: 9 } }
     expect(parseTripMap(tooHigh).ok).toBe(false)
   })
 
@@ -261,15 +253,15 @@ describe("parseTripMap", () => {
 
   it("warns when count is all on an unbounded library filter", () => {
     const wide = clone()
-    wide.sites[0]!.services = { physicalMedia: { library: {}, count: "all" } }
+    mapSites(wide)[0]!.services = { physicalMedia: { library: {}, count: "all" } }
     expect(codes(parseTripMap(wide))).toContain("all-records-unbounded")
     const narrowed = clone()
-    narrowed.sites[0]!.services = {
+    mapSites(narrowed)[0]!.services = {
       physicalMedia: { library: { genres: ["Country"] }, count: "all" },
     }
     expect(codes(parseTripMap(narrowed))).not.toContain("all-records-unbounded")
     const picksOnly = clone()
-    picksOnly.sites[0]!.services = { physicalMedia: { picks: [PICK], count: "all" } }
+    mapSites(picksOnly)[0]!.services = { physicalMedia: { picks: [PICK], count: "all" } }
     expect(codes(parseTripMap(picksOnly))).not.toContain("all-records-unbounded")
   })
 
@@ -284,27 +276,33 @@ describe("parseTripMap", () => {
     expect(lpBin.issues.find((i) => i.code === "van-cannot-play")).toMatchObject({
       severity: "warning",
       siteId: "record-store",
-      message: "Dusty Boots Records sells LPs and 45s the van can't play; travelers need their own player.",
+      message:
+        "Dusty Boots Records sells LPs and 45s the van can't play; travelers need their own player.",
     })
     expect(
-      codes(cdVan((m) => (m.sites[0]!.services = { physicalMedia: { library: {} } }))),
+      codes(cdVan((m) => (mapSites(m)[0]!.services = { physicalMedia: { library: {} } }))),
     ).toContain("van-cannot-play")
     expect(
-      codes(cdVan((m) => (m.sites[0]!.services = { physicalMedia: { formats: ["CD"] } }))),
+      codes(cdVan((m) => (mapSites(m)[0]!.services = { physicalMedia: { formats: ["CD"] } }))),
     ).not.toContain("van-cannot-play")
     const lpPick = cdVan(
-      (m) => (m.sites[0]!.services = { physicalMedia: { picks: [{ ...PICK, format: "LP" }] } }),
+      (m) => (mapSites(m)[0]!.services = { physicalMedia: { picks: [{ ...PICK, format: "LP" }] } }),
     )
     expect(lpPick.issues.find((i) => i.code === "van-cannot-play")?.message).toContain("sells LPs")
     expect(
-      codes(cdVan((m) => (m.sites[0]!.services = { physicalMedia: { picks: [{ ...PICK, format: "CD" }] } }))),
+      codes(
+        cdVan(
+          (m) =>
+            (mapSites(m)[0]!.services = { physicalMedia: { picks: [{ ...PICK, format: "CD" }] } }),
+        ),
+      ),
     ).not.toContain("van-cannot-play")
     expect(codes(parseTripMap(clone()))).not.toContain("van-cannot-play")
   })
 
   it("warns about a shop block that sells nothing", () => {
     const input = clone()
-    delete input.sites[0]!.services
+    delete mapSites(input)[0]!.services
     expect(codes(parseTripMap(input))).toContain("empty-shop")
   })
 
@@ -337,7 +335,7 @@ describe("derive", () => {
   const map = parsed.map
 
   it("resolves site settings from tuning", () => {
-    const settings = resolveSiteSettings(map, map.sites[0]!)
+    const settings = resolveSiteSettings(map, mapSites(map)[0]!)
     expect(settings).toMatchObject({
       optional: true,
       mystery: false,
@@ -347,27 +345,31 @@ describe("derive", () => {
       skipDefault: "skip",
       parkMs: 240_000,
     })
-    expect(resolveSiteSettings(map, map.sites[3]!).optional).toBe(false)
+    expect(resolveSiteSettings(map, mapSites(map)[4]!).optional).toBe(false)
   })
 
   it("defaults mystery sites to reveal on arrival and supports always", () => {
-    const mystery = { ...map.sites[0]!, skipPoll: { mystery: true } }
+    const mystery = { ...mapSites(map)[0]!, skipPoll: { mystery: true } }
     expect(resolveSiteSettings(map, mystery).revealMiles).toBe(0)
-    const always = { ...map.sites[0]!, revealMiles: "always" as const }
+    const always = { ...mapSites(map)[0]!, revealMiles: "always" as const }
     expect(resolveSiteSettings(map, always).revealMiles).toBe(Number.POSITIVE_INFINITY)
   })
 
   it("reveals at the earlier of distance and poll at base speed", () => {
     // revealMiles 3 → mile 1; poll lead 1.5 min at 60 mph → mile 2.5
-    expect(revealMileAtBaseSpeed(map, map.sites[0]!)).toBe(1)
-    const close = { ...map.sites[0]!, revealMiles: 1 }
+    expect(revealMileAtBaseSpeed(map, mapSites(map)[0]!)).toBe(1)
+    const close = { ...mapSites(map)[0]!, revealMiles: 1 }
     expect(revealMileAtBaseSpeed(map, close)).toBe(2.5)
   })
 
   it("builds skip-poll questions", () => {
-    expect(skipPollQuestion(map.sites[2]!, 1.5, false)).toBe("Farmers Market in 2 miles: pull off?")
-    expect(skipPollQuestion(map.sites[2]!, 0.4, false)).toBe("Farmers Market in 1 mile: pull off?")
-    expect(skipPollQuestion(map.sites[2]!, 2, true)).toBe("Something's up ahead. Pull off?")
+    expect(skipPollQuestion(mapSites(map)[2]!, 1.5, false)).toBe(
+      "Farmers Market in 2 miles: pull off?",
+    )
+    expect(skipPollQuestion(mapSites(map)[2]!, 0.4, false)).toBe(
+      "Farmers Market in 1 mile: pull off?",
+    )
+    expect(skipPollQuestion(mapSites(map)[2]!, 2, true)).toBe("Something's up ahead. Pull off?")
   })
 })
 
@@ -410,7 +412,7 @@ describe("parkPlan", () => {
     // stops by default, 2 min), farmers market (stop default, 4 min), and
     // Hank's Garage (skip default, 4 min).
     expect(plan()).toEqual({ mandatoryMs: 0, expectedMs: 6 * 60_000, maxMs: 14 * 60_000 })
-    expect(plan((m) => (m.sites[0]!.mandatory = true))).toEqual({
+    expect(plan((m) => (mapSites(m)[0]!.mandatory = true))).toEqual({
       mandatoryMs: 4 * 60_000,
       expectedMs: 10 * 60_000,
       maxMs: 14 * 60_000,
@@ -457,14 +459,14 @@ describe("fuel", () => {
 
   it("only defaults a gas site to stop when the van reaches it low", () => {
     const { map } = parsed()
-    const gas = map.sites[1]!
+    const gas = mapSites(map)[1]!
     expect(effectiveSkipDefault(map, gas, 1.5)).toBe("stop")
     expect(effectiveSkipDefault(map, gas, 9)).toBe("skip")
-    expect(effectiveSkipDefault(map, map.sites[0]!, 0)).toBe("skip")
+    expect(effectiveSkipDefault(map, mapSites(map)[0]!, 0)).toBe("skip")
   })
 
   it("warns about a gas desert, including a gas site the van skips by default", () => {
-    const noGas = parsed((m) => void m.sites.splice(1, 1))
+    const noGas = parsed((m) => void m.stops.splice(1, 1))
     expect(codes(noGas)).toContain("gas-desert")
     expect(noGas.ok).toBe(true)
 
@@ -483,7 +485,7 @@ describe("fuel", () => {
   })
 
   it("warns that gas at the destination is ignored", () => {
-    const result = parsed((m) => (m.sites[3]!.services = { gas: { pricePerGallon: 5 } }))
+    const result = parsed((m) => (mapSites(m)[4]!.services = { gas: { pricePerGallon: 5 } }))
     expect(codes(result)).toContain("gas-at-destination")
   })
 })
@@ -498,7 +500,7 @@ describe("van and incidents (Phase 3)", () => {
   it("checks custom offers through validateShop and counts them as a shop", () => {
     const seen: unknown[] = []
     const result = parsed((m) => {
-      m.sites[0]!.shop = { offers: [{ definitionId: "road-trip:jetpack" }] }
+      mapSites(m)[0]!.shop = { offers: [{ definitionId: "road-trip:jetpack" }] }
     })
     expect(codes(result)).not.toContain("empty-shop")
     const blocked = parseTripMap(clone(), {
@@ -512,25 +514,28 @@ describe("van and incidents (Phase 3)", () => {
       expect.objectContaining({
         code: "unknown-item",
         siteId: "hanks-garage",
-        path: "sites.4.shop.offers",
+        path: "stops.4.shop.offers",
       }),
     )
     expect(seen).toContainEqual({
       offers: [{ definitionId: "road-trip:fix-a-flat" }, { definitionId: "road-trip:aaa-card" }],
     })
-    expect(codes(parsed((m) => (m.sites[1]!.shop = {})))).toContain("empty-shop")
-    expect(codes(parsed((m) => (m.sites[0]!.shop = {})))).not.toContain("empty-shop")
+    expect(codes(parsed((m) => (mapSites(m)[1]!.shop = {})))).toContain("empty-shop")
+    expect(codes(parsed((m) => (mapSites(m)[0]!.shop = {})))).not.toContain("empty-shop")
   })
 
   it("requires offers to sample and warns when the count covers the pool", () => {
     const none = parsed((m) => {
-      m.sites[0]!.shop = { sample: { count: 3, weights: "rarity" } }
+      mapSites(m)[0]!.shop = { sample: { count: 3, weights: "rarity" } }
     })
     expect(none.ok).toBe(false)
     expect(codes(none)).toContain("sample-without-offers")
 
     const covered = parsed((m) => {
-      m.sites.find((site) => site.id === "gas-n-go")!.shop!.sample = { count: 8, weights: "even" }
+      mapSites(m).find((site) => site.id === "gas-n-go")!.shop!.sample = {
+        count: 8,
+        weights: "even",
+      }
     })
     expect(covered.ok).toBe(true)
     expect(codes(covered)).toContain("sample-larger-than-pool")
@@ -540,100 +545,116 @@ describe("van and incidents (Phase 3)", () => {
     const offers = (n: number) =>
       Array.from({ length: n }, (_, i) => ({ definitionId: `road-trip:item-${i}` }))
     const shelf = parsed((m) => {
-      m.sites[0]!.shop = { offers: offers(13) }
+      mapSites(m)[0]!.shop = { offers: offers(13) }
     })
     expect(shelf.ok).toBe(false)
     expect(shelf.issues.some((issue) => issue.message.includes("at most 12"))).toBe(true)
 
     const pool = parsed((m) => {
-      m.sites[0]!.shop = { offers: offers(13), sample: { count: 3, weights: "rarity" } }
+      mapSites(m)[0]!.shop = { offers: offers(13), sample: { count: 3, weights: "rarity" } }
     })
     expect(pool.ok).toBe(true)
     if (!pool.ok) return
-    expect(pool.map.sites[0]?.shop?.sample?.weights).toBe("rarity")
+    expect(mapSites(pool.map)[0]?.shop?.sample?.weights).toBe("rarity")
   })
 
   it("rejects malformed offer ids", () => {
     expect(
-      parsed((m) => (m.sites[0]!.shop = { offers: [{ definitionId: "fix-a-flat" }] })).ok,
+      parsed((m) => (mapSites(m)[0]!.shop = { offers: [{ definitionId: "fix-a-flat" }] })).ok,
     ).toBe(false)
   })
 
   it("lints events: duplicates, past the destination, no Mechanic ahead", () => {
-    const result = parsed((m) => {
-      m.events = [
+    const result = parsed((m) =>
+      setEvents(m, [
         eventFromPreset("traffic-jam", "a", 3),
         eventFromPreset("traffic-jam", "a", 5),
+        eventFromPreset("traffic-jam", "concert", 5),
         eventFromPreset("blown-tire", "late", 12),
         eventFromPreset("engine-failure", "boom", 11),
-      ]
-    })
-    expect(codes(result)).toEqual(
-      expect.arrayContaining(["duplicate-event-id", "event-beyond-route", "no-mechanic"]),
+      ]),
     )
-    const covered = parsed((m) => {
-      m.events = [eventFromPreset("engine-failure", "boom", 7)]
-    })
+    expect(codes(result).filter((code) => code === "duplicate-stop-id")).toHaveLength(2)
+    expect(codes(result)).toEqual(expect.arrayContaining(["event-beyond-route", "no-mechanic"]))
+    const covered = parsed((m) => setEvents(m, [eventFromPreset("engine-failure", "boom", 7)]))
     expect(codes(covered)).not.toContain("no-mechanic")
   })
 
-  it("lints event shapes: fuel triggers, missing miles, durations, resolutions, beats, items", () => {
+  it("lints event shapes: fuel triggers, missing miles, beats, and departures nothing holds for", () => {
     const fuel = eventFromPreset("out-of-gas", "dry")
-    const result = parsed((m) => {
-      m.events = [
+    const result = parsed((m) =>
+      setEvents(m, [
         fuel,
         { ...fuel, id: "dry-2" },
         { ...fuel, id: "dry-3", mile: 3 },
-        { id: "nowhere", name: "Nowhere", icon: "?" },
-        { id: "slow", name: "Slow", icon: "🐢", mile: 2, effect: { kind: "slow", factor: 0.5 } },
-        { id: "stuck", name: "Stuck", icon: "🧱", mile: 2, effect: { kind: "stop" } },
+        { kind: "event", id: "nowhere", name: "Nowhere", icon: "?" },
         {
-          ...eventFromPreset("traffic-jam", "early", 4),
-          beats: [{ atMinutes: 0, narrative: "Too soon." }],
-          resolution: [{ kind: "item", items: ["jetpack"] }],
+          kind: "event",
+          id: "sign",
+          name: "Sign",
+          icon: "🪧",
+          mile: 2,
+          beats: [
+            { at: 0, narrative: "Too soon." },
+            { at: "departure", narrative: "Never said." },
+          ],
         },
-      ]
-    })
+      ]),
+    )
     expect(codes(result)).toEqual(
       expect.arrayContaining([
         "multiple-fuel-events",
         "fuel-event-with-mile",
         "event-missing-mile",
-        "slow-without-duration",
-        "stop-without-resolution",
         "beat-not-after-start",
-        "unknown-event-item",
+        "departure-never-runs",
       ]),
     )
-    const noRefuel = parsed((m) => {
-      m.events = [{ ...fuel, resolution: [{ kind: "wait", minutes: 1 }] }]
-    })
+    const wait = { kind: "wait" as const, minutes: 1 }
+    const noRefuel = parsed((m) =>
+      setEvents(m, [{ ...fuel, beats: [{ at: "arrival", outcomes: [wait] }] }]),
+    )
     expect(codes(noRefuel)).toContain("fuel-event-without-refuel")
+    // A refuel counts wherever the event can reach it.
+    const late = parsed((m) =>
+      setEvents(m, [
+        {
+          ...fuel,
+          beats: [
+            {
+              at: "arrival",
+              outcomes: [
+                {
+                  kind: "challenge",
+                  id: "push",
+                  holdUntilMinutes: 1,
+                  onExpire: { outcomes: [{ kind: "refuel" }] },
+                },
+              ],
+            },
+          ],
+        },
+      ]),
+    )
+    expect(late.ok).toBe(true)
   })
 
-  it("lifts legacy scriptedEvents into events, and won't script Out of Gas", () => {
-    const legacy = {
-      ...clone(),
-      events: undefined,
-      scriptedEvents: [{ id: "jam-at-3", atMile: 3, incident: "traffic-jam" }],
-    }
-    const result = parseTripMap(legacy)
-    expect(result.ok).toBe(true)
-    if (!result.ok) return
-    expect(result.map.events).toEqual([eventFromPreset("traffic-jam", "jam-at-3", 3)])
-    const dry = parseTripMap({
-      ...clone(),
-      events: undefined,
-      scriptedEvents: [{ id: "dry", atMile: 3, incident: "out-of-gas" }],
+  it("keeps steps on events, before the event is over (ADR 0295)", () => {
+    const wait = { kind: "wait" as const, minutes: 1 }
+    const onSite = parsed((m) => {
+      mapSites(m)[0]!.beats = [{ at: "arrival", outcomes: [wait] }]
     })
-    expect(dry.ok).toBe(false)
-    expect(codes(dry)).toContain("fuel-event-with-mile")
+    expect(codes(onSite)).toContain("step-on-site")
+    const late = parsed((m) => {
+      mapEvents(m)[0]!.beats!.push({ at: "departure", outcomes: [wait] })
+    })
+    expect(codes(late)).toContain("step-on-departure")
   })
 
   it("warns about a Mechanic at the destination", () => {
-    expect(
-      codes(parsed((m) => (m.sites[3]!.services = { mechanic: true }))),
-    ).toContain("mechanic-at-destination")
+    expect(codes(parsed((m) => (mapSites(m)[4]!.services = { mechanic: true })))).toContain(
+      "mechanic-at-destination",
+    )
   })
 
   it("ships Gas Station offers and a Mechanic preset", () => {
@@ -653,24 +674,24 @@ describe("site art (Phase 4)", () => {
 
   it("accepts a GLB model and rejects other model files", () => {
     const input = clone()
-    input.sites[0]!.model = { url: `${CDN}/abc.glb` }
+    mapSites(input)[0]!.model = { url: `${CDN}/abc.glb` }
     expect(parseTripMap(input).ok).toBe(true)
-    input.sites[0]!.model = { url: `${CDN}/abc.gltf` }
+    mapSites(input)[0]!.model = { url: `${CDN}/abc.gltf` }
     const result = parseTripMap(input)
     expect(result.ok).toBe(false)
-    expect(result.issues[0]?.path).toBe("sites.0.model.url")
+    expect(result.issues[0]?.path).toBe("stops.0.model.url")
   })
 
   it("warns about art that isn't on the asset CDN", () => {
     const input = clone()
-    input.sites[0]!.imageUrl = "https://example.com/stand.webp"
-    input.sites[0]!.model = { url: `${CDN}/abc.glb` }
-    input.sites[1]!.model = { url: "https://example.com/stand.glb" }
+    mapSites(input)[0]!.imageUrl = "https://example.com/stand.webp"
+    mapSites(input)[0]!.model = { url: `${CDN}/abc.glb` }
+    mapSites(input)[1]!.model = { url: "https://example.com/stand.glb" }
     const result = parseTripMap(input)
     expect(result.ok).toBe(true)
     expect(result.issues.filter((i) => i.code === "non-cdn-asset").map((i) => i.path)).toEqual([
-      "sites.0.imageUrl",
-      "sites.1.model.url",
+      "stops.0.imageUrl",
+      "stops.1.model.url",
     ])
     expect(
       codes(parseTripMap(input, { assetBaseUrl: "https://example.com/" })).filter(
@@ -682,24 +703,22 @@ describe("site art (Phase 4)", () => {
   it("accepts narrative sounds and rejects a bad url or map arrival trigger", () => {
     const sound = "https://cdn.listeningroom.club/assets/maps/sounds"
     const input = clone()
-    input.sites[0]!.narrativeSounds = [
+    mapSites(input)[0]!.narrativeSounds = [
       { trigger: "arrival", url: `${sound}/a.mp3` },
       { trigger: "departure", url: `${sound}/b.mp3` },
     ]
     input.narrativeSounds = [{ trigger: "departure", url: `${sound}/go.mp3` }]
     expect(parseTripMap(input).ok).toBe(true)
 
-    input.sites[0]!.narrativeSounds = [{ trigger: "arrival", url: "http://example.com/a.mp3" }]
+    mapSites(input)[0]!.narrativeSounds = [{ trigger: "arrival", url: "http://example.com/a.mp3" }]
     expect(parseTripMap(input).ok).toBe(false)
 
     const arrivalOnMap = clone()
-    arrivalOnMap.narrativeSounds = [
-      { trigger: "arrival" as "departure", url: `${sound}/a.mp3` },
-    ]
+    arrivalOnMap.narrativeSounds = [{ trigger: "arrival" as "departure", url: `${sound}/a.mp3` }]
     expect(parseTripMap(arrivalOnMap).ok).toBe(false)
 
     const tooMany = clone()
-    tooMany.sites[0]!.narrativeSounds = Array.from({ length: 9 }, (_, i) => ({
+    mapSites(tooMany)[0]!.narrativeSounds = Array.from({ length: 9 }, (_, i) => ({
       trigger: "arrival" as const,
       url: `${sound}/${i}.mp3`,
     }))
@@ -708,7 +727,7 @@ describe("site art (Phase 4)", () => {
 
   it("warns about narrative sounds that aren't on the asset CDN", () => {
     const input = clone()
-    input.sites[0]!.narrativeSounds = [
+    mapSites(input)[0]!.narrativeSounds = [
       { trigger: "arrival", url: "https://example.com/chime.mp3" },
     ]
     input.narrativeSounds = [{ trigger: "departure", url: "https://example.com/go.mp3" }]
@@ -716,7 +735,7 @@ describe("site art (Phase 4)", () => {
     expect(result.ok).toBe(true)
     expect(result.issues.filter((i) => i.code === "non-cdn-asset").map((i) => i.path)).toEqual([
       "narrativeSounds.0.url",
-      "sites.0.narrativeSounds.0.url",
+      "stops.0.narrativeSounds.0.url",
     ])
   })
 })
@@ -724,7 +743,7 @@ describe("site art (Phase 4)", () => {
 describe("site spacing", () => {
   it("rejects sites closer than the minimum spacing", () => {
     const input = clone()
-    input.sites[1]!.mile = input.sites[0]!.mile + 0.05
+    mapSites(input)[1]!.mile = mapSites(input)[0]!.mile + 0.05
     const result = parseTripMap(input)
     expect(result.ok).toBe(false)
     expect(codes(result)).toContain("sites-overlap")
@@ -734,7 +753,7 @@ describe("site spacing", () => {
 describe("give-item physicalMedia (ADR 0246)", () => {
   it("accepts pick and library physicalMedia modes and rejects both or neither", () => {
     const pickInput = clone()
-    pickInput.sites[0]!.beats = [
+    mapSites(pickInput)[0]!.beats = [
       {
         at: "arrival",
         outcomes: [
@@ -743,7 +762,13 @@ describe("give-item physicalMedia (ADR 0246)", () => {
             to: "everyone",
             physicalMedia: {
               mode: "pick",
-              pick: { source: "spotify", id: "alb-1", title: "Harvest", artist: "Neil Young", trackCount: 10 },
+              pick: {
+                source: "spotify",
+                id: "alb-1",
+                title: "Harvest",
+                artist: "Neil Young",
+                trackCount: 10,
+              },
               condition: "good",
             },
           },
@@ -762,7 +787,7 @@ describe("give-item physicalMedia (ADR 0246)", () => {
     expect(parseTripMap(pickInput).ok).toBe(true)
 
     const bothInput = clone()
-    bothInput.sites[0]!.beats = [
+    mapSites(bothInput)[0]!.beats = [
       {
         at: "arrival",
         outcomes: [
@@ -778,7 +803,7 @@ describe("give-item physicalMedia (ADR 0246)", () => {
     expect(parseTripMap(bothInput).ok).toBe(false)
 
     const neitherInput = clone()
-    neitherInput.sites[0]!.beats = [
+    mapSites(neitherInput)[0]!.beats = [
       {
         at: "arrival",
         outcomes: [{ kind: "give-item", to: "everyone" }],
@@ -791,7 +816,7 @@ describe("give-item physicalMedia (ADR 0246)", () => {
 describe("give-coin outcomes (ADR 0255)", () => {
   it("accepts a valid amount and rejects 0 or over 100_000", () => {
     const valid = clone()
-    valid.sites[0]!.beats = [
+    mapSites(valid)[0]!.beats = [
       {
         at: "arrival",
         outcomes: [
@@ -803,20 +828,20 @@ describe("give-coin outcomes (ADR 0255)", () => {
     const parsed = parseTripMap(valid)
     expect(parsed.ok).toBe(true)
     if (parsed.ok) {
-      expect(parsed.map.sites[0]!.beats![0]!.outcomes).toEqual([
+      expect(mapSites(parsed.map)[0]!.beats![0]!.outcomes).toEqual([
         { kind: "give-coin", amount: 50, to: "everyone" },
         { kind: "give-coin", amount: 1, to: "random" },
       ])
     }
 
     const zero = clone()
-    zero.sites[0]!.beats = [
+    mapSites(zero)[0]!.beats = [
       { at: "arrival", outcomes: [{ kind: "give-coin", amount: 0, to: "everyone" }] },
     ]
     expect(parseTripMap(zero).ok).toBe(false)
 
     const tooMuch = clone()
-    tooMuch.sites[0]!.beats = [
+    mapSites(tooMuch)[0]!.beats = [
       { at: "arrival", outcomes: [{ kind: "give-coin", amount: 100_001, to: "everyone" }] },
     ]
     expect(parseTripMap(tooMuch).ok).toBe(false)
@@ -826,7 +851,7 @@ describe("give-coin outcomes (ADR 0255)", () => {
 describe("adjust-price outcomes (ADR 0262)", () => {
   it("accepts cuts, markups, and free, and rejects 0 or out of range", () => {
     const valid = clone()
-    valid.sites[0]!.beats = [
+    mapSites(valid)[0]!.beats = [
       {
         at: "arrival",
         outcomes: [
@@ -839,7 +864,7 @@ describe("adjust-price outcomes (ADR 0262)", () => {
     const parsed = parseTripMap(valid)
     expect(parsed.ok).toBe(true)
     if (parsed.ok) {
-      expect(parsed.map.sites[0]!.beats![0]!.outcomes).toEqual([
+      expect(mapSites(parsed.map)[0]!.beats![0]!.outcomes).toEqual([
         { kind: "adjust-price", percent: -25 },
         { kind: "adjust-price", percent: 50 },
         { kind: "adjust-price", percent: -100 },
@@ -848,7 +873,7 @@ describe("adjust-price outcomes (ADR 0262)", () => {
 
     for (const percent of [0, -101, 301]) {
       const bad = clone()
-      bad.sites[0]!.beats = [{ at: "arrival", outcomes: [{ kind: "adjust-price", percent }] }]
+      mapSites(bad)[0]!.beats = [{ at: "arrival", outcomes: [{ kind: "adjust-price", percent }] }]
       expect(parseTripMap(bad).ok).toBe(false)
     }
   })
@@ -857,7 +882,7 @@ describe("adjust-price outcomes (ADR 0262)", () => {
 describe("apply-effect outcomes (ADR 0247)", () => {
   it("accepts interface-blur with default or explicit stacks and rejects out-of-range values", () => {
     const valid = clone()
-    valid.sites[0]!.beats = [
+    mapSites(valid)[0]!.beats = [
       {
         at: "arrival",
         outcomes: [
@@ -869,35 +894,52 @@ describe("apply-effect outcomes (ADR 0247)", () => {
     const parsed = parseTripMap(valid)
     expect(parsed.ok).toBe(true)
     if (parsed.ok) {
-      const outcomes = parsed.map.sites[0]!.beats![0]!.outcomes!
-      expect(outcomes[0]).toMatchObject({ kind: "apply-effect", effect: "interface-blur", minutes: 2, to: "everyone" })
+      const outcomes = mapSites(parsed.map)[0]!.beats![0]!.outcomes!
+      expect(outcomes[0]).toMatchObject({
+        kind: "apply-effect",
+        effect: "interface-blur",
+        minutes: 2,
+        to: "everyone",
+      })
       expect(userEffectStacks(outcomes[0] as { effect: "interface-blur"; stacks?: number })).toBe(3)
-      expect(outcomes[1]).toMatchObject({ kind: "apply-effect", effect: "interface-blur", minutes: 0.5, stacks: 7, to: "random" })
+      expect(outcomes[1]).toMatchObject({
+        kind: "apply-effect",
+        effect: "interface-blur",
+        minutes: 0.5,
+        stacks: 7,
+        to: "random",
+      })
     }
 
     const tooManyStacks = clone()
-    tooManyStacks.sites[0]!.beats = [
+    mapSites(tooManyStacks)[0]!.beats = [
       {
         at: "arrival",
-        outcomes: [{ kind: "apply-effect", effect: "interface-blur", minutes: 2, stacks: 8, to: "everyone" }],
+        outcomes: [
+          { kind: "apply-effect", effect: "interface-blur", minutes: 2, stacks: 8, to: "everyone" },
+        ],
       },
     ]
     expect(parseTripMap(tooManyStacks).ok).toBe(false)
 
     const zeroMinutes = clone()
-    zeroMinutes.sites[0]!.beats = [
+    mapSites(zeroMinutes)[0]!.beats = [
       {
         at: "arrival",
-        outcomes: [{ kind: "apply-effect", effect: "interface-blur", minutes: 0, stacks: 3, to: "everyone" }],
+        outcomes: [
+          { kind: "apply-effect", effect: "interface-blur", minutes: 0, stacks: 3, to: "everyone" },
+        ],
       },
     ]
     expect(parseTripMap(zeroMinutes).ok).toBe(false)
 
     const unknownEffect = clone()
-    unknownEffect.sites[0]!.beats = [
+    mapSites(unknownEffect)[0]!.beats = [
       {
         at: "arrival",
-        outcomes: [{ kind: "apply-effect", effect: "not-a-thing", minutes: 2, stacks: 3, to: "everyone" }],
+        outcomes: [
+          { kind: "apply-effect", effect: "not-a-thing" as "text-grow", minutes: 2, stacks: 3, to: "everyone" },
+        ],
       },
     ]
     expect(parseTripMap(unknownEffect).ok).toBe(false)
@@ -912,17 +954,19 @@ describe("apply-effect outcomes (ADR 0247)", () => {
       stacks: USER_EFFECT_CATALOG[effect].maxStacks,
       to: "everyone" as const,
     }))
-    all.sites[0]!.beats = [0, 8, 16].map((start) => ({
+    mapSites(all)[0]!.beats = [0, 8, 16].map((start) => ({
       at: "arrival" as const,
       outcomes: outcomes.slice(start, start + 8),
     }))
     expect(parseTripMap(all).ok).toBe(true)
 
     const darkTwice = clone()
-    darkTwice.sites[0]!.beats = [
+    mapSites(darkTwice)[0]!.beats = [
       {
         at: "arrival",
-        outcomes: [{ kind: "apply-effect", effect: "interface-dark", minutes: 1, stacks: 2, to: "everyone" }],
+        outcomes: [
+          { kind: "apply-effect", effect: "interface-dark", minutes: 1, stacks: 2, to: "everyone" },
+        ],
       },
     ]
     expect(parseTripMap(darkTwice).ok).toBe(false)
@@ -952,15 +996,15 @@ describe("story-beat poll outcomes (ADR 0252)", () => {
 
   it("accepts a poll outcome and rejects a bad default, short option list, and minutes above 10", () => {
     const valid = clone()
-    valid.sites[0]!.beats = [{ at: "arrival", outcomes: [poll] }]
+    mapSites(valid)[0]!.beats = [{ at: "arrival", outcomes: [poll] }]
     expect(parseTripMap(valid).ok).toBe(true)
 
     const badDefault = clone()
-    badDefault.sites[0]!.beats = [{ at: "arrival", outcomes: [{ ...poll, default: "maybe" }] }]
+    mapSites(badDefault)[0]!.beats = [{ at: "arrival", outcomes: [{ ...poll, default: "maybe" }] }]
     expect(parseTripMap(badDefault).ok).toBe(false)
 
     const oneOption = clone()
-    oneOption.sites[0]!.beats = [
+    mapSites(oneOption)[0]!.beats = [
       {
         at: "arrival",
         outcomes: [{ ...poll, options: [{ id: "yes", label: "Yes" }], default: "yes" }],
@@ -969,41 +1013,41 @@ describe("story-beat poll outcomes (ADR 0252)", () => {
     expect(parseTripMap(oneOption).ok).toBe(false)
 
     const tooLong = clone()
-    tooLong.sites[0]!.beats = [{ at: "arrival", outcomes: [{ ...poll, minutes: 11 }] }]
+    mapSites(tooLong)[0]!.beats = [{ at: "arrival", outcomes: [{ ...poll, minutes: 11 }] }]
     expect(parseTripMap(tooLong).ok).toBe(false)
   })
 
   it("lints unknown, same-moment, and duplicate story polls", () => {
     const unknown = clone()
-    unknown.sites[0]!.beats = [
+    mapSites(unknown)[0]!.beats = [
       { at: "arrival", outcomes: [poll] },
       { at: 2, when: { chose: "missing", option: "yes" }, narrative: "Nope." },
     ]
     expect(codes(parseTripMap(unknown))).toContain("unknown-poll")
 
     const badOption = clone()
-    badOption.sites[0]!.beats = [
+    mapSites(badOption)[0]!.beats = [
       { at: "arrival", outcomes: [poll] },
       { at: 2, when: { chose: "rookie-work", option: "maybe" }, narrative: "Nope." },
     ]
     expect(codes(parseTripMap(badOption))).toContain("unknown-poll-option")
 
     const sameMoment = clone()
-    sameMoment.sites[0]!.beats = [
+    mapSites(sameMoment)[0]!.beats = [
       { at: 1, outcomes: [poll] },
       { at: 1, when: { chose: "rookie-work", option: "yes" }, narrative: "Too soon." },
     ]
     expect(codes(parseTripMap(sameMoment))).toContain("poll-not-earlier")
 
     const duplicate = clone()
-    duplicate.sites[0]!.beats = [
+    mapSites(duplicate)[0]!.beats = [
       { at: "arrival", outcomes: [poll] },
       { at: 1, outcomes: [poll] },
     ]
     expect(codes(parseTripMap(duplicate))).toContain("duplicate-poll-id")
 
     const ok = clone()
-    ok.sites[0]!.beats = [
+    mapSites(ok)[0]!.beats = [
       { at: "arrival", outcomes: [poll] },
       { at: 2, when: { chose: "rookie-work", option: "yes" }, narrative: "The mishap." },
     ]
@@ -1014,7 +1058,7 @@ describe("story-beat poll outcomes (ADR 0252)", () => {
 describe("depart outcomes (ADR 0253)", () => {
   it("accepts leave-now on an elapsed site beat", () => {
     const input = clone()
-    input.sites[0]!.beats = [
+    mapSites(input)[0]!.beats = [
       { at: 1, outcomes: [{ kind: "depart" }] },
       { at: "departure", narrative: "Back on the road." },
     ]
@@ -1023,46 +1067,50 @@ describe("depart outcomes (ADR 0253)", () => {
 
   it("accepts leave-now on a stop that also pumps gas", () => {
     const gas = clone()
-    gas.sites[0]!.services = { gas: { pricePerGallon: 4 } }
-    gas.sites[0]!.beats = [{ at: 1, outcomes: [{ kind: "depart" }] }]
+    mapSites(gas)[0]!.services = { gas: { pricePerGallon: 4 } }
+    mapSites(gas)[0]!.beats = [{ at: 1, outcomes: [{ kind: "depart" }] }]
     expect(parseTripMap(gas).ok).toBe(true)
   })
 
-  it("rejects leave-now on a departure beat and on an event", () => {
+  it("rejects leave-now on a departure beat, and allows it on an event", () => {
     const onDeparture = clone()
-    onDeparture.sites[0]!.beats = [{ at: "departure", outcomes: [{ kind: "depart" }] }]
+    mapSites(onDeparture)[0]!.beats = [{ at: "departure", outcomes: [{ kind: "depart" }] }]
     expect(codes(parseTripMap(onDeparture))).toContain("depart-on-departure")
 
     const event = clone()
-    event.events![0]!.beats = [{ at: 1, outcomes: [{ kind: "depart" }] }]
-    expect(codes(parseTripMap(event))).toContain("depart-outside-site")
+    mapEvents(event)[0]!.beats = [{ at: 1, outcomes: [{ kind: "depart" }] }]
+    expect(parseTripMap(event).ok).toBe(true)
   })
 })
 
 describe("adjust-price lint (ADR 0262)", () => {
   it("accepts adjust-price on an arrival beat at a shop", () => {
     const input = clone()
-    input.sites[0]!.beats = [{ at: "arrival", outcomes: [{ kind: "adjust-price", percent: -25 }] }]
+    mapSites(input)[0]!.beats = [
+      { at: "arrival", outcomes: [{ kind: "adjust-price", percent: -25 }] },
+    ]
     expect(codes(parseTripMap(input)).filter((code) => code.startsWith("adjust-price"))).toEqual([])
   })
 
   it("rejects adjust-price on a site departure beat and on a site with no shop", () => {
     const onDeparture = clone()
-    onDeparture.sites[0]!.beats = [
+    mapSites(onDeparture)[0]!.beats = [
       { at: "departure", outcomes: [{ kind: "adjust-price", percent: -25 }] },
     ]
     expect(codes(parseTripMap(onDeparture))).toContain("adjust-price-on-departure")
 
     const noShop = clone()
-    delete noShop.sites[0]!.shop
-    delete noShop.sites[0]!.services
-    noShop.sites[0]!.beats = [{ at: "arrival", outcomes: [{ kind: "adjust-price", percent: -25 }] }]
+    delete mapSites(noShop)[0]!.shop
+    delete mapSites(noShop)[0]!.services
+    mapSites(noShop)[0]!.beats = [
+      { at: "arrival", outcomes: [{ kind: "adjust-price", percent: -25 }] },
+    ]
     expect(codes(parseTripMap(noShop))).toContain("adjust-price-without-shop")
   })
 
   it("allows adjust-price on an event beat", () => {
     const event = clone()
-    event.events![0]!.beats = [{ at: 1, outcomes: [{ kind: "adjust-price", percent: 50 }] }]
+    mapEvents(event)[0]!.beats = [{ at: 1, outcomes: [{ kind: "adjust-price", percent: 50 }] }]
     expect(codes(parseTripMap(event)).filter((code) => code.startsWith("adjust-price"))).toEqual([])
   })
 })
@@ -1070,7 +1118,7 @@ describe("adjust-price lint (ADR 0262)", () => {
 describe("install-part and remove-part outcomes (ADR 0260)", () => {
   it("accepts a van part id and optional by, and rejects a missing part", () => {
     const valid = clone()
-    valid.sites[0]!.beats = [
+    mapSites(valid)[0]!.beats = [
       {
         at: "arrival",
         outcomes: [
@@ -1082,16 +1130,16 @@ describe("install-part and remove-part outcomes (ADR 0260)", () => {
     expect(parseTripMap(valid).ok).toBe(true)
 
     const missingPart = clone()
-    missingPart.sites[0]!.beats = [
+    mapSites(missingPart)[0]!.beats = [
       {
         at: "arrival",
-        outcomes: [{ kind: "install-part" as "install-part" }],
+        outcomes: [{ kind: "install-part" } as never],
       },
     ]
     expect(parseTripMap(missingPart).ok).toBe(false)
 
     const shortId = clone()
-    shortId.sites[0]!.beats = [
+    mapSites(shortId)[0]!.beats = [
       {
         at: "arrival",
         outcomes: [{ kind: "install-part", part: "road-grip-tires" }],
@@ -1102,31 +1150,28 @@ describe("install-part and remove-part outcomes (ADR 0260)", () => {
 })
 
 describe("van-effect outcomes (ADR 0251)", () => {
-  it("accepts each effect and rejects factor 1, none immunity, and minutes above 60", () => {
+  it("accepts each effect and rejects factor 1, a loan with no part, and minutes above 60", () => {
     const valid = clone()
-    valid.sites[0]!.beats = [
+    mapSites(valid)[0]!.beats = [
       {
         at: "arrival",
         outcomes: [
           { kind: "van-effect", effect: "speed", factor: 1.5, minutes: 5, label: "Tailwind" },
           { kind: "van-effect", effect: "economy", factor: 0.75, minutes: 10 },
-          { kind: "van-effect", effect: "immune", family: "engine", minutes: 15 },
           {
             kind: "van-effect",
-            effect: "headway",
-            factor: 0.55,
-            durationScale: 0.75,
-            minutes: 8,
+            effect: "loan-part",
+            part: "road-trip:road-grip-tires",
+            minutes: 15,
           },
           { kind: "van-effect", effect: "waive-fee", minutes: 20 },
         ],
       },
     ]
-    // five outcomes fits the max of 8
     expect(parseTripMap(valid).ok).toBe(true)
 
     const factorOne = clone()
-    factorOne.sites[0]!.beats = [
+    mapSites(factorOne)[0]!.beats = [
       {
         at: "arrival",
         outcomes: [{ kind: "van-effect", effect: "speed", factor: 1, minutes: 5 }],
@@ -1134,24 +1179,25 @@ describe("van-effect outcomes (ADR 0251)", () => {
     ]
     expect(parseTripMap(factorOne).ok).toBe(false)
 
-    const noneFamily = clone()
-    noneFamily.sites[0]!.beats = [
+    const noPart = clone()
+    mapSites(noPart)[0]!.beats = [
+      { at: "arrival", outcomes: [{ kind: "van-effect", effect: "loan-part", minutes: 5 }] },
+    ]
+    expect(parseTripMap(noPart).ok).toBe(false)
+
+    const notAPart = clone()
+    mapSites(notAPart)[0]!.beats = [
       {
         at: "arrival",
         outcomes: [
-          {
-            kind: "van-effect",
-            effect: "immune",
-            family: "none" as "flat",
-            minutes: 5,
-          },
+          { kind: "van-effect", effect: "loan-part", part: "road-trip:cb-radio", minutes: 5 },
         ],
       },
     ]
-    expect(parseTripMap(noneFamily).ok).toBe(false)
+    expect(codes(parseTripMap(notAPart))).toContain("unknown-part")
 
     const tooLong = clone()
-    tooLong.sites[0]!.beats = [
+    mapSites(tooLong)[0]!.beats = [
       {
         at: "arrival",
         outcomes: [{ kind: "van-effect", effect: "waive-fee", minutes: 61 }],
@@ -1160,7 +1206,7 @@ describe("van-effect outcomes (ADR 0251)", () => {
     expect(parseTripMap(tooLong).ok).toBe(false)
 
     const speedWithoutFactor = clone()
-    speedWithoutFactor.sites[0]!.beats = [
+    mapSites(speedWithoutFactor)[0]!.beats = [
       {
         at: "arrival",
         outcomes: [{ kind: "van-effect", effect: "speed", minutes: 5 }],
@@ -1196,34 +1242,30 @@ describe("challenge and enqueue outcomes (ADR 0274)", () => {
 
   it("accepts a site challenge with an answer resolution and enqueue onSolve", () => {
     const input = clone()
-    input.sites[0]!.beats = [
+    mapSites(input)[0]!.beats = [
       { at: "arrival", outcomes: [challenge] },
       { at: 2, when: { solved: "troll-song" }, narrative: "He hums it again." },
     ]
     const parsed = parseTripMap(input)
     expect(parsed.ok).toBe(true)
-    expect(codes(parsed).filter((code) => code.startsWith("challenge") || code.startsWith("enqueue"))).toEqual(
-      ["enqueue-next"],
-    )
+    expect(
+      codes(parsed).filter((code) => code.startsWith("challenge") || code.startsWith("enqueue")),
+    ).toEqual(["enqueue-next"])
   })
 
   it("lints every challenge rule", () => {
-    const outside = clone()
-    outside.events![0]!.beats = [{ at: "arrival", outcomes: [challenge] }]
-    expect(codes(parseTripMap(outside))).toContain("challenge-outside-site")
-
     const departure = clone()
-    departure.sites[0]!.beats = [{ at: "departure", outcomes: [challenge] }]
+    mapSites(departure)[0]!.beats = [{ at: "departure", outcomes: [challenge] }]
     expect(codes(parseTripMap(departure))).toContain("challenge-on-departure")
 
     const noResolutions = clone()
-    noResolutions.sites[0]!.beats = [
+    mapSites(noResolutions)[0]!.beats = [
       { at: "arrival", outcomes: [{ ...challenge, resolutions: [] }] },
     ]
-    expect(parseTripMap(noResolutions).ok).toBe(false)
+    expect(codes(parseTripMap(noResolutions))).toContain("challenge-unsolvable")
 
     const noAnswers = clone()
-    noAnswers.sites[0]!.beats = [
+    mapSites(noAnswers)[0]!.beats = [
       {
         at: "arrival",
         outcomes: [{ ...challenge, resolutions: [{ kind: "answer", acceptedAnswers: [] }] }],
@@ -1233,14 +1275,14 @@ describe("challenge and enqueue outcomes (ADR 0274)", () => {
     expect(codes(parseTripMap(noAnswers))).toContain("answer-without-accepted-answers")
 
     const dupId = clone()
-    dupId.sites[0]!.beats = [
+    mapSites(dupId)[0]!.beats = [
       { at: "arrival", outcomes: [challenge] },
       { at: 2, outcomes: [challenge] },
     ]
     expect(codes(parseTripMap(dupId))).toContain("duplicate-challenge-id")
 
     const dupVia = clone()
-    dupVia.sites[0]!.beats = [
+    mapSites(dupVia)[0]!.beats = [
       {
         at: "arrival",
         outcomes: [
@@ -1257,31 +1299,74 @@ describe("challenge and enqueue outcomes (ADR 0274)", () => {
     expect(codes(parseTripMap(dupVia))).toContain("duplicate-resolution-via")
 
     const unknownVia = clone()
-    unknownVia.sites[0]!.beats = [
+    mapSites(unknownVia)[0]!.beats = [
       { at: "arrival", outcomes: [challenge] },
       { at: 2, when: { solved: "troll-song", via: "nope" }, narrative: "Nope." },
     ]
     expect(codes(parseTripMap(unknownVia))).toContain("condition-unknown-via")
 
     const nested = clone()
-    nested.sites[0]!.beats = [
+    mapSites(nested)[0]!.beats = [
       {
         at: "arrival",
         outcomes: [{ ...challenge, onSolve: { outcomes: [challenge] } }],
       },
     ]
-    expect(codes(parseTripMap(nested))).toContain("challenge-in-onsolve")
+    expect(codes(parseTripMap(nested))).toContain("nested-challenge")
 
     const unread = clone()
-    unread.sites[0]!.beats = [
+    mapSites(unread)[0]!.beats = [
       { at: "arrival", outcomes: [{ ...challenge, onSolve: undefined }] },
     ]
     expect(codes(parseTripMap(unread))).toContain("challenge-unread")
   })
 
+  describe("on events (ADR 0295)", () => {
+    const event = (edit: Record<string, unknown>) => {
+      const input = clone()
+      mapEvents(input)[0]!.beats = [
+        { at: "arrival", outcomes: [{ ...challenge, ...edit } as typeof challenge] },
+        { at: 2, when: { not: { solved: "troll-song" } }, narrative: "He taps the window." },
+      ]
+      return parseTripMap(input)
+    }
+
+    it("accepts a challenge that stops the van, and one that slows it", () => {
+      expect(event({}).ok).toBe(true)
+      expect(event({ pace: 0.4 }).ok).toBe(true)
+      expect(event({ pace: 1 }).ok).toBe(false)
+    })
+
+    it("needs something that can end it: an answer, gear that solves, or a time limit", () => {
+      const none = { resolutions: undefined }
+      expect(codes(event(none))).toContain("challenge-unsolvable")
+      expect(codes(event({ ...none, pace: 0.5, gear: ["obnoxious-horn"] }))).toContain(
+        "challenge-unsolvable",
+      )
+      expect(event({ ...none, gear: ["fix-a-flat"] }).ok).toBe(true)
+      expect(event({ ...none, gear: ["road-grip-tires"] }).ok).toBe(true)
+      expect(event({ ...none, holdUntilMinutes: 2 }).ok).toBe(true)
+    })
+
+    it("flags unknown gear, gear with nothing to ease, and an expiry with no limit", () => {
+      expect(codes(event({ gear: ["jetpack"] }))).toContain("unknown-gear")
+      expect(codes(event({ gear: ["basics-of-automobile-mechanics"] }))).toContain("unknown-gear")
+      expect(codes(event({ gear: ["obnoxious-horn"] }))).toContain("gear-does-nothing")
+      expect(codes(event({ onExpire: { narrative: "Too late." } }))).toContain(
+        "expire-without-limit",
+      )
+    })
+
+    it("only slows the van on the road", () => {
+      const input = clone()
+      mapSites(input)[0]!.beats = [{ at: "arrival", outcomes: [{ ...challenge, pace: 0.5 }] }]
+      expect(codes(parseTripMap(input))).toContain("pace-on-site")
+    })
+  })
+
   it("accepts two answer resolutions with different ids", () => {
     const input = clone()
-    input.sites[0]!.beats = [
+    mapSites(input)[0]!.beats = [
       {
         at: "arrival",
         outcomes: [
@@ -1301,13 +1386,18 @@ describe("challenge and enqueue outcomes (ADR 0274)", () => {
 
   it("rejects enqueue without a track and warns on next", () => {
     const missing = clone()
-    missing.sites[0]!.beats = [
-      { at: "arrival", outcomes: [{ kind: "enqueue", at: "last", track: { source: "", id: "", title: "", artist: "" } }] },
+    mapSites(missing)[0]!.beats = [
+      {
+        at: "arrival",
+        outcomes: [
+          { kind: "enqueue", at: "last", track: { source: "", id: "", title: "", artist: "" } },
+        ],
+      },
     ]
     expect(parseTripMap(missing).ok).toBe(false)
 
     const next = clone()
-    next.sites[0]!.beats = [
+    mapSites(next)[0]!.beats = [
       {
         at: "arrival",
         outcomes: [
@@ -1324,8 +1414,8 @@ describe("challenge and enqueue outcomes (ADR 0274)", () => {
 
   it("stretches parkPlan to expectedMinutes", () => {
     const input = clone()
-    input.sites[0]!.parkMinutes = 4
-    input.sites[0]!.beats = [{ at: "arrival", outcomes: [challenge] }]
+    mapSites(input)[0]!.parkMinutes = 4
+    mapSites(input)[0]!.beats = [{ at: "arrival", outcomes: [challenge] }]
     const parsed = parseTripMap(input)
     expect(parsed.ok).toBe(true)
     if (!parsed.ok) return

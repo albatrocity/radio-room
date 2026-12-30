@@ -1,21 +1,23 @@
 import { Field, Input, NativeSelect, SimpleGrid, Stack, Text } from "@chakra-ui/react"
 import {
-  EVENT_FAMILY_LABELS,
+  roadTripItemId,
   VAN_EFFECT_KINDS,
+  VAN_PARTS,
   type TripOutcome,
   type VanEffectKind,
-  type VanImmuneFamily,
 } from "@repo/road-trip-map"
 
 const VAN_EFFECT_LABELS: Record<VanEffectKind, string> = {
   speed: "Speed",
   economy: "Fuel efficiency",
-  immune: "Immunity",
-  headway: "Headway",
+  "loan-part": "Loan a part",
   "waive-fee": "Waive fee",
 }
 
-const VAN_IMMUNE_FAMILIES: VanImmuneFamily[] = ["flat", "engine", "jam"]
+const PART_OPTIONS = VAN_PARTS.map((part) => ({
+  id: roadTripItemId(part.shortId),
+  label: `${part.emoji} ${part.name}`,
+}))
 
 export function newVanEffect(effect: VanEffectKind): Extract<TripOutcome, { kind: "van-effect" }> {
   const base = { kind: "van-effect" as const, effect, minutes: 5 }
@@ -24,10 +26,8 @@ export function newVanEffect(effect: VanEffectKind): Extract<TripOutcome, { kind
       return { ...base, effect, factor: 1.5 }
     case "economy":
       return { ...base, effect, factor: 1.25 }
-    case "immune":
-      return { ...base, effect, family: "flat" }
-    case "headway":
-      return { ...base, effect, factor: 0.55, durationScale: 0.75 }
+    case "loan-part":
+      return { ...base, effect, part: PART_OPTIONS[0]!.id }
     case "waive-fee":
       return { ...base, effect }
   }
@@ -52,7 +52,7 @@ export function TripVanEffectFields({
 }) {
   return (
     <Stack gap="2">
-      <SimpleGrid columns={outcome.effect === "headway" ? 4 : 3} gap="2">
+      <SimpleGrid columns={3} gap="2">
         <Field.Root>
           <Field.Label fontSize="xs">Minutes</Field.Label>
           <Input
@@ -91,60 +91,17 @@ export function TripVanEffectFields({
             />
           </Field.Root>
         ) : null}
-        {outcome.effect === "headway" ? (
-          <>
-            <Field.Root>
-              <Field.Label fontSize="xs">Crawl floor</Field.Label>
-              <Input
-                size="sm"
-                type="number"
-                min={0.01}
-                max={1}
-                step={0.05}
-                value={outcome.factor ?? 0.55}
-                onChange={(e) => {
-                  const n = Number(e.target.value)
-                  if (Number.isFinite(n) && n > 0 && n <= 1) {
-                    onChange({ ...outcome, factor: n })
-                  }
-                }}
-              />
-            </Field.Root>
-            <Field.Root>
-              <Field.Label fontSize="xs">Duration scale</Field.Label>
-              <Input
-                size="sm"
-                type="number"
-                min={0.01}
-                max={1}
-                step={0.05}
-                value={outcome.durationScale ?? 0.75}
-                onChange={(e) => {
-                  const n = Number(e.target.value)
-                  if (Number.isFinite(n) && n > 0 && n <= 1) {
-                    onChange({ ...outcome, durationScale: n })
-                  }
-                }}
-              />
-            </Field.Root>
-          </>
-        ) : null}
-        {outcome.effect === "immune" ? (
+        {outcome.effect === "loan-part" ? (
           <Field.Root>
-            <Field.Label fontSize="xs">Family</Field.Label>
+            <Field.Label fontSize="xs">Part</Field.Label>
             <NativeSelect.Root size="xs">
               <NativeSelect.Field
-                value={outcome.family ?? "flat"}
-                onChange={(e) =>
-                  onChange({
-                    ...outcome,
-                    family: e.target.value as VanImmuneFamily,
-                  })
-                }
+                value={outcome.part ?? ""}
+                onChange={(e) => onChange({ ...outcome, part: e.target.value })}
               >
-                {VAN_IMMUNE_FAMILIES.map((family) => (
-                  <option key={family} value={family}>
-                    {EVENT_FAMILY_LABELS[family]}
+                {PART_OPTIONS.map((part) => (
+                  <option key={part.id} value={part.id}>
+                    {part.label}
                   </option>
                 ))}
               </NativeSelect.Field>
@@ -176,11 +133,9 @@ export function TripVanEffectFields({
           ? "Multiplies cruising speed for the duration (above 1 boosts, below 1 slows)."
           : outcome.effect === "economy"
             ? "Multiplies fuel efficiency for the duration (above 1 burns less)."
-            : outcome.effect === "immune"
-              ? "Shrugs off matching breakdown events while the grant is live."
-              : outcome.effect === "headway"
-                ? "Traffic jams crawl no slower than the floor and clear on a shorter clock."
-                : "Waives the next roadside or tow fee without spending an AAA card."}
+            : outcome.effect === "loan-part"
+              ? "Challenges that list this part treat it as fitted for the duration. It doesn't change speed or fuel."
+              : "Waives the next roadside or tow fee without spending an AAA card."}
       </Text>
     </Stack>
   )

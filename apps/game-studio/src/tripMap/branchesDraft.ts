@@ -10,7 +10,7 @@ import {
   type TripMapInput,
   type TripOutcome,
 } from "@repo/road-trip-map"
-import { draftRouteMiles, pinDestination, routeLengthOf } from "./tripMapDraft"
+import { changeSites, draftRouteMiles, pinDestination, routeLengthOf } from "./tripMapDraft"
 
 export { routeLengthOf }
 
@@ -93,8 +93,31 @@ function withoutOutcomes(
   outcomes: TripOutcome[] | undefined,
   drop: (outcome: TripOutcome) => boolean,
 ): TripOutcome[] | undefined {
-  const kept = (outcomes ?? []).filter((outcome) => !drop(outcome))
+  const kept = (outcomes ?? [])
+    .filter((outcome) => !drop(outcome))
+    .map((outcome): TripOutcome => {
+      if (outcome.kind === "poll") {
+        return { ...outcome, options: outcome.options.map((option) => stripNested(option, drop)) }
+      }
+      if (outcome.kind !== "challenge") return outcome
+      return {
+        ...outcome,
+        ...(outcome.onSolve ? { onSolve: stripNested(outcome.onSolve, drop) } : {}),
+        ...(outcome.onExpire ? { onExpire: stripNested(outcome.onExpire, drop) } : {}),
+      }
+    })
   return kept.length > 0 ? kept : undefined
+}
+
+/** An option's or result's outcomes, filtered; the rest of it untouched. */
+function stripNested<T extends { outcomes?: TripOutcome[] }>(
+  holder: T,
+  drop: (outcome: TripOutcome) => boolean,
+): T {
+  if (!holder.outcomes) return holder
+  const { outcomes, ...rest } = holder
+  const kept = withoutOutcomes(outcomes, drop)
+  return { ...rest, ...(kept ? { outcomes: kept } : {}) } as T
 }
 
 function stripBeatOutcomes<B extends { outcomes?: unknown }>(
@@ -111,35 +134,16 @@ function stripBeatOutcomes<B extends { outcomes?: unknown }>(
   return next.length > 0 ? next : undefined
 }
 
-/** Strip outcomes everywhere they're authored (site/event story beats and choice options). */
+/** Strip outcomes everywhere they're authored: story beats, poll options, and challenge results. */
 function mapOutcomes(draft: TripMapInput, drop: (outcome: TripOutcome) => boolean): TripMapInput {
-  const sites = draft.sites.map((site) => {
-    if (!site.beats?.some((b) => b.outcomes?.length)) return site
-    const beats = stripBeatOutcomes(site.beats, drop)
-    const { beats: _old, ...rest } = site
-    return { ...rest, ...(beats ? { beats } : {}) }
-  })
-  const events = draft.events?.map((event) => {
-    const { beats: oldBeats, ...rest } = event
-    const beats = stripBeatOutcomes(oldBeats, drop)
-    const resolution = rest.resolution?.map((entry) =>
-      entry.kind === "choice"
-        ? {
-            ...entry,
-            options: entry.options.map((option) => ({
-              ...option,
-              outcomes: (option.outcomes ?? []).filter((o) => !drop(o as TripOutcome)),
-            })),
-          }
-        : entry,
-    )
-    return {
-      ...rest,
-      ...(beats ? { beats } : {}),
-      ...(resolution ? { resolution } : {}),
-    }
-  })
-  return { ...draft, sites, ...(events ? { events } : {}) }
+  return {
+    ...draft,
+    stops: draft.stops.map((stop) =>
+      stop.beats?.some((b) => b.outcomes?.length)
+        ? { ...stop, beats: stripBeatOutcomes(stop.beats, drop) }
+        : stop,
+    ),
+  }
 }
 
 /** Remove a route, its content, routes forking off it, and diverts to it. */
@@ -162,10 +166,7 @@ export function removeAltRoute(draft: TripMapInput, routeId: string): TripMapInp
   const pruned = mapOutcomes(
     {
       ...draft,
-      sites: draft.sites.filter((site) => !site.route || !doomed.has(site.route)),
-      ...(draft.events
-        ? { events: draft.events.filter((event) => !event.route || !doomed.has(event.route)) }
-        : {}),
+      stops: draft.stops.filter((stop) => !stop.route || !doomed.has(stop.route)),
     },
     (outcome) => outcome.kind === "divert" && doomed.has(outcome.route),
   )
@@ -197,14 +198,11 @@ export function moveRouteEnd(draft: TripMapInput, routeId: string, mile: number)
 /** Destinations on an alternate route stay at its end, like the main road's. */
 export function pinRouteDestinations(draft: TripMapInput): TripMapInput {
   const pinned = pinDestination(draft)
-  return {
-    ...pinned,
-    sites: pinned.sites.map((site) =>
-      site.role === "destination" && site.route && site.route !== MAIN_ROUTE_ID
-        ? { ...site, mile: roundMile(routeLengthOf(pinned, site.route)) }
-        : site,
-    ),
-  }
+  return changeSites(pinned, (site) =>
+    site.role === "destination" && site.route && site.route !== MAIN_ROUTE_ID
+      ? { ...site, mile: roundMile(routeLengthOf(pinned, site.route)) }
+      : site,
+  )
 }
 
 export function addLayer(draft: TripMapInput): { draft: TripMapInput; layerId: string } {
@@ -242,8 +240,7 @@ export function removeLayer(draft: TripMapInput, layerId: string): TripMapInput 
   const pruned = mapOutcomes(
     {
       ...draft,
-      sites: draft.sites.map(clear),
-      ...(draft.events ? { events: draft.events.map(clear) } : {}),
+      stops: draft.stops.map(clear),
       ...(draft.routes ? { routes: draft.routes.map(clear) } : {}),
     },
     (outcome) =>
@@ -282,6 +279,18 @@ export function updateTripMap(
   }
 }
 
+/** Every site stops selling `definitionId`. */
+function withoutOffer(draft: TripMapInput, definitionId: string): TripMapInput {
+  return changeSites(draft, (site) => {
+    const offers = site.shop?.offers
+    if (!offers?.some((offer) => offer.definitionId === definitionId)) return site
+    return {
+      ...site,
+      shop: { ...site.shop, offers: offers.filter((offer) => offer.definitionId !== definitionId) },
+    }
+  })
+}
+
 /** Remove a map: layers stop opting into it and sites stop selling it. */
 export function removeTripMap(draft: TripMapInput, mapId: string): TripMapInput {
   const definitionId = roadTripItemId(tripMapItemShortId(mapId))
@@ -292,18 +301,9 @@ export function removeTripMap(draft: TripMapInput, mapId: string): TripMapInput 
     const { maps: _drop, ...without } = layer
     return rest.length > 0 ? { ...without, maps: rest } : without
   })
-  const sites = draft.sites.map((site) => {
-    const offers = site.shop?.offers
-    if (!offers?.some((offer) => offer.definitionId === definitionId)) return site
-    return {
-      ...site,
-      shop: { ...site.shop, offers: offers.filter((offer) => offer.definitionId !== definitionId) },
-    }
-  })
-  const { maps: _maps, ...rest } = draft
+  const { maps: _maps, ...rest } = withoutOffer(draft, definitionId)
   return {
     ...rest,
-    sites,
     ...(layers ? { layers } : {}),
     ...(maps.length > 0 ? { maps } : {}),
   }
@@ -345,16 +345,8 @@ export function removeKeyItem(draft: TripMapInput, keyId: string): TripMapInput 
     (outcome) =>
       (outcome.kind === "give-key" || outcome.kind === "take-key") && outcome.key === keyId,
   )
-  const sites = pruned.sites.map((site) => {
-    const offers = site.shop?.offers
-    if (!offers?.some((offer) => offer.definitionId === definitionId)) return site
-    return {
-      ...site,
-      shop: { ...site.shop, offers: offers.filter((offer) => offer.definitionId !== definitionId) },
-    }
-  })
   const keyItems = (pruned.keyItems ?? []).filter((key) => key.id !== keyId)
-  const { keyItems: _drop, ...rest } = { ...pruned, sites }
+  const { keyItems: _drop, ...rest } = withoutOffer(pruned, definitionId)
   return keyItems.length > 0 ? { ...rest, keyItems } : rest
 }
 
@@ -389,27 +381,39 @@ export function updateCharacter(
   }
 }
 
-/** Remove a character and clear `speaker` on beats that named it. */
+/** Remove a character and clear `speaker` on beats and challenge results that named it. */
 export function removeCharacter(draft: TripMapInput, characterId: string): TripMapInput {
-  const clearSpeaker = <B extends { speaker?: string }>(beats: B[] | undefined): B[] | undefined => {
-    if (!beats?.length) return beats
-    const next = beats.map((beat) => {
-      if (beat.speaker !== characterId) return beat
-      const { speaker: _drop, ...rest } = beat
-      return rest as B
-    })
-    return next
+  const unspoken = <T extends { speaker?: string }>(line: T): T => {
+    if (line.speaker !== characterId) return line
+    const { speaker: _drop, ...rest } = line
+    return rest as T
   }
-  const sites = draft.sites.map((site) => {
-    const beats = clearSpeaker(site.beats)
-    return beats === site.beats ? site : { ...site, beats }
-  })
-  const events = draft.events?.map((event) => {
-    const beats = clearSpeaker(event.beats)
-    return beats === event.beats ? event : { ...event, beats }
-  })
+  const stops = draft.stops.map((stop) =>
+    stop.beats?.length
+      ? {
+          ...stop,
+          beats: stop.beats.map((beat) => ({
+            ...unspoken(beat),
+            // Lint allows a challenge only directly on a beat, so there's nothing deeper.
+            ...(beat.outcomes
+              ? {
+                  outcomes: beat.outcomes.map((outcome) =>
+                    outcome.kind === "challenge"
+                      ? {
+                          ...outcome,
+                          ...(outcome.onSolve ? { onSolve: unspoken(outcome.onSolve) } : {}),
+                          ...(outcome.onExpire ? { onExpire: unspoken(outcome.onExpire) } : {}),
+                        }
+                      : outcome,
+                  ),
+                }
+              : {}),
+          })),
+        }
+      : stop,
+  )
   const characters = (draft.characters ?? []).filter((character) => character.id !== characterId)
-  const { characters: _drop, ...rest } = { ...draft, sites, ...(events ? { events } : {}) }
+  const { characters: _drop, ...rest } = { ...draft, stops }
   return characters.length > 0 ? { ...rest, characters } : rest
 }
 
@@ -464,22 +468,12 @@ export function scaleTripDrive(draft: TripMapInput, driveMinutes: number): Scale
           })),
         }
       : {}),
-    sites: draft.sites.map((site) => {
-      const end = lengthOf(site.route)
-      return { ...site, mile: roundMile(clamp(site.mile * factor, 0.1, end - 0.1)) }
+    stops: draft.stops.map((stop) => {
+      if (stop.mile === undefined) return stop
+      const end = lengthOf(stop.route)
+      const [min, max] = stop.kind === "site" ? [0.1, end - 0.1] : [0, end]
+      return { ...stop, mile: roundMile(clamp(stop.mile * factor, min, max)) }
     }),
-    ...(draft.events
-      ? {
-          events: draft.events.map((event) =>
-            event.mile === undefined
-              ? event
-              : {
-                  ...event,
-                  mile: roundMile(clamp(event.mile * factor, 0, lengthOf(event.route))),
-                },
-          ),
-        }
-      : {}),
   }
   return { ok: true, draft: pinRouteDestinations(scaled) }
 }

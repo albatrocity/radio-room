@@ -1,5 +1,7 @@
 import { ITEM_CATALOG } from "@repo/plugin-item-shops"
 import {
+  mapSites,
+  mapEvents,
   GENERIC_SITE_PRESETS,
   isDestination,
   parseTripMap,
@@ -15,19 +17,18 @@ import { ITEM_SHOPS_PLUGIN_NAME } from "@repo/types"
 import { describe, expect, it } from "vitest"
 import { sampleComposableOffers } from "@repo/game-logic"
 import {
-  addBlankEvent,
   addBlankSite,
-  addEventFromPreset,
+  addEventFromStarter,
   addSiteFromPreset,
   estimateEvent,
-  EVENT_PRESET_BUTTONS,
+  EVENT_STARTER_BUTTONS,
   hasFuelEvent,
-  liftDraft,
   mapJson,
   moveEvent,
   OFFER_CATALOG,
   parseDraft,
   previewOfferSample,
+  readDraft,
   eventArrivalEstimates,
   siteArrivalEstimates,
   removeEvent,
@@ -56,7 +57,9 @@ describe("OFFER_CATALOG", () => {
       }
     }
     for (const item of [...VAN_PARTS, ...VAN_CONSUMABLES]) {
-      expect(OFFER_CATALOG.find((option) => option.definitionId === roadTripItemId(item.shortId))).toMatchObject({
+      expect(
+        OFFER_CATALOG.find((option) => option.definitionId === roadTripItemId(item.shortId)),
+      ).toMatchObject({
         name: item.name,
         icon: item.emoji,
         coinValue: item.coinValue,
@@ -66,13 +69,17 @@ describe("OFFER_CATALOG", () => {
   })
 
   it("notes shop effects that do not follow an item into a composed shop", () => {
-    expect(OFFER_CATALOG.find((option) => option.definitionId === "item-shops:fuzz-pedal")?.outsideShopNote).toBe(
-      "behaves differently outside Sweetwater",
-    )
-    expect(OFFER_CATALOG.find((option) => option.definitionId === "item-shops:warm-beer")?.outsideShopNote).toBe(
-      "behaves differently outside Green Room",
-    )
-    expect(OFFER_CATALOG.find((option) => option.definitionId === "item-shops:carrots")?.outsideShopNote).toBeUndefined()
+    expect(
+      OFFER_CATALOG.find((option) => option.definitionId === "item-shops:fuzz-pedal")
+        ?.outsideShopNote,
+    ).toBe("behaves differently outside Sweetwater")
+    expect(
+      OFFER_CATALOG.find((option) => option.definitionId === "item-shops:warm-beer")
+        ?.outsideShopNote,
+    ).toBe("behaves differently outside Green Room")
+    expect(
+      OFFER_CATALOG.find((option) => option.definitionId === "item-shops:carrots")?.outsideShopNote,
+    ).toBeUndefined()
   })
 })
 
@@ -80,7 +87,9 @@ describe("validateCatalogShop", () => {
   it("accepts a listed id and rejects an unknown one", () => {
     const listed = OFFER_CATALOG.find((option) => option.definitionId === "item-shops:fuzz-pedal")
     expect(listed).toBeDefined()
-    expect(validateCatalogShop({ offers: [{ definitionId: listed!.definitionId }] })).toEqual({ ok: true })
+    expect(validateCatalogShop({ offers: [{ definitionId: listed!.definitionId }] })).toEqual({
+      ok: true,
+    })
     expect(validateCatalogShop({ offers: [{ definitionId: "road-trip:jetpack" }] })).toEqual({
       ok: false,
       errors: ['Unknown item "road-trip:jetpack"'],
@@ -88,9 +97,11 @@ describe("validateCatalogShop", () => {
   })
 
   it("warns only when the chosen room type doesn't sell the offer", () => {
-    expect(validateCatalogShop({ offers: [{ definitionId: "item-shops:beat-detector" }] })).toEqual({
-      ok: true,
-    })
+    expect(validateCatalogShop({ offers: [{ definitionId: "item-shops:beat-detector" }] })).toEqual(
+      {
+        ok: true,
+      },
+    )
     expect(
       validateCatalogShop({ offers: [{ definitionId: "item-shops:beat-detector" }] }, "jukebox"),
     ).toEqual({
@@ -104,10 +115,10 @@ describe("validateCatalogShop", () => {
 
   it("surfaces that warning from parseDraft for the chosen room", () => {
     const draft = structuredClone(SAMPLE_TRIP_MAP)
-    draft.sites[0]!.shop = { offers: [{ definitionId: "item-shops:beat-detector" }] }
-    expect(parseDraft(draft, Date.now()).issues.some((issue) => issue.code === "shop-availability")).toBe(
-      false,
-    )
+    mapSites(draft)[0]!.shop = { offers: [{ definitionId: "item-shops:beat-detector" }] }
+    expect(
+      parseDraft(draft, Date.now()).issues.some((issue) => issue.code === "shop-availability"),
+    ).toBe(false)
     const result = parseDraft(draft, Date.now(), "jukebox")
     expect(result.ok).toBe(true)
     expect(result.issues).toEqual(
@@ -129,7 +140,7 @@ describe("addBlankSite", () => {
     const result = addBlankSite(SAMPLE_TRIP_MAP, { name: "Roadside Diner", slug: "roadside-diner" })
     expect(result.ok).toBe(true)
     if (!result.ok) return
-    const site = result.draft.sites.find((item) => item.id === "roadside-diner")
+    const site = mapSites(result.draft).find((item) => item.id === "roadside-diner")
     expect(site).toMatchObject({ name: "Roadside Diner", icon: "📍" })
     expect(site?.presetId).toBeUndefined()
     expect(site?.mile).toBeGreaterThan(0)
@@ -146,29 +157,41 @@ describe("inserting into a layer", () => {
   const placement = { mile: 3, layer: "secret-stops" }
 
   it("puts blank and preset sites and events in the placement's layer", () => {
-    const blank = addBlankSite(SAMPLE_TRIP_MAP, { name: "Hidden Diner", slug: "hidden-diner" }, placement)
-    expect(blank.ok && blank.draft.sites.find((s) => s.id === "hidden-diner")).toMatchObject({
+    const blank = addBlankSite(
+      SAMPLE_TRIP_MAP,
+      { name: "Hidden Diner", slug: "hidden-diner" },
+      placement,
+    )
+    expect(blank.ok && mapSites(blank.draft).find((s) => s.id === "hidden-diner")).toMatchObject({
       mile: 3,
       layer: "secret-stops",
     })
     const preset = GENERIC_SITE_PRESETS.find((p) => !isDestination(p.site))!
     const fromPreset = addSiteFromPreset(SAMPLE_TRIP_MAP, preset, placement)
-    expect(fromPreset.draft.sites.find((s) => s.id === fromPreset.siteId)?.layer).toBe("secret-stops")
+    expect(mapSites(fromPreset.draft).find((s) => s.id === fromPreset.siteId)?.layer).toBe(
+      "secret-stops",
+    )
 
-    const blankEvent = addBlankEvent(SAMPLE_TRIP_MAP, placement)
-    expect(blankEvent.draft.events?.find((e) => e.id === blankEvent.eventId)?.layer).toBe("secret-stops")
-    const presetEvent = addEventFromPreset(SAMPLE_TRIP_MAP, "traffic-jam", placement)
-    expect(presetEvent.draft.events?.find((e) => e.id === presetEvent.eventId)?.layer).toBe("secret-stops")
+    const blankEvent = addEventFromStarter(SAMPLE_TRIP_MAP, "story", placement)
+    expect(mapEvents(blankEvent.draft).find((e) => e.id === blankEvent.eventId)?.layer).toBe(
+      "secret-stops",
+    )
+    const presetEvent = addEventFromStarter(SAMPLE_TRIP_MAP, "traffic-jam", placement)
+    expect(mapEvents(presetEvent.draft).find((e) => e.id === presetEvent.eventId)?.layer).toBe(
+      "secret-stops",
+    )
   })
 
   it("leaves destinations and fuel events out of layers, and omits layer when none is given", () => {
     const dest = GENERIC_SITE_PRESETS.find((p) => isDestination(p.site))!
     const destResult = addSiteFromPreset(SAMPLE_TRIP_MAP, dest, placement)
-    expect(destResult.draft.sites.find((s) => s.id === destResult.siteId)?.layer).toBeUndefined()
-    const fuel = addEventFromPreset(SAMPLE_TRIP_MAP, "out-of-gas", placement)
-    expect(fuel.draft.events?.find((e) => e.id === fuel.eventId)?.layer).toBeUndefined()
-    const plain = addBlankEvent(SAMPLE_TRIP_MAP, { mile: 3 })
-    expect(plain.draft.events?.find((e) => e.id === plain.eventId)).not.toHaveProperty("layer")
+    expect(
+      mapSites(destResult.draft).find((s) => s.id === destResult.siteId)?.layer,
+    ).toBeUndefined()
+    const fuel = addEventFromStarter(SAMPLE_TRIP_MAP, "out-of-gas", placement)
+    expect(mapEvents(fuel.draft).find((e) => e.id === fuel.eventId)?.layer).toBeUndefined()
+    const plain = addEventFromStarter(SAMPLE_TRIP_MAP, "story", { mile: 3 })
+    expect(mapEvents(plain.draft).find((e) => e.id === plain.eventId)).not.toHaveProperty("layer")
   })
 })
 
@@ -216,68 +239,72 @@ describe("previewOfferSample", () => {
 
 describe("trip events", () => {
   const base = (): TripMapInput => {
-    const { events: _sample, ...rest } = structuredClone(SAMPLE_TRIP_MAP)
-    return rest
+    const sample = structuredClone(SAMPLE_TRIP_MAP)
+    return { ...sample, stops: [...mapSites(sample)] }
   }
 
-  it("stamps every preset and round-trips through Copy JSON", () => {
+  it("stamps every starter and round-trips through Copy JSON", () => {
     let draft = base()
-    for (const preset of EVENT_PRESET_BUTTONS) draft = addEventFromPreset(draft, preset.id).draft
-    expect(draft.events?.map((e) => e.id)).toEqual([
+    for (const preset of EVENT_STARTER_BUTTONS) draft = addEventFromStarter(draft, preset.id).draft
+    expect(mapEvents(draft).map((e) => e.id)).toEqual([
       "traffic-jam",
       "blown-tire",
       "engine-failure",
       "out-of-gas",
+      "pulled-over",
+      "story",
     ])
-    expect(draft.events?.find((e) => e.id === "out-of-gas")?.mile).toBeUndefined()
-    expect(draft.events?.find((e) => e.id === "traffic-jam")?.mile).toBe(6)
+    expect(mapEvents(draft).find((e) => e.id === "out-of-gas")?.mile).toBeUndefined()
+    expect(mapEvents(draft).find((e) => e.id === "traffic-jam")?.mile).toBe(6)
     expect(hasFuelEvent(draft)).toBe(true)
 
     draft = updateEvent(draft, "traffic-jam", {
       icon: "🐄",
-      effect: { kind: "slow", factor: 0.2 },
+      parkMinutes: 2,
       beats: [{ at: 2, narrative: "A cow stares at the van." }],
     })
     draft = moveEvent(draft, "traffic-jam", 3.04)
     const parsed = parseTripMap(JSON.parse(mapJson(draft)))
     expect(parsed.ok).toBe(true)
-    expect(parsed.map?.events?.find((e) => e.id === "traffic-jam")).toMatchObject({
+    expect(parsed.map && mapEvents(parsed.map).find((e) => e.id === "traffic-jam")).toMatchObject({
       icon: "🐄",
       mile: 3,
-      effect: { kind: "slow", factor: 0.2 },
+      parkMinutes: 2,
       beats: [{ at: 2, narrative: "A cow stares at the van." }],
     })
   })
 
-  it("adds a blank narrative-only event that lints clean", () => {
-    const first = addBlankEvent(base())
-    const second = addBlankEvent(first.draft)
-    expect([first.eventId, second.eventId]).toEqual(["event", "event-2"])
+  it("adds a story-only event that lints clean", () => {
+    const first = addEventFromStarter(base(), "story")
+    const second = addEventFromStarter(first.draft, "story")
+    expect([first.eventId, second.eventId]).toEqual(["story", "story-2"])
     const parsed = parseTripMap(JSON.parse(mapJson(second.draft)))
     expect(parsed.issues.filter((i) => i.severity === "error")).toEqual([])
-    expect(parsed.map?.events?.[0]).toMatchObject({ name: "Roadside event", mile: 6 })
-    expect(parsed.map?.events?.[0]?.effect).toBeUndefined()
+    expect(parsed.map && mapEvents(parsed.map)[0]).toMatchObject({
+      name: "Something on the road",
+      mile: 6,
+    })
   })
 
   it("gives a second stamp of the same preset its own id", () => {
-    const once = addEventFromPreset(base(), "blown-tire")
-    const twice = addEventFromPreset(once.draft, "blown-tire")
+    const once = addEventFromStarter(base(), "blown-tire")
+    const twice = addEventFromStarter(once.draft, "blown-tire")
     expect(twice.eventId).toBe("blown-tire-2")
-    expect(removeEvent(twice.draft, "blown-tire-2").events?.map((e) => e.id)).toEqual([
+    expect(mapEvents(removeEvent(twice.draft, "blown-tire-2")).map((e) => e.id)).toEqual([
       "blown-tire",
     ])
-    expect(removeEvent(once.draft, "blown-tire").events).toBeUndefined()
+    expect(mapEvents(removeEvent(once.draft, "blown-tire"))).toEqual([])
   })
 
   it("clears a field patched to undefined", () => {
-    const { draft } = addEventFromPreset(base(), "traffic-jam")
-    expect(updateEvent(draft, "traffic-jam", { beats: undefined }).events?.[0]).not.toHaveProperty(
-      "beats",
-    )
+    const { draft } = addEventFromStarter(base(), "traffic-jam")
+    expect(
+      mapEvents(updateEvent(draft, "traffic-jam", { beats: undefined }))[0],
+    ).not.toHaveProperty("beats")
   })
 
   it("prices an engine failure as a tow before the Mechanic and the shoulder after it", () => {
-    let draft = addEventFromPreset(base(), "engine-failure").draft
+    let draft = addEventFromStarter(base(), "engine-failure").draft
     const purposes = (mile: number) => {
       const map = tripMapSchema.parse(moveEvent(draft, "engine-failure", mile))
       return estimateEvent(map, "engine-failure", 1)?.lines.map((l) => l.purpose)
@@ -285,7 +312,7 @@ describe("trip events", () => {
     expect(purposes(2)).toEqual(["tow", "repair"])
     expect(purposes(11)).toEqual(["repair"])
     draft = updateEvent(draft, "engine-failure", {
-      resolution: [{ kind: "tow", towCost: 0, repairCost: 0 }],
+      beats: [{ at: "arrival", outcomes: [{ kind: "tow", towCost: 0, repairCost: 0 }] }],
     })
     expect(estimateEvent(tripMapSchema.parse(draft), "engine-failure", 1)?.total).toBe(0)
   })
@@ -308,13 +335,19 @@ describe("trip events", () => {
   it("starts a fuel event when the tank runs dry, and not when a stop refills it", () => {
     const depart = Date.parse("2026-10-26T13:00:00.000Z")
     const dry = structuredClone(SAMPLE_TRIP_MAP)
-    dry.sites = dry.sites.filter((site) => site.id !== "gas-n-go")
-    dry.events = [...(dry.events ?? []), { id: "dry", name: "Out of gas", icon: "⛽", trigger: "fuel" }]
+    dry.stops = dry.stops.filter((site) => site.id !== "gas-n-go")
+    dry.stops.push({ kind: "event", id: "dry", name: "Out of gas", icon: "⛽", trigger: "fuel" })
     const eta = eventArrivalEstimates(tripMapSchema.parse(dry), depart)
     expect((eta.get("dry")! - depart) / 60_000).toBe(7)
 
     const wetSource = structuredClone(SAMPLE_TRIP_MAP)
-    wetSource.events = [...(wetSource.events ?? []), { id: "dry", name: "Out of gas", icon: "⛽", trigger: "fuel" }]
+    wetSource.stops.push({
+      kind: "event",
+      id: "dry",
+      name: "Out of gas",
+      icon: "⛽",
+      trigger: "fuel",
+    })
     const wet = tripMapSchema.parse(wetSource)
     expect(eventArrivalEstimates(wet, depart).get("dry")).toBeNull()
   })
@@ -329,11 +362,10 @@ describe("trip events", () => {
     expect(minutes("overlook")).toBe(18)
   })
 
-  it("lifts a legacy scripted-event draft", () => {
-    const { events: _sample, ...rest } = structuredClone(SAMPLE_TRIP_MAP)
-    const legacy = { ...rest, scriptedEvents: [{ id: "jam-1", atMile: 5, incident: "traffic-jam" }] }
-    expect(liftDraft(legacy).events).toEqual([
-      expect.objectContaining({ id: "jam-1", presetId: "traffic-jam", mile: 5, name: "Traffic jam" }),
-    ])
+  it("refuses a map in the old two-list format, and says so (ADR 0295)", () => {
+    const { stops: _stops, ...rest } = structuredClone(SAMPLE_TRIP_MAP)
+    const read = readDraft({ ...rest, schemaVersion: 1, sites: [], events: [] })
+    expect(read).toMatchObject({ ok: false, error: expect.stringContaining("older") })
+    expect(readDraft(SAMPLE_TRIP_MAP).ok).toBe(true)
   })
 })

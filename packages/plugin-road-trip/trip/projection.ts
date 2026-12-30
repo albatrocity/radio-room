@@ -12,6 +12,9 @@ import type {
   VanFactor,
 } from "@repo/road-trip-map"
 import {
+  gearSolvingOnUse,
+  mapEvents,
+  mapSites,
   altRoute,
   compileVan,
   FUND_PURPOSE_LABELS,
@@ -29,10 +32,13 @@ import {
   vanPart,
   type StopDecision,
 } from "@repo/road-trip-map"
+import { authoredChallenges } from "./challengeMatch"
 import { describeVanEvent } from "./describeEvent"
 import { currentLeg, pathFor } from "./flow"
 import {
   clientNarrativeLines,
+  findEvent,
+  findSite,
   hasSiteShop,
   nextSiteAhead,
   siteDepartNarrative,
@@ -43,9 +49,11 @@ import {
   cruisingMph,
   currentIncidentStep,
   effectiveGpm,
+  hasOpenPoll,
   installedPartIds,
   liveBlockers,
   liveGrants,
+  openChallenges,
   refillInView,
   tankAt,
   type KeyItemRuntime,
@@ -164,7 +172,7 @@ export function buildTripStore(
     },
     vanSheet: buildVanSheet(state, map, now),
     visitedCount,
-    siteCount: map.sites.filter(
+    siteCount: mapSites(map).filter(
       (s) =>
         state.sites[s.id]?.phase !== "bypassed" &&
         (!isSecretSite(s) || state.sites[s.id]?.revealed),
@@ -226,11 +234,9 @@ function routeOf(state: TripState, source: TripMap): { route?: TripStore["route"
 function keyGiver(map: PathMap, by: KeyItemRuntime["by"]): string {
   switch (by.kind) {
     case "site":
-      return map.sites.find((site) => site.id === by.id)?.name ?? "A stop"
+      return mapSites(map).find((site) => site.id === by.id)?.name ?? "A stop"
     case "event":
-      return map.events?.find((event) => event.id === by.id)?.name ?? "Something on the road"
-    case "choice":
-      return map.events?.find((event) => event.id === by.eventId)?.name ?? "The room's choice"
+      return mapEvents(map).find((event) => event.id === by.id)?.name ?? "Something on the road"
     case "item":
     case "purchase":
       return by.name
@@ -302,39 +308,76 @@ function buildVanSheet(state: TripState, map: PathMap, now: number): TripStoreVa
     mpgFactors: [...van.mpgFactors, ...grantMpg],
     queued: state.incidentQueue.length,
   }
-  const incident = incidentView(state)
+  const incident = incidentView(state, map, now)
   if (incident) sheet.incident = incident
   const keyItems = vanKeyItems(state, map)
   if (keyItems.length > 0) sheet.keyItems = keyItems
   return sheet
 }
 
-function incidentView(state: TripState): TripStoreIncident | undefined {
+/** The running step, or what the event is waiting on (ADR 0295). Never an answer or a payoff. */
+function incidentView(state: TripState, map: PathMap, now: number): TripStoreIncident | undefined {
   const incident = state.incident
   const step = currentIncidentStep(state)
-  if (!incident || !step) return undefined
-  const label =
-    step.kind === "fund"
-      ? `${FUND_PURPOSE_LABELS[step.purpose]}${state.fund ? ` · ${state.fund.cost} coins` : ""}`
-      : step.label
-  return {
-    incident: incident.incident,
-    name: (step.kind === "wait" && step.status) || incident.name,
-    icon: incident.icon,
-    step: label,
-    stepKind: step.kind,
-    ...(incident.stepEndsAt !== undefined ? { endsAt: incident.stepEndsAt } : {}),
-    resolvesWith:
-      step.kind === "window" || step.kind === "slow"
-        ? (step.resolvesWith ?? []).map(roadTripItemId)
-        : [],
+  if (incident && step) {
+    return {
+      incident: incident.incident,
+      name: (step.kind === "wait" && step.status) || incident.name,
+      icon: incident.icon,
+      step:
+        step.kind === "fund"
+          ? `${FUND_PURPOSE_LABELS[step.purpose]}${state.fund ? ` · ${state.fund.cost} coins` : ""}`
+          : step.label,
+      stepKind: step.kind,
+      ...(incident.stepEndsAt !== undefined ? { endsAt: incident.stepEndsAt } : {}),
+      resolvesWith: [],
+    }
   }
+  const asked = authoredChallenges(state, map).filter(({ target }) => target.kind === "event")
+  // The one stopping the van matters more than one it crawls through.
+  const challenge = asked.find(({ runtime }) => !runtime.crawls) ?? asked[0]
+  if (challenge) {
+    const event = findEvent(state, map, challenge.target.id)
+    const { authored, runtime } = challenge
+    return {
+      incident: challenge.target.id,
+      name: event?.name ?? "Trouble ahead",
+      icon: event?.icon ?? "⚠️",
+      step: authored.label ?? authored.prompt ?? (runtime.crawls ? "Crawling along" : "Stopped"),
+      stepKind: runtime.crawls ? "crawl" : "challenge",
+      ...(runtime.endsAt !== undefined ? { endsAt: runtime.endsAt } : {}),
+      resolvesWith: gearSolvingOnUse(authored).map(roadTripItemId),
+    }
+  }
+  if (!incident) return undefined
+  const base = { incident: incident.incident, icon: incident.icon, resolvesWith: [] }
+  if (incident.parkUntil !== undefined && now < incident.parkUntil) {
+    const status = findEvent(state, map, incident.incident)?.parkedStatus
+    return {
+      ...base,
+      name: status ?? incident.name,
+      step: status ?? "Stopped",
+      stepKind: "stop",
+      endsAt: incident.parkUntil,
+    }
+  }
+  if (hasOpenPoll(state, { kind: "event", id: incident.incident })) {
+    return { ...base, name: incident.name, step: "The room decides", stepKind: "poll" }
+  }
+  // Out of fuel, waiting for the beat that brings some.
+  return state.blockers.some((b) => b.kind === "incident")
+    ? { ...base, name: incident.name, step: "Stopped", stepKind: "stop" }
+    : undefined
+}
+
+function withGear(shortIds: string[]): { resolvesWith?: string[] } {
+  return shortIds.length > 0 ? { resolvesWith: shortIds.map(roadTripItemId) } : {}
 }
 
 function fundLabel(state: TripState, map: TripMap): string {
   const fund = state.fund!
   if (fund.purpose === "gas") {
-    const site = map.sites.find((s) => s.id === fund.siteId)
+    const site = mapSites(map).find((s) => s.id === fund.siteId)
     return fund.mode === "voluntary" ? "Gas money" : `Pumping gas at ${site?.name ?? "the station"}`
   }
   const label = FUND_PURPOSE_LABELS[fund.purpose]
@@ -345,7 +388,7 @@ function fundLabel(state: TripState, map: TripMap): string {
 
 function liveContext(
   state: TripState,
-  map: TripMap,
+  map: PathMap,
   now: number,
   extras: TripStoreExtras,
 ): TripStoreLive | undefined {
@@ -364,23 +407,9 @@ function liveContext(
       endsAt: fund.endsAt,
     }
   }
-  const incident = state.status === "driving" ? incidentView(state) : undefined
-  if (incident) {
-    const eventName = state.incident?.name
-    return {
-      kind: "incident",
-      label: `${incident.icon} ${incident.name} · ${incident.step}`,
-      incident: incident.incident,
-      name: incident.name,
-      ...(eventName && eventName !== incident.name ? { eventName } : {}),
-      icon: incident.icon,
-      ...(incident.endsAt !== undefined ? { endsAt: incident.endsAt } : {}),
-      ...(incident.resolvesWith.length > 0 ? { resolvesWith: incident.resolvesWith } : {}),
-    }
-  }
   const parked = blockers.find((b) => b.kind === "parked")
   if (parked?.siteId && parked.until !== undefined) {
-    const site = map.sites.find((s) => s.id === parked.siteId)
+    const site = mapSites(map).find((s) => s.id === parked.siteId)
     return {
       kind: "parked",
       label: site?.name ?? "Parked",
@@ -390,21 +419,36 @@ function liveContext(
       ...(site?.parkedStatus ? { status: site.parkedStatus } : {}),
     }
   }
-  const challenge = blockers.find((b) => b.kind === "challenge")
-  if (challenge?.siteId) {
-    const site = map.sites.find((s) => s.id === challenge.siteId)
-    const prompt = site?.beats
-      ?.flatMap((beat) => beat.outcomes ?? [])
-      .find((outcome) => outcome.kind === "challenge" && outcome.id === challenge.challengeId)
-    const label =
-      prompt && prompt.kind === "challenge" && prompt.prompt
-        ? `Blocked by ${prompt.prompt}`
-        : `Blocked by ${site?.name ?? "the challenge"}`
+  const incident = state.status === "driving" ? incidentView(state, map, now) : undefined
+  if (incident) {
+    const eventName = findEvent(state, map, incident.incident)?.name
+    // What the room is asked for sits beside the event's name, as a wait's status does.
+    const name = incident.stepKind === "challenge" ? incident.step : incident.name
+    return {
+      kind: "incident",
+      label: `${incident.icon} ${incident.name} · ${incident.step}`,
+      incident: incident.incident,
+      name,
+      ...(eventName && eventName !== name ? { eventName } : {}),
+      icon: incident.icon,
+      ...(!blockers.some((b) => b.kind === "incident" || b.kind === "challenge") &&
+      incident.stepKind !== "tow"
+        ? { moving: true as const }
+        : {}),
+      ...(incident.endsAt !== undefined ? { endsAt: incident.endsAt } : {}),
+      ...(incident.resolvesWith.length > 0 ? { resolvesWith: incident.resolvesWith } : {}),
+    }
+  }
+  const challenge = authoredChallenges(state, map).find(({ target }) => target.kind === "site")
+  if (challenge) {
+    const site = findSite(map, challenge.target.id)
+    const { authored, runtime } = challenge
     return {
       kind: "challenge",
-      label,
-      siteId: challenge.siteId,
-      ...(challenge.until !== undefined ? { endsAt: challenge.until } : {}),
+      label: `Blocked by ${authored.prompt ?? authored.label ?? site?.name ?? "the challenge"}`,
+      siteId: challenge.target.id,
+      ...(runtime.endsAt !== undefined ? { endsAt: runtime.endsAt } : {}),
+      ...withGear(gearSolvingOnUse(authored)),
     }
   }
   if (blockers.some((b) => b.kind === "no-session"))
@@ -431,22 +475,22 @@ export function projectArrival(
   if (mph <= 0) return null
   let ms = ((state.routeMiles - mile) / mph) * MS_PER_HOUR
   // Parallel holds (parked + gas fund) delay the van by the longest one.
-  // An open challenge with no failsafe has unknown remaining time (ADR 0274).
+  // A stopping challenge with no time limit has unknown remaining time (ADR 0274).
   let holdUntil = now
+  for (const { runtime } of openChallenges(state)) {
+    if (runtime.crawls) continue
+    if (runtime.endsAt === undefined) return null
+    holdUntil = Math.max(holdUntil, runtime.endsAt)
+  }
   for (const blocker of liveBlockers(state, now)) {
-    if (blocker.kind === "challenge" && blocker.until === undefined) return null
-    if (
-      (blocker.kind === "parked" || blocker.kind === "fund" || blocker.kind === "challenge") &&
-      blocker.until !== undefined
-    ) {
+    if ((blocker.kind === "parked" || blocker.kind === "fund") && blocker.until !== undefined) {
       holdUntil = Math.max(holdUntil, blocker.until)
     }
   }
-  // Only the current incident step's own end is known; later steps aren't forecast.
-  const step = currentIncidentStep(state)
-  if (step && step.kind !== "slow" && state.incident?.stepEndsAt !== undefined) {
-    holdUntil = Math.max(holdUntil, state.incident.stepEndsAt)
-  }
+  // Only what the incident waits on now has a known end; later steps aren't forecast.
+  const incident = state.incident
+  const endsAt = incident?.running ? incident.stepEndsAt : incident?.parkUntil
+  if (endsAt !== undefined) holdUntil = Math.max(holdUntil, endsAt)
   ms += holdUntil - now
   const decisionFor = (site: TripSite): StopDecision => {
     const phase = state.sites[site.id]?.phase

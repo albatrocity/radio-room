@@ -1,6 +1,6 @@
 import { exportH2 } from "@repo/utils"
-import type { TripMap, TripStoreNarrativeLine } from "@repo/road-trip-map"
-import { FUND_PURPOSE_LABELS, resolveSiteSettings, vanPart } from "@repo/road-trip-map"
+import type { TripMap, TripSite, TripStoreNarrativeLine } from "@repo/road-trip-map"
+import { mapSites, FUND_PURPOSE_LABELS, resolveSiteSettings, vanPart } from "@repo/road-trip-map"
 import {
   describeBookRead,
   describeIncident,
@@ -31,7 +31,7 @@ export function formatTripTimelineMarkdown({
   const clock = (at: number) =>
     new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", timeZone }).format(at)
   const departedAt = state.departedAt
-  const sitesById = new Map(map.sites.map((site) => [site.id, site]))
+  const sitesById = new Map(mapSites(map).map((site) => [site.id, site]))
 
   const lines: string[] = [exportH2("Road Trip Timeline"), "", "| | |", "|---|---|"]
   lines.push(`| Map | ${escapeCell(map.title)} (rev ${map.revision}) |`)
@@ -57,13 +57,13 @@ export function formatTripTimelineMarkdown({
     lines.push("| Departed / arrived | Not departed |")
   }
 
-  const visited = map.sites.filter((s) => state.sites[s.id]?.visitedAt !== undefined)
-  const skipped = map.sites.filter((s) => state.sites[s.id]?.phase === "skipped")
-  const mandatory = map.sites.filter(
+  const visited = mapSites(map).filter((s) => state.sites[s.id]?.visitedAt !== undefined)
+  const skipped = mapSites(map).filter((s) => state.sites[s.id]?.phase === "skipped")
+  const mandatory = mapSites(map).filter(
     (s) => s.role !== "destination" && !resolveSiteSettings(map, s).optional,
   )
   lines.push(
-    `| Sites | ${visited.length} of ${map.sites.length} visited · ${skipped.length} skipped · ${mandatory.length} mandatory |`,
+    `| Sites | ${visited.length} of ${mapSites(map).length} visited · ${skipped.length} skipped · ${mandatory.length} mandatory |`,
   )
   const funds = log.filter((entry): entry is FundEntry => entry.kind === "fund")
   if (funds.length > 0) {
@@ -158,10 +158,7 @@ function summaryLines(
   )
 }
 
-function describe(
-  entry: TripLogEntry,
-  sites: Map<string, TripMap["sites"][number]>,
-): string | null {
+function describe(entry: TripLogEntry, sites: Map<string, TripSite>): string | null {
   switch (entry.kind) {
     case "departed":
       return "🚐 Departed"
@@ -217,9 +214,18 @@ function describe(
     case "book-read":
       return describeBookRead(entry)
     case "challenge": {
+      if (entry.eventId) {
+        // An event's own line already says it began (ADR 0295).
+        const event = `${entry.icon ?? "🧩"} ${entry.name ?? "Event"}`
+        if (entry.phase === "opened") return null
+        if (entry.phase === "expired") return `${event}: time ran out`
+        if (entry.phase === "abandoned") return `${event}: released by the host`
+        return entry.via === "host" ? `${event}: marked solved by the host` : `${event}: solved`
+      }
       const site = entry.siteId ? sites.get(entry.siteId)?.name : undefined
       const where = site ? ` at ${site}` : ""
       if (entry.phase === "opened") return `🧩 Challenge opened${where}`
+      if (entry.phase === "expired") return `🧩 Time ran out on the challenge${where}`
       if (entry.phase === "abandoned") return `🧩 Host released the challenge${where}`
       if (entry.via === "host" || entry.by === "host") return `🧩 Challenge marked solved${where}`
       return `🧩 Challenge solved${where}`
@@ -278,7 +284,8 @@ function travelerRows(
     return entry
   }
   for (const fund of funds) {
-    for (const payment of fund.paid ?? []) row(payment.userId, payment.name).amount += payment.amount
+    for (const payment of fund.paid ?? [])
+      row(payment.userId, payment.name).amount += payment.amount
   }
   for (const entry of log) {
     if (entry.kind !== "part-installed") continue

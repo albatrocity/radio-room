@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import type { OpenRoomShopRequest } from "@repo/types"
 import {
+  mapSites,
   SAMPLE_BRANCH_MAP,
   SAMPLE_TRIP_MAP,
   type TripMapInput,
@@ -13,8 +14,10 @@ import { depart } from "./transitions"
 /** The Phase 1 trip: no gas, no Mechanic, no scripted events. */
 function noGas(): TripMapInput {
   const map = structuredClone(SAMPLE_TRIP_MAP)
-  map.sites = map.sites.filter((site) => !site.services?.gas && !site.services?.mechanic)
-  delete map.events
+  map.stops = map.stops.filter(
+    (site) => site.kind !== "site" || (!site.services?.gas && !site.services?.mechanic),
+  )
+  map.stops = [...mapSites(map)]
   map.route.tanksPerTrip = 0.8
   return map
 }
@@ -65,7 +68,12 @@ describe("TripSim.stepNext", () => {
 
   it("parks with the exit sign, then the narrative, then the shop opening", () => {
     const map = noGas()
-    map.sites.find((s) => s.id === "record-store")!.narrative = "The bell jangles."
+    mapSites(map).find((s) => s.id === "record-store")!.beats = [
+      ...(mapSites(map).find((s) => s.id === "record-store")!.beats ?? []).filter(
+        (b) => b.at !== "arrival",
+      ),
+      { at: "arrival", narrative: "The bell jangles." },
+    ]
     const sim = new TripSim(map)
     sim.votes["record-store"] = { stop: 3, skip: 0 }
     sim.apply(depart)
@@ -137,9 +145,11 @@ describe("TripSimRoom", () => {
 
   it("posts the exit sign, then the narrative, then the shop's opening message", () => {
     const map = noGas()
-    const site = map.sites.find((s) => s.id === "record-store")!
-    site.narrative = "The bell over the door jangles."
-    site.narrativeVariant = "site"
+    const site = mapSites(map).find((s) => s.id === "record-store")!
+    site.beats = [
+      ...(site.beats ?? []).filter((b) => b.at !== "arrival"),
+      { at: "arrival", narrative: "The bell over the door jangles.", narrativeVariant: "site" },
+    ]
     site.shop = { ...site.shop, openingMessage: "Crates are open. Dig in." }
     const sim = parkAtRecordStore(map)
     const exit = sim.messages.findIndex((m) => /Parked for \d+ min/.test(m.content))
@@ -156,7 +166,7 @@ describe("TripSimRoom", () => {
     const opened: OpenRoomShopRequest[] = []
     const closed: string[] = []
     const map = noGas()
-    map.sites.find((s) => s.id === "record-store")!.shop = {
+    mapSites(map).find((s) => s.id === "record-store")!.shop = {
       buybackRate: 0.1,
       openingMessage: "Crates are open.",
     }
@@ -216,7 +226,14 @@ describe("TripSimRoom", () => {
       fuel: { anchorAt: 0, anchorGallons: 5, gallonsPerMile: 0.1 },
       eta: { projectedArrivalAt: 2_000, targetArrivalAt: null },
       live: { kind: "parked", label: "Stand", siteId: "s", endsAt: 1_500, shopOpen: true },
-      vanSheet: { parts: [], baseMph: 60, cruisingMph: 60, speedFactors: [], mpgFactors: [], queued: 0 },
+      vanSheet: {
+        parts: [],
+        baseMph: 60,
+        cruisingMph: 60,
+        speedFactors: [],
+        mpgFactors: [],
+        queued: 0,
+      },
       sites: [{ id: "s", mile: 3, state: "parked", visitedAt: 900 }],
     } as unknown as TripStore
     const frozen = freezeStoreForRoom(store, 1_000, 50_000)
@@ -254,10 +271,12 @@ describe("TripSimRoom key items and handouts (ADR 0230)", () => {
 
   it("posts a give-item handout as a road sign naming the traveler", () => {
     const map = structuredClone(SAMPLE_BRANCH_MAP)
-    map.sites.find((s) => s.id === "welcome-center")!.beats!.push({
-      at: "arrival",
-      outcomes: [{ kind: "give-item", item: "road-trip:fix-a-flat", to: "random" }],
-    })
+    mapSites(map)
+      .find((s) => s.id === "welcome-center")!
+      .beats!.push({
+        at: "arrival",
+        outcomes: [{ kind: "give-item", item: "road-trip:fix-a-flat", to: "random" }],
+      })
     const { sim } = room(map)
     sim.depart()
     for (let i = 0; i < 50 && sim.state.sites["welcome-center"]?.phase !== "parked"; i++) sim.step()
@@ -313,7 +332,7 @@ describe("TripSimRoom checkpoints and one-vote stepping (ADR 0244)", () => {
   it("pushes adjust-price onto the sandbox shop and restores the scale on rewind (ADR 0262)", () => {
     const scales: { scopeId: string; priceScale: number }[] = []
     const map = structuredClone(SAMPLE_BRANCH_MAP)
-    const site = map.sites.find((s) => s.id === "gas-stop")!
+    const site = mapSites(map).find((s) => s.id === "gas-stop")!
     delete site.services
     site.parkMinutes = 5
     site.skipPoll = { default: "stop" }
@@ -338,9 +357,7 @@ describe("TripSimRoom checkpoints and one-vote stepping (ADR 0244)", () => {
     expect(sim.openShopScopeId).toBeTruthy()
     expect(sim.state.sites["gas-stop"]?.shopPriceScale).toBeCloseTo(0.75)
     expect(scales.at(-1)).toMatchObject({ priceScale: 0.75 })
-    expect(
-      sim.messages.some((m) => m.content === "25% off everything in the shop."),
-    ).toBe(true)
+    expect(sim.messages.some((m) => m.content === "25% off everything in the shop.")).toBe(true)
 
     // Same scope still open: restore before the stop pushes full price back.
     const afterPark = sim.capture()

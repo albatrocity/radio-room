@@ -1,5 +1,7 @@
+import { currentIncidentStep, openChallenges } from "./state"
 import { describe, expect, it } from "vitest"
 import {
+  mapSites,
   eventFromPreset,
   SAMPLE_TRIP_MAP,
   type TripMapInput,
@@ -38,8 +40,8 @@ function withIncidents(mutate?: (map: TripMapInput) => void): TripMapInput {
 /** The Phase 1–2 trip: no Mechanic and no scripted events. */
 function sample(mutate?: (map: TripMapInput) => void): TripMapInput {
   return withIncidents((map) => {
-    map.sites = map.sites.filter((site) => !site.services?.mechanic)
-    delete map.events
+    map.stops = map.stops.filter((site) => site.kind !== "site" || !site.services?.mechanic)
+    map.stops = [...mapSites(map)]
     mutate?.(map)
   })
 }
@@ -47,7 +49,7 @@ function sample(mutate?: (map: TripMapInput) => void): TripMapInput {
 /** The Phase 1 trip: no gas station, and a tank that never runs low. */
 function noGas(mutate?: (map: TripMapInput) => void): TripMapInput {
   return sample((map) => {
-    map.sites = map.sites.filter((site) => !site.services?.gas)
+    map.stops = map.stops.filter((site) => site.kind !== "site" || !site.services?.gas)
     map.route.tanksPerTrip = 0.8
     mutate?.(map)
   })
@@ -131,7 +133,7 @@ describe("trip playable (Phase 1)", () => {
 
   it("keeps a mystery site hidden through its poll and reveals on arrival", () => {
     const sim = new TripSim(
-      noGas((m) => (m.sites[1]!.skipPoll = { default: "stop", mystery: true })),
+      noGas((m) => (mapSites(m)[1]!.skipPoll = { default: "stop", mystery: true })),
     )
     sim.votes["record-store"] = { stop: 0, skip: 1 }
     sim.apply(depart)
@@ -145,7 +147,7 @@ describe("trip playable (Phase 1)", () => {
   })
 
   it("shows a ? marker for an unrevealed site only when it opts out of secret", () => {
-    const sim = new TripSim(noGas((m) => (m.sites[1]!.secret = false)))
+    const sim = new TripSim(noGas((m) => (mapSites(m)[1]!.secret = false)))
     const store = buildTripStore(sim.state, sim.map, sim.current, sim.now)
     expect(store.sites).toEqual([{ id: "farmers-market", mile: 8, state: "unrevealed" }])
     expect(store.siteCount).toBe(1)
@@ -153,7 +155,7 @@ describe("trip playable (Phase 1)", () => {
 
   it("omits sites until revealed and sends lore and the model only once visited", () => {
     const modelUrl = "https://cdn.listeningroom.club/assets/maps/sites/stand.glb"
-    const sim = new TripSim(noGas((m) => (m.sites[1]!.model = { url: modelUrl })))
+    const sim = new TripSim(noGas((m) => (mapSites(m)[1]!.model = { url: modelUrl })))
     sim.votes["record-store"] = { stop: 0, skip: 1 }
     sim.apply(depart)
     let store = buildTripStore(sim.state, sim.map, sim.current, sim.now)
@@ -183,7 +185,7 @@ describe("trip playable (Phase 1)", () => {
   it("projects a site's parked status only while the van is stopped there", () => {
     const sim = new TripSim(
       noGas((m) => {
-        m.sites.find((s) => s.id === "farmers-market")!.parkedStatus = "Browsing"
+        mapSites(m).find((s) => s.id === "farmers-market")!.parkedStatus = "Browsing"
       }),
     )
     sim.apply(depart)
@@ -233,11 +235,16 @@ describe("trip playable (Phase 1)", () => {
       "In 1960, Alex Jordan opened his dream house built atop a chimney of rock to the public."
     const sim = new TripSim(
       noGas((map) => {
-        const record = map.sites.find((site) => site.id === "record-store")!
-        record.narrative = narrative
-        record.narrativeVariant = "site"
-        const stand = map.sites.find((site) => site.id === "farmers-market")!
-        stand.narrative = "Honey, peaches, and a hand-lettered sign."
+        const record = mapSites(map).find((site) => site.id === "record-store")!
+        record.beats = [
+          ...(record.beats ?? []).filter((b) => b.at !== "arrival"),
+          { at: "arrival", narrative, narrativeVariant: "site" },
+        ]
+        const stand = mapSites(map).find((site) => site.id === "farmers-market")!
+        stand.beats = [
+          ...(stand.beats ?? []).filter((b) => b.at !== "arrival"),
+          { at: "arrival", narrative: "Honey, peaches, and a hand-lettered sign." },
+        ]
         stand.skipPoll = { default: "skip" }
       }),
     )
@@ -267,9 +274,11 @@ describe("trip playable (Phase 1)", () => {
     const narrative = "The house lights drop and the room goes quiet."
     const sim = new TripSim(
       noGas((map) => {
-        const concert = map.sites.find((site) => site.id === "concert")!
-        concert.narrative = narrative
-        concert.narrativeVariant = "success"
+        const concert = mapSites(map).find((site) => site.id === "concert")!
+        concert.beats = [
+          ...(concert.beats ?? []).filter((b) => b.at !== "arrival"),
+          { at: "arrival", narrative, narrativeVariant: "success" },
+        ]
       }),
     )
     sim.apply(depart)
@@ -290,13 +299,13 @@ describe("trip playable (Phase 1)", () => {
     const sim = new TripSim(
       noGas((map) => {
         map.narrativeSounds = [{ trigger: "departure", url: go }]
-        const record = map.sites.find((site) => site.id === "record-store")!
+        const record = mapSites(map).find((site) => site.id === "record-store")!
         record.narrativeSounds = [
           { trigger: "arrival", url: arrivalA },
           { trigger: "arrival", url: arrivalB },
           { trigger: "departure", url: leave },
         ]
-        const stand = map.sites.find((site) => site.id === "farmers-market")!
+        const stand = mapSites(map).find((site) => site.id === "farmers-market")!
         stand.narrativeSounds = [
           { trigger: "arrival", url: "https://cdn.listeningroom.club/assets/maps/sounds/skip.mp3" },
         ]
@@ -328,8 +337,7 @@ describe("trip playable (Phase 1)", () => {
     const chime = "https://cdn.listeningroom.club/assets/maps/sounds/chime.mp3"
     const sim = new TripSim(
       noGas((map) => {
-        const record = map.sites.find((site) => site.id === "record-store")!
-        delete record.narrative
+        const record = mapSites(map).find((site) => site.id === "record-store")!
         record.narrativeSounds = [{ trigger: "arrival", url: chime }]
       }),
     )
@@ -341,7 +349,7 @@ describe("trip playable (Phase 1)", () => {
   })
 
   it("pulls off with no votes when the site overrides the map default", () => {
-    const sim = new TripSim(noGas((m) => (m.sites[0]!.skipPoll = { default: "stop" })))
+    const sim = new TripSim(noGas((m) => (mapSites(m)[0]!.skipPoll = { default: "stop" })))
     sim.apply(depart)
     sim.runUntil(T0 + 4 * MIN + 1)
     expect(sim.state.sites["record-store"]).toMatchObject({ phase: "parked", defaulted: true })
@@ -451,10 +459,10 @@ describe("trip lifecycle", () => {
   it("waits to arrive at a site while parked at another (no double park)", () => {
     const sim = new TripSim(
       noGas((m) => {
-        m.sites[0]!.mandatory = true
-        m.sites[1]!.mile = m.sites[0]!.mile + 0.1
-        m.sites[1]!.mandatory = true
-        delete m.sites[1]!.skipPoll
+        mapSites(m)[0]!.mandatory = true
+        mapSites(m)[1]!.mile = mapSites(m)[0]!.mile + 0.1
+        mapSites(m)[1]!.mandatory = true
+        delete mapSites(m)[1]!.skipPoll
       }),
     )
     sim.apply(depart)
@@ -463,7 +471,7 @@ describe("trip lifecycle", () => {
 
     // A stray arrival for the next site (e.g. fired before its schedule was
     // cancelled) must not replace the current park or close its shop.
-    const second = sim.map.sites[1]!
+    const second = mapSites(sim.map)[1]!
     const result = arriveAtSite(second.id)(sim.state, {
       ...contextFor(sim.state, sim.map, sim.now),
       mile: second.mile,
@@ -481,8 +489,8 @@ describe("trip lifecycle", () => {
     const sim = new TripSim(
       noGas((m) => {
         // Farmers Market 1.5 mi past the Record Store, signed only 0.5 mi out.
-        m.sites[1]!.mile = 5.5
-        m.sites[1]!.revealMiles = 0.5
+        mapSites(m)[1]!.mile = 5.5
+        mapSites(m)[1]!.revealMiles = 0.5
       }),
     )
     sim.votes["record-store"] = { stop: 4, skip: 1 }
@@ -530,7 +538,7 @@ describe("trip lifecycle", () => {
 
   it("holds only optional pull-offs, and only sites within 3 mi past them", () => {
     const sim = new TripSim(noGas())
-    const [records, market] = [sim.map.sites[0]!, sim.map.sites[1]!]
+    const [records, market] = [mapSites(sim.map)[0]!, mapSites(sim.map)[1]!]
     const at = (mile: number) => ({ ...market, mile })
     // Ahead (no decision yet) or skipped: nothing is held.
     expect(pullOffHold(sim.state, sim.map, at(5))).toBeUndefined()
@@ -546,7 +554,7 @@ describe("trip lifecycle", () => {
     // Behind the stop: the van reaches it first, so its sign isn't held.
     expect(pullOffHold(sim.state, sim.map, at(records.mile - 0.5))).toBeUndefined()
     // A mandatory stop isn't a pull-off.
-    const mandatory = new TripSim(noGas((m) => (m.sites[0]!.mandatory = true)))
+    const mandatory = new TripSim(noGas((m) => (mapSites(m)[0]!.mandatory = true)))
     expect(pullOffHold(mandatory.state, mandatory.map, at(5))).toBeUndefined()
   })
 
@@ -719,7 +727,9 @@ describe("gas and money (Phase 2)", () => {
   })
 
   it("an empty tank is Out of Gas: fuel delivery, a wait, then a full tank", () => {
-    const sim = new TripSim(sample((m) => (m.sites = m.sites.filter((s) => !s.services?.gas))))
+    const sim = new TripSim(
+      sample((m) => (m.stops = m.stops.filter((s) => s.kind !== "site" || !s.services?.gas))),
+    )
     sim.apply(depart)
     const emptyAt = T0 + Math.round((15 / 2.25) * MIN)
     sim.runUntil(emptyAt + 1_000)
@@ -788,7 +798,7 @@ describe("gas and money (Phase 2)", () => {
   it("gas copy turns urgent when the van would reach the site low", () => {
     const sim = new TripSim(sample())
     sim.apply(depart)
-    const site = sim.map.sites.find((s) => s.id === "gas-n-go")!
+    const site = mapSites(sim.map).find((s) => s.id === "gas-n-go")!
     const at = (mile: number) => ({ mile, gallonsUsed: mile * 2.25 })
     expect(liveSkipDefault(sim.state, sim.map, site, at(4.5))).toBe("stop")
     expect(gasUrgency(sim.state, sim.map, site, at(4.5))).toBe("⛽ 10% · last gas before the end")
@@ -872,7 +882,6 @@ describe("van and incidents (Phase 3)", () => {
     expect(sim.state.incident).toMatchObject({
       incident: "flat-at-9",
       name: "Blown tire",
-      family: "flat",
       source: "scripted",
       step: 0,
     })
@@ -933,7 +942,7 @@ describe("van and incidents (Phase 3)", () => {
     sim.runUntil(T0 + 13 * MIN + 61_000)
     expect(sim.state.fund).toBeUndefined()
     expect(sim.state.parts.membership).toBeUndefined()
-    expect(sim.state.incident?.steps[sim.state.incident.step]?.kind).toBe("wait")
+    expect(currentIncidentStep(sim.state)?.kind).toBe("wait")
     expect(sim.signs()).toContain("AAA covers the roadside service")
     expect(sim.wallets).toEqual({ ada: 1_000, bo: 100, cy: 0 })
   })
@@ -941,8 +950,11 @@ describe("van and incidents (Phase 3)", () => {
   it("engine failure tows the van to the Mechanic, skipping what it passes", () => {
     const narrative = "Hank wipes his hands and nods at the bay."
     const sim = incidentTrip((map) => {
-      const garage = map.sites.find((site) => site.id === "hanks-garage")!
-      garage.narrative = narrative
+      const garage = mapSites(map).find((site) => site.id === "hanks-garage")!
+      garage.beats = [
+        ...(garage.beats ?? []).filter((b) => b.at !== "arrival"),
+        { at: "arrival", narrative },
+      ]
     })
     sim.apply(depart)
     sim.runUntil(T0 + 2 * MIN)
@@ -986,7 +998,7 @@ describe("van and incidents (Phase 3)", () => {
     sim.apply(triggerIncident("traffic-jam"))
     expect(sim.current.mph).toBeCloseTo(24, 9)
     expect(sim.legs.at(-1)?.reason).toBe("factor-on")
-    expect(sim.state.incident?.stepEndsAt).toBe(T0 + 9 * MIN)
+    expect(openChallenges(sim.state)[0]?.runtime.endsAt).toBe(T0 + 9 * MIN)
     sim.runUntil(T0 + 2 * MIN)
     expect(sim.apply(useIncidentItem("cb-radio", ADA))).toBe(true)
     expect(sim.current.mph).toBe(60)
@@ -999,11 +1011,11 @@ describe("van and incidents (Phase 3)", () => {
     sim.apply(depart)
     sim.apply(triggerIncident("traffic-jam"))
     expect(sim.current.mph).toBeCloseTo(60 * 0.55, 9)
-    expect(sim.state.incident?.stepEndsAt).toBe(T0 + 6 * MIN)
+    expect(openChallenges(sim.state)[0]?.runtime.endsAt).toBe(T0 + 6 * MIN)
   })
 
   it("queues an incident while parked and starts it once the van leaves", () => {
-    const sim = incidentTrip((m) => delete m.events)
+    const sim = incidentTrip((m) => (m.stops = [...mapSites(m)]))
     sim.apply(depart)
     sim.runUntil(T0 + 8 * MIN + 1_000)
     expect(sim.state.sites["farmers-market"]?.phase).toBe("parked")
@@ -1025,11 +1037,13 @@ describe("van and incidents (Phase 3)", () => {
     expect(sim.waiveFund()).toBe(true)
     expect(sim.wallets).toEqual({ ada: 1_000, bo: 100, cy: 0 })
     expect(sim.log.find((e) => e.kind === "fund")).toMatchObject({ waived: true, collected: 0 })
-    expect(sim.state.incident?.steps[sim.state.incident.step]?.kind).toBe("wait")
+    expect(currentIncidentStep(sim.state)?.kind).toBe("wait")
   })
 
   it("Out of Gas cuts a traffic jam short", () => {
-    const sim = new TripSim(sample((m) => (m.sites = m.sites.filter((s) => !s.services?.gas))))
+    const sim = new TripSim(
+      sample((m) => (m.stops = m.stops.filter((s) => s.kind !== "site" || !s.services?.gas))),
+    )
     sim.apply(depart)
     sim.runUntil(T0 + 6 * MIN)
     sim.apply(triggerIncident("traffic-jam"))
@@ -1047,15 +1061,30 @@ describe("trip events (ADR 0228)", () => {
     const preset = eventFromPreset("traffic-jam", "crawl", 1)
     return {
       ...preset,
-      effect: { kind: "slow" as const, factor: 0.2, label: "Bumper to bumper" },
-      durationMinutes: 4,
-      beats: [...(preset.beats ?? []), ...beats],
+      beats: [
+        {
+          at: "arrival" as const,
+          narrative: "Hit some traffic. The van crawls along.",
+          outcomes: [
+            {
+              kind: "challenge" as const,
+              id: "jam",
+              label: "Bumper to bumper",
+              pace: 0.2,
+              holdUntilMinutes: 4,
+              gear: ["cb-radio"],
+            },
+          ],
+        },
+        ...beats,
+      ],
     }
   }
 
   it("a custom jam runs its own factor and narrative; beats stop once a CB Radio resolves it", () => {
     const sim = incidentTrip((m) => {
-      m.events = [
+      m.stops = [
+        ...mapSites(m),
         crawl([
           { at: 1, narrative: "Someone honks." },
           { at: 3, narrative: "Still crawling." },
@@ -1067,7 +1096,6 @@ describe("trip events (ADR 0228)", () => {
     expect(sim.state.incident).toMatchObject({
       incident: "crawl",
       name: "Traffic jam",
-      family: "jam",
     })
     expect(sim.current.mph).toBeCloseTo(12, 9)
     expect(narrations(sim)).toContain("Hit some traffic. The van crawls along.")
@@ -1083,7 +1111,7 @@ describe("trip events (ADR 0228)", () => {
 
   it("beats never fire after the host skips to the end", () => {
     const sim = incidentTrip((m) => {
-      m.events = [crawl([{ atMinutes: 2, narrative: "Still here." }])]
+      m.stops = [...mapSites(m), crawl([{ at: 2, narrative: "Still here." }])]
     })
     sim.apply(depart)
     sim.runUntil(T0 + MIN + 1_000)
@@ -1093,25 +1121,31 @@ describe("trip events (ADR 0228)", () => {
     expect(narrations(sim)).not.toContain("Still here.")
   })
 
-  it("an empty tank cuts short any slowdown, whatever its family", () => {
+  it("an empty tank cuts short any slowdown, whatever the event", () => {
     const sim = new TripSim(
       sample((m) => {
-        m.sites = m.sites.filter((s) => !s.services?.gas)
-        m.events = [
+        m.stops = m.stops.filter((s) => s.kind !== "site" || !s.services?.gas)
+        m.stops = [
+          ...mapSites(m),
           {
+            kind: "event",
             id: "fog",
             name: "Fog bank",
             icon: "🌫️",
             mile: 6,
-            effect: { kind: "slow", factor: 0.5 },
-            durationMinutes: 10,
+            beats: [
+              {
+                at: "arrival",
+                outcomes: [{ kind: "challenge", id: "fog", pace: 0.5, holdUntilMinutes: 10 }],
+              },
+            ],
           },
         ]
       }),
     )
     sim.apply(depart)
     sim.runUntil(T0 + 6 * MIN + 30_000)
-    expect(sim.state.incident).toMatchObject({ incident: "fog", family: "none" })
+    expect(sim.state.incident).toMatchObject({ incident: "fog" })
     sim.runUntil(T0 + 9 * MIN)
     expect(sim.state.incident).toMatchObject({ incident: "out-of-gas", source: "fuel" })
     expect(sim.state.speedFactors).toEqual([])
@@ -1119,7 +1153,8 @@ describe("trip events (ADR 0228)", () => {
 
   it("Deluxe Tires shrug off a custom flat with the part's copy", () => {
     const sim = incidentTrip((m) => {
-      m.events = [
+      m.stops = [
+        ...mapSites(m),
         { ...eventFromPreset("blown-tire", "nails", 2), name: "Roofing nails", icon: "📌" },
       ]
     })
@@ -1137,14 +1172,18 @@ describe("trip events (ADR 0228)", () => {
 
   it("a narrative-only event posts its copy and beats without stopping the van", () => {
     const sim = incidentTrip((m) => {
-      m.events = [
+      m.stops = [
+        ...mapSites(m),
         {
+          kind: "event",
           id: "welcome",
           name: "Welcome sign",
           icon: "🪧",
           mile: 1,
-          narrative: "Welcome to Nowhere, pop. 12.",
-          beats: [{ atMinutes: 1, narrative: "The sign fades behind you." }],
+          beats: [
+            { at: "arrival", narrative: "Welcome to Nowhere, pop. 12." },
+            { at: 1, narrative: "The sign fades behind you." },
+          ],
         },
       ]
     })
@@ -1163,8 +1202,11 @@ describe("trip events (ADR 0228)", () => {
   it("the map's fuel event replaces Out of Gas", () => {
     const sim = new TripSim(
       sample((m) => {
-        m.sites = m.sites.filter((s) => !s.services?.gas)
-        m.events = [{ ...eventFromPreset("out-of-gas", "bone-dry"), name: "Bone dry", icon: "🏜️" }]
+        m.stops = m.stops.filter((s) => s.kind !== "site" || !s.services?.gas)
+        m.stops = [
+          ...mapSites(m),
+          { ...eventFromPreset("out-of-gas", "bone-dry"), name: "Bone dry", icon: "🏜️" },
+        ]
       }),
     )
     sim.apply(depart)
@@ -1179,9 +1221,10 @@ describe("trip events (ADR 0228)", () => {
   it("a fuel event whose key item is missing falls through to the next one (ADR 0248)", () => {
     const sim = new TripSim(
       sample((m) => {
-        m.sites = m.sites.filter((s) => !s.services?.gas)
+        m.stops = m.stops.filter((s) => s.kind !== "site" || !s.services?.gas)
         m.keyItems = [{ id: "jerry-can", name: "Jerry Can" }]
-        m.events = [
+        m.stops = [
+          ...mapSites(m),
           {
             ...eventFromPreset("out-of-gas", "can"),
             name: "Jerry can",
@@ -1204,16 +1247,22 @@ describe("key-item gated events (ADR 0248)", () => {
 
   const gated = (m: TripMapInput) => {
     m.keyItems = [{ id: "ticket", name: "Ticket Stub" }]
-    m.events = [
+    m.stops = [
+      ...mapSites(m),
       {
+        kind: "event",
         id: "usher",
         name: "Usher",
         icon: "🎟️",
         mile: 2,
         when: { has: "ticket" },
-        effect: { kind: "slow", factor: 0.5 },
-        durationMinutes: 1,
-        beats: [{ at: "arrival", narrative: "An usher waves the van through." }],
+        beats: [
+          {
+            at: "arrival",
+            narrative: "An usher waves the van through.",
+            outcomes: [{ kind: "challenge", id: "queue", pace: 0.5, holdUntilMinutes: 1 }],
+          },
+        ],
       },
     ]
   }
@@ -1286,67 +1335,38 @@ describe("van-effect grants (ADR 0251)", () => {
     expect(sheet.mpgFactors.some((f) => f.label === "Sipper")).toBe(true)
   })
 
-  it("a flat immunity shrugs off a blown tire with the grant's label", () => {
+  it("loaned tires shrug off a blown tire until the loan ends (ADR 0295)", () => {
+    const loan = (minutes: number) =>
+      grant([
+        { kind: "van-effect", effect: "loan-part", part: "road-trip:road-grip-tires", minutes },
+      ])
     const sim = incidentTrip()
     sim.apply(depart)
-    sim.apply(
-      grant([
-        { kind: "van-effect", effect: "immune", family: "flat", minutes: 30, label: "Lucky tires" },
-      ]),
-    )
+    sim.apply(loan(30))
     sim.runUntil(T0 + 13 * MIN + 10_000)
     expect(sim.state.incident).toBeUndefined()
     expect(sim.state.scriptedFired).toEqual(["flat-at-9"])
-    expect(sim.signs()).toContain("Lucky tires")
+    expect(sim.state.parts.tires).toBeUndefined()
+
+    const short = incidentTrip()
+    short.apply(depart)
+    short.apply(loan(3))
+    short.runUntil(T0 + 13 * MIN + 10_000)
+    expect(short.state.incident).toMatchObject({ incident: "flat-at-9" })
   })
 
-  it("an engine immunity shrugs off a breakdown until it expires", () => {
+  it("a loaned horn eases the jam like a fitted one, without its speed", () => {
     const sim = incidentTrip()
     sim.apply(depart)
     sim.apply(
       grant([
-        {
-          kind: "van-effect",
-          effect: "immune",
-          family: "engine",
-          minutes: 3,
-          label: "Tuned up",
-        },
+        { kind: "van-effect", effect: "loan-part", part: "road-trip:obnoxious-horn", minutes: 20 },
       ]),
     )
-    expect(sim.apply(triggerIncident("engine-failure"))).toBe(true)
-    expect(sim.state.incident).toBeUndefined()
-    expect(sim.signs()).toContain("Tuned up")
-
-    sim.runUntil(T0 + 3 * MIN + 1_000)
-    expect(sim.state.grants).toEqual([])
-    expect(sim.apply(triggerIncident("engine-failure"))).toBe(true)
-    expect(sim.state.incident).toMatchObject({ incident: "engine-failure" })
-  })
-
-  it("a headway grant raises the jam crawl and shortens it beside an installed horn", () => {
-    const sim = incidentTrip()
-    sim.apply(installPart("obnoxious-horn", ADA))
-    sim.apply(depart)
-    // Horn alone: crawl 0.55, duration ×0.75. Grant: crawl 0.7, duration ×0.5 → best is 0.7 / 0.5.
-    sim.apply(
-      grant([
-        {
-          kind: "van-effect",
-          effect: "headway",
-          factor: 0.7,
-          durationScale: 0.5,
-          minutes: 20,
-        },
-      ]),
-    )
+    expect(sim.current.mph).toBe(60)
     sim.apply(triggerIncident("traffic-jam"))
-    expect(sim.state.incident?.steps[0]).toMatchObject({
-      kind: "slow",
-      factor: 0.7,
-    })
-    const step = sim.state.incident!.steps[0]!
-    expect(step.kind === "slow" && step.ms).toBeLessThan(5 * MIN)
+    expect(sim.current.mph).toBeCloseTo(60 * 0.55, 9)
+    expect(openChallenges(sim.state)[0]?.runtime.endsAt).toBe(T0 + 6 * MIN)
   })
 
   it("a fee grant waives roadside service and leaves an AAA card installed", () => {
@@ -1359,7 +1379,7 @@ describe("van-effect grants (ADR 0251)", () => {
     sim.runUntil(T0 + 13 * MIN + 61_000)
     expect(sim.state.fund).toBeUndefined()
     expect(sim.state.parts.membership).toMatchObject({ partId: "aaa-card" })
-    expect(sim.state.incident?.steps[sim.state.incident.step]?.kind).toBe("wait")
+    expect(currentIncidentStep(sim.state)?.kind).toBe("wait")
     expect(sim.signs()).toContain("On the house")
   })
 })
@@ -1374,11 +1394,7 @@ describe("install-part and remove-part outcomes (ADR 0260)", () => {
     expect(sim.current.mph).toBe(60)
 
     expect(
-      sim.apply(
-        grant([
-          { kind: "install-part", part: "road-trip:road-grip-tires", by: "Mike" },
-        ]),
-      ),
+      sim.apply(grant([{ kind: "install-part", part: "road-trip:road-grip-tires", by: "Mike" }])),
     ).toBe(true)
     expect(sim.state.parts.tires).toMatchObject({
       partId: "road-grip-tires",
@@ -1417,15 +1433,11 @@ describe("install-part and remove-part outcomes (ADR 0260)", () => {
   it("defaults the credit to the outcome source and ignores a non-part id", () => {
     const sim = new TripSim(noGas())
     sim.apply(depart)
-    expect(
-      sim.apply(grant([{ kind: "install-part", part: "road-trip:turbocharger" }])),
-    ).toBe(true)
+    expect(sim.apply(grant([{ kind: "install-part", part: "road-trip:turbocharger" }]))).toBe(true)
     expect(sim.state.parts.engine).toMatchObject({ name: "The host", userId: "story" })
     expect(sim.signs()).toContain("The host bolted on a turbocharger")
 
-    expect(
-      sim.apply(grant([{ kind: "install-part", part: "road-trip:fix-a-flat" }])),
-    ).toBe(false)
+    expect(sim.apply(grant([{ kind: "install-part", part: "road-trip:fix-a-flat" }]))).toBe(false)
     expect(sim.state.parts.tires).toBeUndefined()
   })
 })

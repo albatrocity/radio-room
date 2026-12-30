@@ -95,17 +95,19 @@ export type TripStoreLive =
       /** Event id: a built-in preset id, or the map event's id. */
       incident: string
       /**
-       * Headline for the current step: the incident's name, or the wait step's
-       * status ("Refuelling", "Fixing the flat").
+       * Headline: the incident's name, the status of its wait or stop
+       * ("Refuelling", "Freaking out"), or what its challenge asks for.
        */
       name: string
       /**
-       * The event's own name, set when `name` is a wait-step headline. The strip
+       * The event's own name, set when `name` is one of those headlines. The strip
        * keeps this on the left and puts `name` beside the countdown.
        */
       eventName?: string
       icon: string
-      /** Ends on its own then (D22); absent while towing. */
+      /** The van is still moving: a crawl, or a poll it drives through (ADR 0295). */
+      moving?: true
+      /** Ends on its own then (D22); absent while towing or when only the room can end it. */
       endsAt?: number
       /** Full item ids that end the current step ("🛞 Blown tire · Fix-a-Flat?"). */
       resolvesWith?: string[]
@@ -126,8 +128,10 @@ export type TripStoreLive =
       kind: "challenge"
       label: string
       siteId: string
-      /** Authored failsafe only; omitted when the hold has no countdown. */
+      /** Authored time limit only; omitted when the hold has no countdown. */
       endsAt?: number
+      /** Full item ids that solve it when used (ADR 0295). */
+      resolvesWith?: string[]
     }
 
 /** Interpolation anchor for the gauge: `gallons = anchorGallons − mph × gallonsPerMile × (now − anchorAt)`. */
@@ -157,16 +161,27 @@ export type TripStoreVanPart = {
   installedBy?: string
 }
 
+/**
+ * A running step, or what the event waits for (ADR 0295): a challenge that
+ * stops the van, one it crawls through, a room poll, or a set stop time.
+ */
+export type TripStoreIncidentStepKind =
+  | IncidentStep["kind"]
+  | "challenge"
+  | "crawl"
+  | "poll"
+  | "stop"
+
 export type TripStoreIncident = {
   /** Event id: a built-in preset id, or the map event's id. */
   incident: string
   name: string
   icon: string
-  /** Current step's label ("Waiting on the shoulder", "Tow · 60 coins"). */
+  /** What it's waiting on ("Waiting on the shoulder", "Tow · 60 coins"). */
   step: string
-  stepKind: IncidentStep["kind"]
+  stepKind: TripStoreIncidentStepKind
   endsAt?: number
-  /** Full item ids that end the current step. */
+  /** Full item ids that solve its open challenge when used. */
   resolvesWith: string[]
 }
 

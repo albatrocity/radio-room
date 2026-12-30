@@ -1,7 +1,7 @@
 # 0248. Key-item gated trip events
 
 **Date:** 2026-12-04
-**Status:** Accepted
+**Status:** Accepted. Amended by [0295](0295-one-stop-list-and-event-challenges.md) (`stops`)
 
 ## Context
 
